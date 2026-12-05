@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Runtime data & secrets
+.env
+*.db
+*.db-wal
+*.db-shm
+*.log
+token.json
+session.json
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/**/build/
+android/.idea/
+*.keystore
+*.jks
+*.apk
+*.aab
+
+# OS
+.DS_Store

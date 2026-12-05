@@ -1,0 +1,31 @@
+services:
+  kin-phone-bridge:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: kin-phone-bridge
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    env_file:
+      - .env
+    ports:
+      # High random port set in .env (e.g. 30000-61000) to avoid common 443/8443 scanners
+      - "${BRIDGE_PORT:-54321}:${BRIDGE_PORT:-54321}"
+    volumes:
+      - bridge_data:/data
+      - ./certs:/certs:ro
+    command:
+      - sh
+      - -c
+      - exec uvicorn app.main:get_app --factory --host 0.0.0.0 --port "${BRIDGE_PORT:-54321}" --ssl-certfile /certs/server.crt --ssl-keyfile /certs/server.key --no-server-header
+    environment:
+      - TZ=Asia/Shanghai
+
+volumes:
+  bridge_data:

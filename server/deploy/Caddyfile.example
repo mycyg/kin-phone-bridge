@@ -1,0 +1,26 @@
+bridge.example.com {
+    tls {
+        protocols tls1.3
+    }
+
+    header {
+        -Server
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+
+    # Drop unsolicited browser preflight / unknown roots cleanly
+    @allowed path /healthz /api/v1/* /mcp/status /mcp/control
+    handle @allowed {
+        reverse_proxy 127.0.0.1:8780 {
+            flush_interval -1
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    handle {
+        respond 404
+    }
+}

@@ -1,0 +1,413 @@
+from __future__ import annotations
+
+import time
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+
+from .models import CHANNELS
+from .routes_phone import require_kin_auth
+from .storage import TelemetryStore, ToyOfflineError, ToySessionHub
+
+MCP_PROTOCOL_VERSION = "2025-03-26"
+
+CH_CN = {"suck": "吮吸", "vibe": "震动", "ems": "微电流"}
+PAT_CN = {"wave": "波浪", "pulse": "脉冲", "climb": "攀升"}
+RINGER_CN = {"normal": "响铃", "vibrate": "震动", "silent": "静音"}
+NET_CN = {"wifi": "Wi-Fi", "cellular": "移动网络", "offline": "无网络", "unknown": "未知"}
+CHARGE_CN = {"ac": "充电器", "usb": "USB", "wireless": "无线充", "ac_or_usb": "有线充"}
+
+
+def _format_age(ts: float, now: float) -> str:
+    sec = max(0, int(now - ts))
+    if sec < 60:
+        return "刚刚"
+    if sec < 3600:
+        return f"{sec // 60} 分钟前"
+    hours = sec // 3600
+    mins = (sec % 3600) // 60
+    return f"{hours} 小时 {mins} 分钟前" if mins else f"{hours} 小时前"
+
+
+def _format_duration_min(minutes: int) -> str:
+    if minutes < 60:
+        return f"{minutes} 分钟"
+    h, m = divmod(minutes, 60)
+    return f"{h} 小时 {m} 分钟" if m else f"{h} 小时"
+
+
+def _format_toy_state(snap: dict[str, Any]) -> str:
+    st = snap["state"]
+    caps = snap["caps"]
+    lines = []
+    if snap["toy_ready"]:
+        name = snap.get("ble_name") or "啵啵贝 Pro"
+        lines.append(f"在线状态：已连接（{name}，手机心跳 {snap['last_poll_age_sec']} 秒前）")
+    elif snap["phone_online"]:
+        lines.append("在线状态：手机已开启陪伴模式，但啵啵贝 Pro 蓝牙尚未连上。")
+    else:
+        lines.append("在线状态：未开启陪伴连接（手机当前离线/未开启）。")
+
+    lines.append(
+        f"当前强度：吮吸 {st['suck']}/{caps['suck']} · 震动 {st['vibe']}/{caps['vibe']} · 微电流 {st['ems']}/{caps['ems']}"
+    )
+
+    pats = st.get("patterns") or {}
+    active = []
+    for ch in CHANNELS:
+        p = pats.get(ch)
+        if p:
+            dur = f"限时{p['duration_sec']}s" if p.get("duration_sec") else "持续"
+            active.append(
+                f"{CH_CN[ch]}·{PAT_CN.get(p['type'], p['type'])}({p['low']}-{p['high']}, 周期{p['period_ms']}ms, {dur})"
+            )
+    lines.append("运行波形：" + (" / ".join(active) if active else "无"))
+
+    hr = snap.get("live_hr")
+    if hr:
+        lines.append(f"手表实时心率：{hr['bpm']} bpm（{hr['age_sec']} 秒前）")
+    return "\n".join(lines)
+
+
+STATUS_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "phone_status",
+        "description": "查看用户手机最近一次同步的实时设备状态（电量、充电状态、亮屏/锁屏、勿扰/静音、网络、蓝牙耳机连接情况，以及游玩时的手表实时心率与数据同步时间）。只读，随时可查。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "phone_usage",
+        "description": "查看用户手机今天和最近 2 小时的应用使用情况（今日总亮屏时长、解锁次数、当前前台应用、常用 App 时长排行、最近 2 小时活动和凌晨熬夜时长）。只读，随时可查。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "top_n": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "description": "返回今日常用应用前几名，默认 8",
+                }
+            },
+            "additionalProperties": False,
+        },
+    },
+]
+
+CONTROL_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "toy_status",
+        "description": "查看啵啵贝 Pro 当前陪伴模式是否在线、蓝牙是否已连上、三通道强度与运行波形、本地安全上限，以及手表实时心率（如已开广播）。准备控制前先查一次。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "toy_set",
+        "description": "直接设置啵啵贝 Pro 一个或多个通道的固定强度（0-100，设为 0 即停该通道；设置后会取消该通道正在跑的波形）。仅在陪伴模式且蓝牙在线时生效，离线直接拒绝不缓存。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "suck": {"type": "integer", "minimum": 0, "maximum": 100, "description": "吮吸强度 0-100"},
+                "vibe": {"type": "integer", "minimum": 0, "maximum": 100, "description": "震动强度 0-100"},
+                "ems": {"type": "integer", "minimum": 0, "maximum": 100, "description": "微电流强度 0-100（受手机安全上限保护）"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "toy_pattern",
+        "description": "为啵啵贝 Pro 的指定通道启动或关闭自动波形（三通道各自独立可并行：wave 波浪 / pulse 脉冲 / climb 攀升 / off 关闭波形）。强烈建议设置 duration_sec 到点自动归零。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "channel": {
+                    "type": "string",
+                    "enum": ["suck", "vibe", "ems"],
+                    "description": "目标通道；type=off 时可省略表示关闭全部波形",
+                },
+                "type": {
+                    "type": "string",
+                    "enum": ["wave", "pulse", "climb", "off"],
+                    "description": "波形类型或 off 关闭",
+                },
+                "high": {"type": "integer", "minimum": 0, "maximum": 100, "description": "峰值强度 0-100，默认 50"},
+                "low": {"type": "integer", "minimum": 0, "maximum": 100, "description": "谷值强度 0-100，默认 0"},
+                "period_ms": {
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000,
+                    "description": "一个波形周期的毫秒数，默认 4000",
+                },
+                "duration_sec": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 3600,
+                    "description": "持续秒数，到点自动将该通道归零并关闭波形",
+                },
+            },
+            "required": ["type"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "toy_stop",
+        "description": "立即停止啵啵贝 Pro 全部通道（吮吸/震动/微电流全部归零并清除全部波形）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+]
+
+
+async def _run_status_tool(
+    name: str,
+    arguments: dict[str, Any],
+    store: TelemetryStore,
+    hub: ToySessionHub,
+) -> tuple[str, bool]:
+    now = time.time()
+    if name == "phone_status":
+        row = await store.get_latest_phone_telemetry()
+        snap = await hub.status()
+        if not row:
+            return "手机还没有上报过状态快照（App 尚未同步）。", False
+        dev = row["data"]["device"]
+        age = _format_age(row["received_at"], now)
+        charge_text = (
+            f"充电中（{CHARGE_CN.get(dev.get('charge_type', ''), dev.get('charge_type', '充电'))}）"
+            if dev.get("charging")
+            else "未充电"
+        )
+        screen_text = (
+            "亮屏使用中"
+            if dev.get("screen_on") and not dev.get("locked")
+            else ("亮屏但锁屏" if dev.get("screen_on") else "已息屏")
+        )
+        ringer = RINGER_CN.get(dev.get("ringer_mode", "normal"), dev.get("ringer_mode", "未知"))
+        dnd = "开启勿扰" if dev.get("dnd_active") else "未开勿扰"
+        net = NET_CN.get(dev.get("network_type", "unknown"), dev.get("network_type", "未知"))
+        bt = (
+            f"已连蓝牙音频（{dev.get('bt_audio_name') or '耳机/音箱'}）"
+            if dev.get("bt_audio_connected")
+            else "未连蓝牙音频"
+        )
+        lines = [
+            f"数据时间：{row['captured_at']}（{age}同步）",
+            f"电量：{dev['battery_pct']}% · {charge_text}",
+            f"屏幕：{screen_text}",
+            f"声音：{ringer} · {dnd}",
+            f"网络与音频：{net} · {bt}",
+        ]
+        if snap.get("live_hr"):
+            hr = snap["live_hr"]
+            lines.append(f"手表实时心率：{hr['bpm']} bpm（{hr['age_sec']} 秒前）")
+        return "\n".join(lines), False
+
+    if name == "phone_usage":
+        row = await store.get_latest_phone_telemetry()
+        if not row:
+            return "手机还没有上报过应用使用统计。", False
+        usage = row["data"].get("usage")
+        age = _format_age(row["received_at"], now)
+        if not usage:
+            return f"最近一次快照（{age}同步）未包含应用使用数据。", False
+        if not usage.get("usage_permission_granted", True):
+            return f"手机端尚未授予「使用情况访问权限」，暂时无法统计应用时长（{age}同步）。", False
+
+        top_n = max(1, min(20, int(arguments.get("top_n", 8))))
+        lines = [
+            f"统计日期：{usage['date']}（数据同步于 {age}）",
+            f"今日亮屏总时长：{_format_duration_min(int(usage.get('total_screen_time_min', 0)))} · 解锁 {usage.get('unlock_count_today', 0)} 次",
+        ]
+        fg = usage.get("current_foreground_app")
+        if fg:
+            lines.append(f"同步时正在用：{fg['label']}")
+        late = int(usage.get("late_night_minutes", 0))
+        if late > 0:
+            lines.append(f"凌晨（00:00-05:00）用机：{_format_duration_min(late)}")
+
+        top_apps = (usage.get("top_apps_today") or [])[:top_n]
+        if top_apps:
+            lines.append(
+                "今日常用应用："
+                + "、".join(f"{a['label']} {_format_duration_min(int(a['minutes']))}" for a in top_apps)
+            )
+        recent = (usage.get("recent_2h") or [])[:8]
+        if recent:
+            lines.append(
+                "最近 2 小时活跃："
+                + "、".join(f"{r['label']} {r['minutes']}分钟" for r in recent)
+            )
+        return "\n".join(lines), False
+
+    return f"未知工具：{name}", True
+
+
+async def _run_control_tool(
+    name: str,
+    arguments: dict[str, Any],
+    hub: ToySessionHub,
+) -> tuple[str, bool]:
+    if name == "toy_status":
+        snap = await hub.status()
+        return _format_toy_state(snap), False
+
+    if name == "toy_set":
+        try:
+            snap, notes = await hub.kin_set_intensities(
+                suck=arguments.get("suck"),
+                vibe=arguments.get("vibe"),
+                ems=arguments.get("ems"),
+            )
+        except (ToyOfflineError, ValueError, ValidationError) as exc:
+            return str(exc), True
+        prefix = "已下发强度。" + ("（" + "；".join(notes) + "）" if notes else "")
+        return prefix + "\n" + _format_toy_state(snap), False
+
+    if name == "toy_pattern":
+        try:
+            snap, notes = await hub.kin_set_pattern(
+                channel=arguments.get("channel"),
+                pattern_type=str(arguments.get("type", "")),
+                high=arguments.get("high"),
+                low=arguments.get("low"),
+                period_ms=arguments.get("period_ms"),
+                duration_sec=arguments.get("duration_sec"),
+            )
+        except (ToyOfflineError, ValueError, ValidationError) as exc:
+            return str(exc), True
+        prefix = "已更新波形。" + ("（" + "；".join(notes) + "）" if notes else "")
+        return prefix + "\n" + _format_toy_state(snap), False
+
+    if name == "toy_stop":
+        snap = await hub.kin_stop_all()
+        return "已下发全部停止归零。\n" + _format_toy_state(snap), False
+
+    return f"未知工具：{name}", True
+
+
+def _jsonrpc_ok(req_id: Any, result: dict[str, Any], headers: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse(
+        {"jsonrpc": "2.0", "id": req_id, "result": result},
+        headers=headers or {},
+    )
+
+
+def _jsonrpc_err(req_id: Any, code: int, message: str, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(
+        {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}},
+        status_code=status_code,
+    )
+
+
+async def _handle_mcp_request(
+    request: Request,
+    *,
+    server_name: str,
+    tools: list[dict[str, Any]],
+    endpoint_kind: str,
+) -> Response:
+    try:
+        body = await request.json()
+    except Exception:
+        return _jsonrpc_err(None, -32700, "Invalid JSON payload", status_code=400)
+
+    if not isinstance(body, dict) or body.get("jsonrpc") != "2.0":
+        return _jsonrpc_err(body.get("id") if isinstance(body, dict) else None, -32600, "Invalid JSON-RPC request", status_code=400)
+
+    method = body.get("method")
+    req_id = body.get("id")
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+
+    # Notifications have no id -> return 202 Accepted
+    if req_id is None and isinstance(method, str) and method.startswith("notifications/"):
+        return Response(status_code=202)
+
+    if method == "initialize":
+        session_id = request.headers.get("mcp-session-id") or uuid.uuid4().hex
+        return _jsonrpc_ok(
+            req_id,
+            {
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": server_name, "version": "0.1.0"},
+            },
+            headers={"Mcp-Session-Id": session_id},
+        )
+
+    if method == "ping":
+        return _jsonrpc_ok(req_id, {})
+
+    if method == "tools/list":
+        return _jsonrpc_ok(req_id, {"tools": tools})
+
+    if method == "tools/call":
+        tool_name = params.get("name")
+        arguments = params.get("arguments") or {}
+        if not isinstance(tool_name, str) or not isinstance(arguments, dict):
+            return _jsonrpc_err(req_id, -32602, "Invalid tool call params")
+
+        allowed_names = {t["name"] for t in tools}
+        if tool_name not in allowed_names:
+            return _jsonrpc_err(req_id, -32601, f"Unknown tool: {tool_name}")
+
+        store: TelemetryStore = request.app.state.store
+        hub: ToySessionHub = request.app.state.hub
+        if endpoint_kind == "status":
+            text, is_error = await _run_status_tool(tool_name, arguments, store, hub)
+        else:
+            text, is_error = await _run_control_tool(tool_name, arguments, hub)
+
+        return _jsonrpc_ok(
+            req_id,
+            {
+                "content": [{"type": "text", "text": text}],
+                "isError": is_error,
+            },
+        )
+
+    return _jsonrpc_err(req_id, -32601, f"Method not found: {method}")
+
+
+router = APIRouter()
+
+
+@router.post("/mcp/status", dependencies=[Depends(require_kin_auth)])
+async def mcp_status_post(request: Request) -> Response:
+    return await _handle_mcp_request(
+        request,
+        server_name="kin-phone-status",
+        tools=STATUS_TOOLS,
+        endpoint_kind="status",
+    )
+
+
+@router.delete("/mcp/status", dependencies=[Depends(require_kin_auth)])
+async def mcp_status_delete() -> dict:
+    return {"ok": True}
+
+
+@router.post("/mcp/control", dependencies=[Depends(require_kin_auth)])
+async def mcp_control_post(request: Request) -> Response:
+    return await _handle_mcp_request(
+        request,
+        server_name="kin-phone-control",
+        tools=CONTROL_TOOLS,
+        endpoint_kind="control",
+    )
+
+
+@router.delete("/mcp/control", dependencies=[Depends(require_kin_auth)])
+async def mcp_control_delete() -> dict:
+    return {"ok": True}

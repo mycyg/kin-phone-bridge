@@ -1,0 +1,96 @@
+package dev.kinbridge.telemetry
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import dev.kinbridge.data.AppPrefs
+import dev.kinbridge.network.BridgeClient
+import dev.kinbridge.network.PhoneTelemetryDto
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
+
+/**
+ * Zero-persistent-socket periodic phone telemetry pusher.
+ * Wakes every 15-60 min via WorkManager, sends one small HTTPS POST snapshot, and goes back to sleep.
+ */
+class TelemetryWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val prefs = AppPrefs(applicationContext)
+        if (!prefs.telemetryEnabled || !prefs.isConfigured()) return Result.success()
+
+        val snapshot = buildSnapshot(applicationContext, prefs)
+        val client = BridgeClient(prefs)
+        val upload = client.uploadPhoneTelemetry(snapshot)
+        return upload.fold(
+            onSuccess = {
+                prefs.lastTelemetrySyncMs = System.currentTimeMillis()
+                prefs.lastTelemetryResult = "同步成功（电量 ${snapshot.device.batteryPct}%）"
+                Result.success()
+            },
+            onFailure = { err ->
+                prefs.lastTelemetryResult = "同步失败：${err.message?.take(80) ?: "未知错误"}"
+                if (runAttemptCount < 2) Result.retry() else Result.failure()
+            },
+        )
+    }
+
+    companion object {
+        private const val UNIQUE_WORK_NAME = "kin_phone_telemetry_periodic"
+
+        fun buildSnapshot(context: Context, prefs: AppPrefs): PhoneTelemetryDto {
+            val nowMs = System.currentTimeMillis()
+            val capturedAt = Instant.ofEpochMilli(nowMs)
+                .atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+            val device = DeviceStateCollector.collect(context, prefs.includeBtAudioName)
+            val usage = UsageStatsCollector.collect(
+                context = context,
+                blacklist = prefs.blacklistedPackages,
+                nowMs = nowMs,
+            )
+            return PhoneTelemetryDto(
+                capturedAt = capturedAt,
+                device = device,
+                usage = usage,
+            )
+        }
+
+        fun schedule(context: Context, intervalMinutes: Long) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val req = PeriodicWorkRequestBuilder<TelemetryWorker>(
+                intervalMinutes.coerceAtLeast(15L),
+                TimeUnit.MINUTES,
+            )
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                req,
+            )
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+        }
+
+        fun syncNow(context: Context) {
+            val req = OneTimeWorkRequestBuilder<TelemetryWorker>().build()
+            WorkManager.getInstance(context).enqueue(req)
+        }
+    }
+}

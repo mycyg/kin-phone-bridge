@@ -1,0 +1,714 @@
+package dev.kinbridge.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import dev.kinbridge.BuildConfig
+import dev.kinbridge.ble.BleToyController
+import dev.kinbridge.ble.ChannelCaps
+import dev.kinbridge.ble.HeartRateBroadcastClient
+import dev.kinbridge.ble.PatternEngine
+import dev.kinbridge.ble.PatternSpec
+import dev.kinbridge.ble.SosexyProtocol
+import dev.kinbridge.ble.ToyChannel
+import dev.kinbridge.data.AppPrefs
+import dev.kinbridge.network.BridgeClient
+import dev.kinbridge.network.ToyManualDeltaDto
+import dev.kinbridge.network.ToyPollResponseDto
+import dev.kinbridge.network.ToySessionStartDto
+import dev.kinbridge.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * On-demand Android Foreground Service for active BLE toy play (NOT running 24/7!).
+ *
+ * Responsibilities:
+ * - Holds BLE GATT to 啵啵贝 Pro (via BleToyController) and optional Watch S5 0x180D HR broadcast
+ * - Runs 20s HTTP long-poll to VPS with ConnectivityManager instant Wi-Fi<->5G switch recovery
+ * - Runs local 250ms 3-channel waveform engine with duration auto-zero
+ * - Enforces 10s command TTL, 25s dead-man safety ramp-down, local safety caps, and human-always-wins override
+ * - Exposes permanent notification bar 1-tap Emergency STOP and Close actions
+ */
+class CompanionForegroundService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private lateinit var prefs: AppPrefs
+    private lateinit var bridgeClient: BridgeClient
+    private lateinit var bleController: BleToyController
+    private var hrClient: HeartRateBroadcastClient? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private var pollJob: Job? = null
+    private var patternJob: Job? = null
+    private var deadManJob: Job? = null
+    private var pushDeltaJob: Job? = null
+
+    private val patternStartMs = ConcurrentHashMap<ToyChannel, Long>()
+    private val dirtyIntensities = ConcurrentHashMap.newKeySet<ToyChannel>()
+    private val dirtyPatterns = ConcurrentHashMap.newKeySet<ToyChannel>()
+
+    @Volatile private var lastServerContactMs: Long = 0L
+    @Volatile private var lastRev: Int? = null
+    @Volatile private var serverTimeOffsetSec: Double = 0.0
+    @Volatile private var deadManTriggered: Boolean = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = AppPrefs(this)
+        bridgeClient = BridgeClient(prefs)
+        val btAdapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+
+        bleController = BleToyController(
+            context = this,
+            adapter = btAdapter,
+            scope = serviceScope,
+            onDeviceBound = { mac, name ->
+                prefs.savedToyMac = mac
+                prefs.savedToyName = name
+            },
+            onDiag = { ev, detail ->
+                CompanionStateHolder.log("BLE $ev: $detail")
+                serviceScope.launch { bridgeClient.sendDiag(ev, detail) }
+            },
+        )
+
+        if (prefs.enableWatchLiveHr) {
+            hrClient = HeartRateBroadcastClient(
+                context = this,
+                adapter = btAdapter,
+                onDiag = { ev, detail -> CompanionStateHolder.log("HR $ev: $detail") },
+            )
+        }
+
+        ensureNotificationChannel()
+        observeFlows()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP_SERVICE -> {
+                shutdownCleanly("user_close")
+                return START_NOT_STICKY
+            }
+            ACTION_EMERGENCY_STOP -> {
+                emergencyStopAll("notification_stop")
+                return START_STICKY
+            }
+            ACTION_MANUAL_SET -> {
+                val ch = intent.getStringExtra(EXTRA_CHANNEL)?.let { ToyChannel.fromWire(it) }
+                val value = intent.getIntExtra(EXTRA_INTENSITY, 0)
+                if (ch != null) applyManualIntensity(ch, value)
+                return START_STICKY
+            }
+            ACTION_MANUAL_PATTERN -> {
+                val ch = intent.getStringExtra(EXTRA_CHANNEL)?.let { ToyChannel.fromWire(it) }
+                val type = intent.getStringExtra(EXTRA_PATTERN_TYPE) ?: "off"
+                if (ch != null) applyManualPattern(ch, type)
+                return START_STICKY
+            }
+            ACTION_UPDATE_CAPS -> {
+                val caps = currentCaps()
+                CompanionStateHolder.update { it.copy(caps = caps) }
+                serviceScope.launch {
+                    bridgeClient.pushManualDelta(ToyManualDeltaDto(caps = caps, reason = "caps_update"))
+                }
+                return START_STICKY
+            }
+            ACTION_RESCAN_BLE -> {
+                bleController.triggerManualScan()
+                return START_STICKY
+            }
+            else -> {
+                startCompanionSession()
+                return START_STICKY
+            }
+        }
+    }
+
+    private fun currentCaps(): ChannelCaps = ChannelCaps(
+        suck = prefs.capSuck,
+        vibe = prefs.capVibe,
+        ems = prefs.capEms,
+    )
+
+    private fun startCompanionSession() {
+        val caps = currentCaps()
+        CompanionStateHolder.update {
+            it.copy(
+                running = true,
+                caps = caps,
+                vpsMessage = "正在建立陪伴连接...",
+            )
+        }
+        val notif = buildNotification(CompanionStateHolder.state.value)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notif,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notif)
+        }
+
+        if (pollJob?.isActive == true) return
+        CompanionStateHolder.log("启动陪伴模式")
+        bleController.start(prefs.savedToyMac)
+        hrClient?.start()
+        registerNetworkMonitor()
+        startPollLoop()
+        startPatternLoop()
+        startDeadManLoop()
+        CompanionTileService.requestUpdate(this)
+    }
+
+    private fun observeFlows() {
+        serviceScope.launch {
+            bleController.status.collect { ble ->
+                val prev = CompanionStateHolder.state.value.ble.connected
+                CompanionStateHolder.update { it.copy(ble = ble) }
+                updateNotification()
+                if (ble.connected != prev && CompanionStateHolder.state.value.running) {
+                    bridgeClient.pushManualDelta(
+                        ToyManualDeltaDto(
+                            bleConnected = ble.connected,
+                            bleName = ble.deviceName,
+                            reason = if (ble.connected) "ble_connected" else "ble_disconnected",
+                        )
+                    )
+                }
+            }
+        }
+        hrClient?.let { hr ->
+            serviceScope.launch {
+                hr.liveHrBpm.collect { bpm ->
+                    CompanionStateHolder.update { it.copy(liveHrBpm = bpm) }
+                }
+            }
+            serviceScope.launch {
+                hr.connectedName.collect { name ->
+                    CompanionStateHolder.update { it.copy(watchHrName = name) }
+                }
+            }
+        }
+    }
+
+    private fun registerNetworkMonitor() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                CompanionStateHolder.log("网络切换/恢复，立即重连长轮询")
+                bridgeClient.cancelActivePoll()
+            }
+        }
+        networkCallback = cb
+        runCatching { cm.registerNetworkCallback(NetworkRequest.Builder().build(), cb) }
+    }
+
+    private fun startPollLoop() {
+        pollJob?.cancel()
+        pollJob = serviceScope.launch {
+            var backoffMs = 1000L
+            // Initial session start handshake
+            var sessionStarted = false
+            while (isActive && !sessionStarted) {
+                val cur = CompanionStateHolder.state.value
+                val startRes = bridgeClient.startToySession(
+                    ToySessionStartDto(
+                        bleConnected = cur.ble.connected,
+                        bleName = cur.ble.deviceName ?: prefs.savedToyName,
+                        caps = currentCaps(),
+                        deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                        appVersion = BuildConfig.VERSION_NAME,
+                    )
+                )
+                startRes.fold(
+                    onSuccess = { resp ->
+                        sessionStarted = true
+                        lastRev = resp.rev
+                        lastServerContactMs = System.currentTimeMillis()
+                        serverTimeOffsetSec = resp.serverNow - (lastServerContactMs / 1000.0)
+                        deadManTriggered = false
+                        backoffMs = 1000L
+                        CompanionStateHolder.update {
+                            it.copy(vpsConnected = true, vpsMessage = "已连接 VPS（监听中）")
+                        }
+                        CompanionStateHolder.log("VPS 会话就绪 rev=${resp.rev}")
+                        updateNotification()
+                    },
+                    onFailure = { err ->
+                        CompanionStateHolder.update {
+                            it.copy(vpsConnected = false, vpsMessage = "连接 VPS 失败：${err.message?.take(60)}")
+                        }
+                        CompanionStateHolder.log("VPS 握手失败，${backoffMs / 1000}s 后重试")
+                        delay(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(10_000L)
+                    },
+                )
+            }
+
+            // Long-poll loop
+            while (isActive) {
+                val cur = CompanionStateHolder.state.value
+                try {
+                    val resp = bridgeClient.pollToy(
+                        sinceRev = lastRev,
+                        waitSec = 20,
+                        bleConnected = cur.ble.connected,
+                        bleName = cur.ble.deviceName ?: prefs.savedToyName,
+                        liveHrBpm = cur.liveHrBpm,
+                    )
+                    lastServerContactMs = System.currentTimeMillis()
+                    serverTimeOffsetSec = resp.serverNow - (lastServerContactMs / 1000.0)
+                    deadManTriggered = false
+                    backoffMs = 1000L
+                    if (!cur.vpsConnected) {
+                        CompanionStateHolder.update {
+                            it.copy(vpsConnected = true, vpsMessage = "已重连 VPS（监听中）")
+                        }
+                        updateNotification()
+                    }
+                    if (!resp.sessionActive) {
+                        CompanionStateHolder.log("VPS 会话已结束，重新握手")
+                        lastRev = null
+                        sessionStarted = false
+                        delay(500)
+                        startPollLoop()
+                        return@launch
+                    }
+                    if (lastRev != resp.rev) {
+                        lastRev = resp.rev
+                        applyServerSnapshot(resp)
+                    }
+                } catch (err: Exception) {
+                    if (!isActive) break
+                    CompanionStateHolder.update {
+                        it.copy(vpsConnected = false, vpsMessage = "网络波动，自动重连中...")
+                    }
+                    updateNotification()
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(8_000L)
+                }
+            }
+        }
+    }
+
+    private fun applyServerSnapshot(resp: ToyPollResponseDto) {
+        val st = resp.state
+        // Drop stale kin commands whose 10s TTL already expired
+        val approxServerNow = (System.currentTimeMillis() / 1000.0) + serverTimeOffsetSec
+        if (st.updatedBy == "kin" && st.expiresAt != null && approxServerNow > st.expiresAt + 1.0) {
+            CompanionStateHolder.log("丢弃过期远端指令 rev=${resp.rev}")
+            return
+        }
+
+        val caps = currentCaps()
+        val cur = CompanionStateHolder.state.value
+        val nextPatterns = cur.patterns.toMutableMap()
+
+        for (ch in ToyChannel.entries) {
+            if (dirtyPatterns.contains(ch)) continue // Human override wins
+            val incomingPat = st.patterns[ch.wireKey]
+            if (incomingPat != nextPatterns[ch]) {
+                nextPatterns[ch] = incomingPat
+                if (incomingPat != null) {
+                    patternStartMs[ch] = System.currentTimeMillis()
+                } else {
+                    patternStartMs.remove(ch)
+                }
+            }
+        }
+
+        var nextSuck = cur.suck
+        var nextVibe = cur.vibe
+        var nextEms = cur.ems
+
+        fun maybeApply(ch: ToyChannel, serverVal: Int, currentVal: Int): Int {
+            if (nextPatterns[ch] != null) return currentVal
+            if (dirtyIntensities.contains(ch)) return currentVal
+            val clamped = SosexyProtocol.clampIntensity(ch, serverVal, caps)
+            if (clamped != currentVal) {
+                bleController.setChannelIntensity(ch, clamped, caps)
+            }
+            return clamped
+        }
+
+        nextSuck = maybeApply(ToyChannel.SUCK, st.suck, cur.suck)
+        nextVibe = maybeApply(ToyChannel.VIBE, st.vibe, cur.vibe)
+        nextEms = maybeApply(ToyChannel.EMS, st.ems, cur.ems)
+
+        CompanionStateHolder.update {
+            it.copy(
+                suck = nextSuck,
+                vibe = nextVibe,
+                ems = nextEms,
+                patterns = nextPatterns,
+            )
+        }
+        updateNotification()
+    }
+
+    private fun startPatternLoop() {
+        patternJob?.cancel()
+        patternJob = serviceScope.launch {
+            while (isActive) {
+                delay(250)
+                val cur = CompanionStateHolder.state.value
+                if (!cur.ble.connected) continue
+                val caps = currentCaps()
+                val now = System.currentTimeMillis()
+
+                for (ch in ToyChannel.entries) {
+                    val spec = cur.patterns[ch] ?: continue
+                    val startMs = patternStartMs.getOrPut(ch) { now }
+                    val target = PatternEngine.evaluate(spec, now - startMs, caps.capFor(ch))
+                    if (target == null) {
+                        // Duration expired -> auto-zero channel and clear pattern on server
+                        CompanionStateHolder.log("${ch.labelCn}波形限时结束，自动归零")
+                        patternStartMs.remove(ch)
+                        bleController.setChannelIntensity(ch, 0, caps)
+                        CompanionStateHolder.update { s ->
+                            val updatedPats = s.patterns.toMutableMap().apply { put(ch, null) }
+                            when (ch) {
+                                ToyChannel.SUCK -> s.copy(suck = 0, patterns = updatedPats)
+                                ToyChannel.VIBE -> s.copy(vibe = 0, patterns = updatedPats)
+                                ToyChannel.EMS -> s.copy(ems = 0, patterns = updatedPats)
+                            }
+                        }
+                        dirtyIntensities.add(ch)
+                        dirtyPatterns.add(ch)
+                        scheduleDeltaPush("pattern_done_${ch.wireKey}")
+                        updateNotification()
+                    } else if (target != cur.intensityOf(ch)) {
+                        bleController.setChannelIntensity(ch, target, caps)
+                        CompanionStateHolder.update { s ->
+                            when (ch) {
+                                ToyChannel.SUCK -> s.copy(suck = target)
+                                ToyChannel.VIBE -> s.copy(vibe = target)
+                                ToyChannel.EMS -> s.copy(ems = target)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startDeadManLoop() {
+        deadManJob?.cancel()
+        deadManJob = serviceScope.launch {
+            while (isActive) {
+                delay(2000)
+                val cur = CompanionStateHolder.state.value
+                if (!cur.anyActive()) continue
+                if (lastServerContactMs == 0L) continue
+                val elapsed = System.currentTimeMillis() - lastServerContactMs
+                if (elapsed >= DEAD_MAN_TIMEOUT_MS && !deadManTriggered) {
+                    deadManTriggered = true
+                    CompanionStateHolder.log("触发 25s 断网死人开关：平滑归零")
+                    rampDownToZero()
+                    CompanionStateHolder.update {
+                        it.copy(vpsMessage = "服务器失联 >25s，已自动安全归零")
+                    }
+                    updateNotification()
+                }
+            }
+        }
+    }
+
+    private suspend fun rampDownToZero() {
+        val caps = currentCaps()
+        val cur = CompanionStateHolder.state.value
+        val s0 = cur.suck
+        val v0 = cur.vibe
+        val e0 = cur.ems
+        patternStartMs.clear()
+        CompanionStateHolder.update {
+            it.copy(
+                patterns = mapOf(ToyChannel.SUCK to null, ToyChannel.VIBE to null, ToyChannel.EMS to null)
+            )
+        }
+        val steps = 4
+        for (step in 1..steps) {
+            val ratio = (steps - step).toFloat() / steps.toFloat()
+            val ns = (s0 * ratio).toInt()
+            val nv = (v0 * ratio).toInt()
+            val ne = (e0 * ratio).toInt()
+            bleController.setChannelIntensity(ToyChannel.SUCK, ns, caps)
+            bleController.setChannelIntensity(ToyChannel.VIBE, nv, caps)
+            bleController.setChannelIntensity(ToyChannel.EMS, ne, caps)
+            CompanionStateHolder.update { it.copy(suck = ns, vibe = nv, ems = ne) }
+            delay(450)
+        }
+        bleController.zeroAllNow()
+    }
+
+    private fun applyManualIntensity(channel: ToyChannel, requested: Int) {
+        val caps = currentCaps()
+        val clamped = SosexyProtocol.clampIntensity(channel, requested, caps)
+        patternStartMs.remove(channel)
+        bleController.setChannelIntensity(channel, clamped, caps)
+        CompanionStateHolder.update { s ->
+            val pats = s.patterns.toMutableMap().apply { put(channel, null) }
+            when (channel) {
+                ToyChannel.SUCK -> s.copy(suck = clamped, patterns = pats)
+                ToyChannel.VIBE -> s.copy(vibe = clamped, patterns = pats)
+                ToyChannel.EMS -> s.copy(ems = clamped, patterns = pats)
+            }
+        }
+        dirtyIntensities.add(channel)
+        dirtyPatterns.add(channel)
+        scheduleDeltaPush("manual_slider")
+        updateNotification()
+    }
+
+    private fun applyManualPattern(channel: ToyChannel, type: String) {
+        val caps = currentCaps()
+        val cur = CompanionStateHolder.state.value
+        val spec = if (type == "off") {
+            patternStartMs.remove(channel)
+            null
+        } else {
+            val high = maxOf(cur.intensityOf(channel), 45).coerceAtMost(caps.capFor(channel))
+            val low = if (type == "climb") 5.coerceAtMost(high) else (high - 35).coerceAtLeast(0)
+            val period = when (type) {
+                "pulse" -> 1600
+                "climb" -> 8000
+                else -> 4000
+            }
+            patternStartMs[channel] = System.currentTimeMillis()
+            PatternSpec(type = type, high = high, low = low, periodMs = period)
+        }
+        CompanionStateHolder.update { s ->
+            s.copy(patterns = s.patterns.toMutableMap().apply { put(channel, spec) })
+        }
+        dirtyPatterns.add(channel)
+        scheduleDeltaPush("manual_pattern")
+        updateNotification()
+    }
+
+    private fun emergencyStopAll(reason: String) {
+        CompanionStateHolder.log("急停触发 ($reason)")
+        patternStartMs.clear()
+        val emptyPats = mapOf<ToyChannel, PatternSpec?>(
+            ToyChannel.SUCK to null,
+            ToyChannel.VIBE to null,
+            ToyChannel.EMS to null,
+        )
+        CompanionStateHolder.update {
+            it.copy(suck = 0, vibe = 0, ems = 0, patterns = emptyPats)
+        }
+        serviceScope.launch {
+            bleController.zeroAllNow()
+            bridgeClient.pushManualDelta(
+                ToyManualDeltaDto(
+                    suck = 0,
+                    vibe = 0,
+                    ems = 0,
+                    patterns = mapOf("suck" to null, "vibe" to null, "ems" to null),
+                    reason = reason,
+                )
+            )
+        }
+        updateNotification()
+    }
+
+    private fun scheduleDeltaPush(reason: String) {
+        pushDeltaJob?.cancel()
+        pushDeltaJob = serviceScope.launch {
+            delay(250)
+            val cur = CompanionStateHolder.state.value
+            val ints = dirtyIntensities.toSet()
+            val pats = dirtyPatterns.toSet()
+            dirtyIntensities.clear()
+            dirtyPatterns.clear()
+            if (ints.isEmpty() && pats.isEmpty()) return@launch
+            val patMap = if (pats.isEmpty()) null else pats.associate { it.wireKey to cur.patterns[it] }
+            val delta = ToyManualDeltaDto(
+                suck = if (ToyChannel.SUCK in ints) cur.suck else null,
+                vibe = if (ToyChannel.VIBE in ints) cur.vibe else null,
+                ems = if (ToyChannel.EMS in ints) cur.ems else null,
+                patterns = patMap,
+                reason = reason,
+            )
+            bridgeClient.pushManualDelta(delta).onSuccess { resp ->
+                lastRev = resp.rev
+                lastServerContactMs = System.currentTimeMillis()
+            }
+        }
+    }
+
+    private fun shutdownCleanly(reason: String) {
+        CompanionStateHolder.log("关闭陪伴模式 ($reason)")
+        pollJob?.cancel()
+        patternJob?.cancel()
+        deadManJob?.cancel()
+        bridgeClient.cancelActivePoll()
+        unregisterNetworkMonitor()
+        hrClient?.stop()
+        bleController.stop(sendZeroFirst = true)
+
+        serviceScope.launch {
+            bridgeClient.stopToySession(reason)
+            CompanionStateHolder.update {
+                CompanionUiState(caps = currentCaps(), recentLogs = it.recentLogs)
+            }
+            CompanionTileService.requestUpdate(this@CompanionForegroundService)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun unregisterNetworkMonitor() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        runCatching { cm.unregisterNetworkCallback(cb) }
+    }
+
+    override fun onDestroy() {
+        unregisterNetworkMonitor()
+        hrClient?.stop()
+        bleController.stop(sendZeroFirst = false)
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun ensureNotificationChannel() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val ch = NotificationChannel(
+            CHANNEL_ID,
+            "陪伴蓝牙控制",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "开启陪伴模式时保持蓝牙连接并提供一键急停"
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(ch)
+    }
+
+    private fun updateNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIFICATION_ID, buildNotification(CompanionStateHolder.state.value))
+    }
+
+    private fun buildNotification(s: CompanionUiState): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stopAllIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, CompanionForegroundService::class.java).setAction(ACTION_EMERGENCY_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val closeIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, CompanionForegroundService::class.java).setAction(ACTION_STOP_SERVICE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        val title = if (s.ble.connected) "Kin 陪伴在线 · ${s.ble.deviceName ?: "啵啵贝 Pro"}" else "Kin 陪伴 · ${s.ble.message}"
+        val hrPart = s.liveHrBpm?.let { " · ❤️$it" }.orEmpty()
+        val text = "吮吸 ${s.suck} · 震动 ${s.vibe} · 微电流 ${s.ems}$hrPart"
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openIntent)
+            .addAction(0, "一键急停", stopAllIntent)
+            .addAction(0, "断开关闭", closeIntent)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "kin_companion_ble"
+        private const val NOTIFICATION_ID = 4201
+        private const val DEAD_MAN_TIMEOUT_MS = 25_000L
+
+        const val ACTION_START = "dev.kinbridge.action.START"
+        const val ACTION_STOP_SERVICE = "dev.kinbridge.action.STOP_SERVICE"
+        const val ACTION_EMERGENCY_STOP = "dev.kinbridge.action.EMERGENCY_STOP"
+        const val ACTION_MANUAL_SET = "dev.kinbridge.action.MANUAL_SET"
+        const val ACTION_MANUAL_PATTERN = "dev.kinbridge.action.MANUAL_PATTERN"
+        const val ACTION_UPDATE_CAPS = "dev.kinbridge.action.UPDATE_CAPS"
+        const val ACTION_RESCAN_BLE = "dev.kinbridge.action.RESCAN_BLE"
+
+        const val EXTRA_CHANNEL = "channel"
+        const val EXTRA_INTENSITY = "intensity"
+        const val EXTRA_PATTERN_TYPE = "pattern_type"
+
+        fun start(context: Context) {
+            val intent = Intent(context, CompanionForegroundService::class.java).setAction(ACTION_START)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, CompanionForegroundService::class.java).setAction(ACTION_STOP_SERVICE)
+            context.startService(intent)
+        }
+
+        fun emergencyStop(context: Context) {
+            val intent = Intent(context, CompanionForegroundService::class.java).setAction(ACTION_EMERGENCY_STOP)
+            context.startService(intent)
+        }
+
+        fun setManualIntensity(context: Context, channel: ToyChannel, value: Int) {
+            val intent = Intent(context, CompanionForegroundService::class.java)
+                .setAction(ACTION_MANUAL_SET)
+                .putExtra(EXTRA_CHANNEL, channel.wireKey)
+                .putExtra(EXTRA_INTENSITY, value)
+            context.startService(intent)
+        }
+
+        fun setManualPattern(context: Context, channel: ToyChannel, type: String) {
+            val intent = Intent(context, CompanionForegroundService::class.java)
+                .setAction(ACTION_MANUAL_PATTERN)
+                .putExtra(EXTRA_CHANNEL, channel.wireKey)
+                .putExtra(EXTRA_PATTERN_TYPE, type)
+            context.startService(intent)
+        }
+
+        fun notifyCapsUpdated(context: Context) {
+            if (!CompanionStateHolder.state.value.running) return
+            val intent = Intent(context, CompanionForegroundService::class.java).setAction(ACTION_UPDATE_CAPS)
+            context.startService(intent)
+        }
+
+        fun rescanBle(context: Context) {
+            if (!CompanionStateHolder.state.value.running) return
+            val intent = Intent(context, CompanionForegroundService::class.java).setAction(ACTION_RESCAN_BLE)
+            context.startService(intent)
+        }
+    }
+}
