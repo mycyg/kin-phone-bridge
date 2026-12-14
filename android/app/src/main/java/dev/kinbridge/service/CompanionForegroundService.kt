@@ -24,6 +24,10 @@ import dev.kinbridge.ble.PatternEngine
 import dev.kinbridge.ble.PatternSpec
 import dev.kinbridge.ble.SosexyProtocol
 import dev.kinbridge.ble.ToyChannel
+import dev.kinbridge.ble.ToyType
+import dev.kinbridge.ble.ViotecAdvertController
+import dev.kinbridge.ble.ViotecProtocol
+import dev.kinbridge.ble.ViotecStateDto
 import dev.kinbridge.data.AppPrefs
 import dev.kinbridge.network.BridgeClient
 import dev.kinbridge.network.ToyManualDeltaDto
@@ -43,12 +47,14 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * On-demand Android Foreground Service for active BLE toy play (NOT running 24/7!).
  *
- * Responsibilities:
- * - Holds BLE GATT to 啵啵贝 Pro (via BleToyController) and optional Watch S5 0x180D HR broadcast
- * - Runs 20s HTTP long-poll to VPS with ConnectivityManager instant Wi-Fi<->5G switch recovery
- * - Runs local 250ms 3-channel waveform engine with duration auto-zero
- * - Enforces 10s command TTL, 25s dead-man safety ramp-down, local safety caps, and human-always-wins override
- * - Exposes permanent notification bar 1-tap Emergency STOP and Close actions
+ * Supports:
+ * - FUNF 啵啵贝 / 啵啵贝 Pro (SOSEXY) via BLE GATT (BleToyController)
+ * - VIOTEC V217 / Lotye (洛蒂) via non-connectable 128-bit UUID BLE advertising (ViotecAdvertController)
+ * - Optional Watch S5 0x180D HR broadcast
+ * - 20s HTTP long-poll to VPS with ConnectivityManager instant Wi-Fi<->5G recovery
+ * - Local waveform engine (250ms for GATT, 1200ms advertiser-safe for VIOTEC)
+ * - 10s command TTL, 25s dead-man safety ramp-down/stop, local safety caps, human-always-wins override
+ * - Permanent notification bar 1-tap Emergency STOP and Close actions
  */
 class CompanionForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -56,6 +62,7 @@ class CompanionForegroundService : Service() {
     private lateinit var prefs: AppPrefs
     private lateinit var bridgeClient: BridgeClient
     private lateinit var bleController: BleToyController
+    private lateinit var viotecController: ViotecAdvertController
     private var hrClient: HeartRateBroadcastClient? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -68,6 +75,8 @@ class CompanionForegroundService : Service() {
     private val dirtyIntensities = ConcurrentHashMap.newKeySet<ToyChannel>()
     private val dirtyPatterns = ConcurrentHashMap.newKeySet<ToyChannel>()
 
+    @Volatile private var activeToyType: ToyType = ToyType.SOSEXY
+    @Volatile private var dirtyViotec: Boolean = false
     @Volatile private var lastServerContactMs: Long = 0L
     @Volatile private var lastRev: Int? = null
     @Volatile private var serverTimeOffsetSec: Double = 0.0
@@ -78,6 +87,7 @@ class CompanionForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = AppPrefs(this)
+        activeToyType = prefs.toyType
         bridgeClient = BridgeClient(prefs)
         val btAdapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
@@ -91,6 +101,16 @@ class CompanionForegroundService : Service() {
             },
             onDiag = { ev, detail ->
                 CompanionStateHolder.log("BLE $ev: $detail")
+                serviceScope.launch { bridgeClient.sendDiag(ev, detail) }
+            },
+        )
+
+        viotecController = ViotecAdvertController(
+            context = this,
+            adapter = btAdapter,
+            scope = serviceScope,
+            onDiag = { ev, detail ->
+                CompanionStateHolder.log("VIOTEC $ev: $detail")
                 serviceScope.launch { bridgeClient.sendDiag(ev, detail) }
             },
         )
@@ -129,16 +149,37 @@ class CompanionForegroundService : Service() {
                 if (ch != null) applyManualPattern(ch, type)
                 return START_STICKY
             }
+            ACTION_VIOTEC_MODE -> {
+                val mode = intent.getIntExtra(EXTRA_VIOTEC_MODE, 0)
+                val mode1 = intent.getIntExtra(EXTRA_VIOTEC_MODE1, 0)
+                val gear = intent.getIntExtra(EXTRA_VIOTEC_GEAR, 1)
+                applyManualViotecMode(mode, mode1, gear)
+                return START_STICKY
+            }
+            ACTION_VIOTEC_STRENGTH -> {
+                val strength = intent.getIntExtra(EXTRA_VIOTEC_STRENGTH, 0)
+                applyManualViotecStrength(strength)
+                return START_STICKY
+            }
             ACTION_UPDATE_CAPS -> {
                 val caps = currentCaps()
                 CompanionStateHolder.update { it.copy(caps = caps) }
                 serviceScope.launch {
-                    bridgeClient.pushManualDelta(ToyManualDeltaDto(caps = caps, reason = "caps_update"))
+                    bridgeClient.pushManualDelta(
+                        ToyManualDeltaDto(
+                            toyType = activeToyType.wireKey,
+                            caps = caps,
+                            reason = "caps_update",
+                        )
+                    )
                 }
                 return START_STICKY
             }
             ACTION_RESCAN_BLE -> {
-                bleController.triggerManualScan()
+                when (activeToyType) {
+                    ToyType.SOSEXY -> bleController.triggerManualScan()
+                    ToyType.VIOTEC_V217 -> viotecController.recheckAvailability()
+                }
                 return START_STICKY
             }
             else -> {
@@ -154,11 +195,25 @@ class CompanionForegroundService : Service() {
         ems = prefs.capEms,
     )
 
+    private fun activeBleName(): String? = when (activeToyType) {
+        ToyType.SOSEXY -> CompanionStateHolder.state.value.ble.deviceName ?: prefs.savedToyName
+        ToyType.VIOTEC_V217 -> "VIOTEC V217 (广播)"
+    }
+
     private fun startCompanionSession() {
+        val selectedToy = prefs.toyType
+        activeToyType = selectedToy
         val caps = currentCaps()
+        val initialBle = when (selectedToy) {
+            ToyType.SOSEXY -> bleController.status.value
+            ToyType.VIOTEC_V217 -> viotecController.status.value
+        }
         CompanionStateHolder.update {
             it.copy(
                 running = true,
+                toyType = selectedToy,
+                ble = initialBle,
+                viotec = ViotecStateDto(),
                 caps = caps,
                 vpsMessage = "正在建立陪伴连接...",
             )
@@ -175,8 +230,17 @@ class CompanionForegroundService : Service() {
         }
 
         if (pollJob?.isActive == true) return
-        CompanionStateHolder.log("启动陪伴模式")
-        bleController.start(prefs.savedToyMac)
+        CompanionStateHolder.log("启动陪伴模式 (${selectedToy.displayName})")
+        when (selectedToy) {
+            ToyType.SOSEXY -> {
+                viotecController.stop(sendStopFramesFirst = false)
+                bleController.start(prefs.savedToyMac)
+            }
+            ToyType.VIOTEC_V217 -> {
+                bleController.stop(sendZeroFirst = false)
+                viotecController.start()
+            }
+        }
         hrClient?.start()
         registerNetworkMonitor()
         startPollLoop()
@@ -188,15 +252,35 @@ class CompanionForegroundService : Service() {
     private fun observeFlows() {
         serviceScope.launch {
             bleController.status.collect { ble ->
+                if (activeToyType != ToyType.SOSEXY) return@collect
                 val prev = CompanionStateHolder.state.value.ble.connected
                 CompanionStateHolder.update { it.copy(ble = ble) }
                 updateNotification()
                 if (ble.connected != prev && CompanionStateHolder.state.value.running) {
                     bridgeClient.pushManualDelta(
                         ToyManualDeltaDto(
+                            toyType = ToyType.SOSEXY.wireKey,
                             bleConnected = ble.connected,
                             bleName = ble.deviceName,
                             reason = if (ble.connected) "ble_connected" else "ble_disconnected",
+                        )
+                    )
+                }
+            }
+        }
+        serviceScope.launch {
+            viotecController.status.collect { ble ->
+                if (activeToyType != ToyType.VIOTEC_V217) return@collect
+                val prev = CompanionStateHolder.state.value.ble.connected
+                CompanionStateHolder.update { it.copy(ble = ble) }
+                updateNotification()
+                if (ble.connected != prev && CompanionStateHolder.state.value.running) {
+                    bridgeClient.pushManualDelta(
+                        ToyManualDeltaDto(
+                            toyType = ToyType.VIOTEC_V217.wireKey,
+                            bleConnected = ble.connected,
+                            bleName = ble.deviceName,
+                            reason = if (ble.connected) "viotec_adv_ready" else "viotec_adv_unavailable",
                         )
                     )
                 }
@@ -238,8 +322,9 @@ class CompanionForegroundService : Service() {
                 val cur = CompanionStateHolder.state.value
                 val startRes = bridgeClient.startToySession(
                     ToySessionStartDto(
+                        toyType = activeToyType.wireKey,
                         bleConnected = cur.ble.connected,
-                        bleName = cur.ble.deviceName ?: prefs.savedToyName,
+                        bleName = activeBleName(),
                         caps = currentCaps(),
                         deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
                         appVersion = BuildConfig.VERSION_NAME,
@@ -256,7 +341,7 @@ class CompanionForegroundService : Service() {
                         CompanionStateHolder.update {
                             it.copy(vpsConnected = true, vpsMessage = "已连接 VPS（监听中）")
                         }
-                        CompanionStateHolder.log("VPS 会话就绪 rev=${resp.rev}")
+                        CompanionStateHolder.log("VPS 会话就绪 rev=${resp.rev} toy=${activeToyType.wireKey}")
                         updateNotification()
                     },
                     onFailure = { err ->
@@ -277,8 +362,9 @@ class CompanionForegroundService : Service() {
                     val resp = bridgeClient.pollToy(
                         sinceRev = lastRev,
                         waitSec = 20,
+                        toyType = activeToyType.wireKey,
                         bleConnected = cur.ble.connected,
-                        bleName = cur.ble.deviceName ?: prefs.savedToyName,
+                        bleName = activeBleName(),
                         liveHrBpm = cur.liveHrBpm,
                     )
                     lastServerContactMs = System.currentTimeMillis()
@@ -322,6 +408,11 @@ class CompanionForegroundService : Service() {
         val approxServerNow = (System.currentTimeMillis() / 1000.0) + serverTimeOffsetSec
         if (st.updatedBy == "kin" && st.expiresAt != null && approxServerNow > st.expiresAt + 1.0) {
             CompanionStateHolder.log("丢弃过期远端指令 rev=${resp.rev}")
+            return
+        }
+
+        if (activeToyType == ToyType.VIOTEC_V217) {
+            applyServerSnapshotViotec(resp)
             return
         }
 
@@ -371,15 +462,186 @@ class CompanionForegroundService : Service() {
         updateNotification()
     }
 
+    private fun applyServerSnapshotViotec(resp: ToyPollResponseDto) {
+        val st = resp.state
+        val caps = currentCaps()
+        val cur = CompanionStateHolder.state.value
+        val nextPatterns = cur.patterns.toMutableMap()
+
+        if (!dirtyPatterns.contains(ToyChannel.VIBE)) {
+            val incomingPat = st.patterns[ToyChannel.VIBE.wireKey]
+            if (incomingPat != nextPatterns[ToyChannel.VIBE]) {
+                nextPatterns[ToyChannel.VIBE] = incomingPat
+                if (incomingPat != null) {
+                    patternStartMs[ToyChannel.VIBE] = System.currentTimeMillis()
+                } else {
+                    patternStartMs.remove(ToyChannel.VIBE)
+                }
+            }
+        }
+
+        if (dirtyViotec || dirtyIntensities.contains(ToyChannel.VIBE)) {
+            CompanionStateHolder.update { it.copy(patterns = nextPatterns) }
+            updateNotification()
+            return
+        }
+
+        // If a waveform is active on vibe, startPatternLoop drives V217 broadcasts at 1.2s cadence
+        if (nextPatterns[ToyChannel.VIBE] != null) {
+            CompanionStateHolder.update { it.copy(patterns = nextPatterns) }
+            updateNotification()
+            return
+        }
+
+        val incomingViotec = st.viotec
+        val nextViotec: ViotecStateDto
+        val nextVibe: Int
+        val fromKin = st.updatedBy == "kin"
+
+        if (incomingViotec != null) {
+            when (incomingViotec.kind) {
+                "mode" -> {
+                    val clampedGear = ViotecProtocol.clampGear(incomingViotec.gear, caps.vibe)
+                    if ((incomingViotec.mode == 0 && incomingViotec.mode1 == 0) || clampedGear == 0) {
+                        nextViotec = ViotecStateDto()
+                        nextVibe = 0
+                        if (cur.viotec.isRunning() || fromKin) {
+                            serviceScope.launch { viotecController.stopAllNow() }
+                        }
+                    } else {
+                        nextViotec = incomingViotec.copy(gear = clampedGear)
+                        nextVibe = ViotecProtocol.gearToIntensity(clampedGear)
+                        if (nextViotec != cur.viotec || fromKin) {
+                            viotecController.enqueueMode(
+                                mode = nextViotec.mode,
+                                mode1 = nextViotec.mode1,
+                                gear = nextViotec.gear,
+                                durationMs = nextViotec.durationMs,
+                            )
+                        }
+                    }
+                }
+                "strength" -> {
+                    val clampedStrength = ViotecProtocol.clampStrength(incomingViotec.strength, caps.vibe)
+                    if (clampedStrength == 0) {
+                        nextViotec = ViotecStateDto()
+                        nextVibe = 0
+                        if (cur.viotec.isRunning() || fromKin) {
+                            serviceScope.launch { viotecController.stopAllNow() }
+                        }
+                    } else {
+                        nextViotec = incomingViotec.copy(strength = clampedStrength)
+                        nextVibe = ViotecProtocol.strengthToIntensity(clampedStrength)
+                        if (nextViotec != cur.viotec || fromKin) {
+                            viotecController.enqueueStrength(
+                                strength = clampedStrength,
+                                durationMs = nextViotec.durationMs,
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    nextViotec = ViotecStateDto()
+                    nextVibe = 0
+                    if (cur.viotec.isRunning() || fromKin) {
+                        serviceScope.launch { viotecController.stopAllNow() }
+                    }
+                }
+            }
+        } else {
+            // Backward-compatible fallback when connected to an older VPS that only sends suck/vibe/ems
+            val clampedVibe = st.vibe.coerceIn(0, caps.vibe)
+            if (clampedVibe == 0) {
+                nextViotec = ViotecStateDto()
+                nextVibe = 0
+                if (cur.viotec.isRunning() || cur.vibe > 0 || fromKin) {
+                    serviceScope.launch { viotecController.stopAllNow() }
+                }
+            } else if (prefs.viotecDriveStyle == "strength") {
+                val strength = ViotecProtocol.intensityToStrength(clampedVibe, caps.vibe)
+                nextViotec = ViotecStateDto(kind = "strength", strength = strength, durationMs = ViotecProtocol.DEFAULT_STRENGTH_DURATION_MS)
+                nextVibe = clampedVibe
+                if (nextViotec != cur.viotec || fromKin) {
+                    viotecController.enqueueStrength(strength)
+                }
+            } else {
+                val mode = if (st.suck in 1..9) st.suck else prefs.viotecDefaultMode
+                val gear = ViotecProtocol.clampGear(ViotecProtocol.intensityToGear(clampedVibe), caps.vibe)
+                if (gear == 0) {
+                    nextViotec = ViotecStateDto()
+                    nextVibe = 0
+                    if (cur.viotec.isRunning() || fromKin) {
+                        serviceScope.launch { viotecController.stopAllNow() }
+                    }
+                } else {
+                    nextViotec = ViotecStateDto(kind = "mode", mode = mode, mode1 = 0, gear = gear, durationMs = ViotecProtocol.DEFAULT_MODE_DURATION_MS)
+                    nextVibe = clampedVibe
+                    if (nextViotec != cur.viotec || fromKin) {
+                        viotecController.enqueueMode(mode = mode, mode1 = 0, gear = gear)
+                    }
+                }
+            }
+        }
+
+        CompanionStateHolder.update {
+            it.copy(
+                vibe = nextVibe,
+                viotec = nextViotec,
+                patterns = nextPatterns,
+            )
+        }
+        updateNotification()
+    }
+
     private fun startPatternLoop() {
         patternJob?.cancel()
         patternJob = serviceScope.launch {
             while (isActive) {
-                delay(250)
+                val tickMs = if (activeToyType == ToyType.VIOTEC_V217) 1200L else 250L
+                delay(tickMs)
                 val cur = CompanionStateHolder.state.value
                 if (!cur.ble.connected) continue
                 val caps = currentCaps()
                 val now = System.currentTimeMillis()
+
+                if (activeToyType == ToyType.VIOTEC_V217) {
+                    val spec = cur.patterns[ToyChannel.VIBE] ?: continue
+                    val startMs = patternStartMs.getOrPut(ToyChannel.VIBE) { now }
+                    val target = PatternEngine.evaluate(spec, now - startMs, caps.vibe)
+                    if (target == null) {
+                        CompanionStateHolder.log("VIOTEC 波形限时结束，发送双停止帧")
+                        patternStartMs.remove(ToyChannel.VIBE)
+                        CompanionStateHolder.update { s ->
+                            val updatedPats = s.patterns.toMutableMap().apply { put(ToyChannel.VIBE, null) }
+                            s.copy(vibe = 0, viotec = ViotecStateDto(), patterns = updatedPats)
+                        }
+                        viotecController.stopAllNow()
+                        dirtyViotec = true
+                        dirtyIntensities.add(ToyChannel.VIBE)
+                        dirtyPatterns.add(ToyChannel.VIBE)
+                        scheduleDeltaPush("pattern_done_viotec")
+                        updateNotification()
+                    } else if (target != cur.vibe) {
+                        if (target == 0) {
+                            viotecController.enqueueMode(mode = 0, mode1 = 0, gear = 1, durationMs = 1000)
+                            CompanionStateHolder.update { it.copy(vibe = 0, viotec = ViotecStateDto()) }
+                        } else if (prefs.viotecDriveStyle == "strength") {
+                            val strength = ViotecProtocol.intensityToStrength(target, caps.vibe)
+                            viotecController.enqueueStrength(strength, durationMs = 1000)
+                            CompanionStateHolder.update {
+                                it.copy(vibe = target, viotec = ViotecStateDto(kind = "strength", strength = strength, durationMs = 1000))
+                            }
+                        } else {
+                            val gear = ViotecProtocol.clampGear(ViotecProtocol.intensityToGear(target), caps.vibe).coerceAtLeast(1)
+                            val mode = if (cur.viotec.mode in 1..9) cur.viotec.mode else prefs.viotecDefaultMode
+                            viotecController.enqueueMode(mode = mode, mode1 = cur.viotec.mode1, gear = gear, durationMs = 1100)
+                            CompanionStateHolder.update {
+                                it.copy(vibe = target, viotec = ViotecStateDto(kind = "mode", mode = mode, mode1 = cur.viotec.mode1, gear = gear, durationMs = 1100))
+                            }
+                        }
+                    }
+                    continue
+                }
 
                 for (ch in ToyChannel.entries) {
                     val spec = cur.patterns[ch] ?: continue
@@ -428,7 +690,7 @@ class CompanionForegroundService : Service() {
                 val elapsed = System.currentTimeMillis() - lastServerContactMs
                 if (elapsed >= DEAD_MAN_TIMEOUT_MS && !deadManTriggered) {
                     deadManTriggered = true
-                    CompanionStateHolder.log("触发 25s 断网死人开关：平滑归零")
+                    CompanionStateHolder.log("触发 25s 断网死人开关：安全停止")
                     rampDownToZero()
                     CompanionStateHolder.update {
                         it.copy(vpsMessage = "服务器失联 >25s，已自动安全归零")
@@ -440,17 +702,22 @@ class CompanionForegroundService : Service() {
     }
 
     private suspend fun rampDownToZero() {
-        val caps = currentCaps()
-        val cur = CompanionStateHolder.state.value
-        val s0 = cur.suck
-        val v0 = cur.vibe
-        val e0 = cur.ems
         patternStartMs.clear()
         CompanionStateHolder.update {
             it.copy(
                 patterns = mapOf(ToyChannel.SUCK to null, ToyChannel.VIBE to null, ToyChannel.EMS to null)
             )
         }
+        if (activeToyType == ToyType.VIOTEC_V217) {
+            CompanionStateHolder.update { it.copy(vibe = 0, viotec = ViotecStateDto()) }
+            viotecController.stopAllNow()
+            return
+        }
+        val caps = currentCaps()
+        val cur = CompanionStateHolder.state.value
+        val s0 = cur.suck
+        val v0 = cur.vibe
+        val e0 = cur.ems
         val steps = 4
         for (step in 1..steps) {
             val ratio = (steps - step).toFloat() / steps.toFloat()
@@ -510,6 +777,78 @@ class CompanionForegroundService : Service() {
         updateNotification()
     }
 
+    private fun applyManualViotecMode(mode: Int, mode1: Int, gear: Int) {
+        val caps = currentCaps()
+        val safeMode = mode.coerceIn(0, 9)
+        val safeMode1 = mode1.coerceIn(0, 9)
+        val clampedGear = ViotecProtocol.clampGear(gear.coerceIn(1, 5), caps.vibe)
+        patternStartMs.remove(ToyChannel.VIBE)
+
+        if ((safeMode == 0 && safeMode1 == 0) || clampedGear == 0) {
+            val stopped = ViotecStateDto()
+            CompanionStateHolder.update { s ->
+                val pats = s.patterns.toMutableMap().apply { put(ToyChannel.VIBE, null) }
+                s.copy(vibe = 0, viotec = stopped, patterns = pats)
+            }
+            serviceScope.launch { viotecController.stopAllNow() }
+        } else {
+            val next = ViotecStateDto(
+                kind = "mode",
+                mode = safeMode,
+                mode1 = safeMode1,
+                gear = clampedGear,
+                strength = 0,
+                durationMs = ViotecProtocol.DEFAULT_MODE_DURATION_MS,
+            )
+            if (safeMode in 1..9) prefs.viotecDefaultMode = safeMode
+            CompanionStateHolder.update { s ->
+                val pats = s.patterns.toMutableMap().apply { put(ToyChannel.VIBE, null) }
+                s.copy(vibe = ViotecProtocol.gearToIntensity(clampedGear), viotec = next, patterns = pats)
+            }
+            viotecController.enqueueMode(mode = safeMode, mode1 = safeMode1, gear = clampedGear)
+        }
+
+        dirtyViotec = true
+        dirtyIntensities.add(ToyChannel.VIBE)
+        dirtyPatterns.add(ToyChannel.VIBE)
+        scheduleDeltaPush("manual_viotec_mode")
+        updateNotification()
+    }
+
+    private fun applyManualViotecStrength(requestedStrength: Int) {
+        val caps = currentCaps()
+        val clamped = ViotecProtocol.clampStrength(requestedStrength, caps.vibe)
+        patternStartMs.remove(ToyChannel.VIBE)
+
+        if (clamped == 0) {
+            CompanionStateHolder.update { s ->
+                val pats = s.patterns.toMutableMap().apply { put(ToyChannel.VIBE, null) }
+                s.copy(vibe = 0, viotec = ViotecStateDto(), patterns = pats)
+            }
+            serviceScope.launch { viotecController.stopAllNow() }
+        } else {
+            val next = ViotecStateDto(
+                kind = "strength",
+                mode = 0,
+                mode1 = 0,
+                gear = 1,
+                strength = clamped,
+                durationMs = ViotecProtocol.DEFAULT_STRENGTH_DURATION_MS,
+            )
+            CompanionStateHolder.update { s ->
+                val pats = s.patterns.toMutableMap().apply { put(ToyChannel.VIBE, null) }
+                s.copy(vibe = ViotecProtocol.strengthToIntensity(clamped), viotec = next, patterns = pats)
+            }
+            viotecController.enqueueStrength(clamped)
+        }
+
+        dirtyViotec = true
+        dirtyIntensities.add(ToyChannel.VIBE)
+        dirtyPatterns.add(ToyChannel.VIBE)
+        scheduleDeltaPush("manual_viotec_strength")
+        updateNotification()
+    }
+
     private fun emergencyStopAll(reason: String) {
         CompanionStateHolder.log("急停触发 ($reason)")
         patternStartMs.clear()
@@ -519,15 +858,20 @@ class CompanionForegroundService : Service() {
             ToyChannel.EMS to null,
         )
         CompanionStateHolder.update {
-            it.copy(suck = 0, vibe = 0, ems = 0, patterns = emptyPats)
+            it.copy(suck = 0, vibe = 0, ems = 0, viotec = ViotecStateDto(), patterns = emptyPats)
         }
         serviceScope.launch {
-            bleController.zeroAllNow()
+            when (activeToyType) {
+                ToyType.SOSEXY -> bleController.zeroAllNow()
+                ToyType.VIOTEC_V217 -> viotecController.stopAllNow()
+            }
             bridgeClient.pushManualDelta(
                 ToyManualDeltaDto(
+                    toyType = activeToyType.wireKey,
                     suck = 0,
                     vibe = 0,
                     ems = 0,
+                    viotec = if (activeToyType == ToyType.VIOTEC_V217) ViotecStateDto() else null,
                     patterns = mapOf("suck" to null, "vibe" to null, "ems" to null),
                     reason = reason,
                 )
@@ -543,14 +887,18 @@ class CompanionForegroundService : Service() {
             val cur = CompanionStateHolder.state.value
             val ints = dirtyIntensities.toSet()
             val pats = dirtyPatterns.toSet()
+            val vDirty = dirtyViotec
             dirtyIntensities.clear()
             dirtyPatterns.clear()
-            if (ints.isEmpty() && pats.isEmpty()) return@launch
+            dirtyViotec = false
+            if (ints.isEmpty() && pats.isEmpty() && !vDirty) return@launch
             val patMap = if (pats.isEmpty()) null else pats.associate { it.wireKey to cur.patterns[it] }
             val delta = ToyManualDeltaDto(
+                toyType = activeToyType.wireKey,
                 suck = if (ToyChannel.SUCK in ints) cur.suck else null,
                 vibe = if (ToyChannel.VIBE in ints) cur.vibe else null,
                 ems = if (ToyChannel.EMS in ints) cur.ems else null,
+                viotec = if (vDirty && activeToyType == ToyType.VIOTEC_V217) cur.viotec else null,
                 patterns = patMap,
                 reason = reason,
             )
@@ -569,12 +917,22 @@ class CompanionForegroundService : Service() {
         bridgeClient.cancelActivePoll()
         unregisterNetworkMonitor()
         hrClient?.stop()
-        bleController.stop(sendZeroFirst = true)
 
         serviceScope.launch {
+            when (activeToyType) {
+                ToyType.SOSEXY -> bleController.stop(sendZeroFirst = true)
+                ToyType.VIOTEC_V217 -> {
+                    viotecController.stopAllNow()
+                    viotecController.stop(sendStopFramesFirst = false)
+                }
+            }
             bridgeClient.stopToySession(reason)
             CompanionStateHolder.update {
-                CompanionUiState(caps = currentCaps(), recentLogs = it.recentLogs)
+                CompanionUiState(
+                    toyType = prefs.toyType,
+                    caps = currentCaps(),
+                    recentLogs = it.recentLogs,
+                )
             }
             CompanionTileService.requestUpdate(this@CompanionForegroundService)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -593,6 +951,7 @@ class CompanionForegroundService : Service() {
         unregisterNetworkMonitor()
         hrClient?.stop()
         bleController.stop(sendZeroFirst = false)
+        viotecController.stop(sendStopFramesFirst = false)
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -604,7 +963,7 @@ class CompanionForegroundService : Service() {
             "陪伴蓝牙控制",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "开启陪伴模式时保持蓝牙连接并提供一键急停"
+            description = "开启陪伴模式时保持蓝牙连接/广播并提供一键急停"
             setShowBadge(false)
         }
         nm.createNotificationChannel(ch)
@@ -635,9 +994,16 @@ class CompanionForegroundService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val title = if (s.ble.connected) "Kin 陪伴在线 · ${s.ble.deviceName ?: "啵啵贝 Pro"}" else "Kin 陪伴 · ${s.ble.message}"
+        val title = if (s.ble.connected) {
+            "Kin 陪伴在线 · ${s.ble.deviceName ?: s.toyType.shortName}"
+        } else {
+            "Kin 陪伴 · ${s.ble.message}"
+        }
         val hrPart = s.liveHrBpm?.let { " · ❤️$it" }.orEmpty()
-        val text = "吮吸 ${s.suck} · 震动 ${s.vibe} · 微电流 ${s.ems}$hrPart"
+        val text = when (s.toyType) {
+            ToyType.SOSEXY -> "吮吸 ${s.suck} · 震动 ${s.vibe} · 微电流 ${s.ems}$hrPart"
+            ToyType.VIOTEC_V217 -> "VIOTEC V217 · ${s.viotec.summaryCn()}$hrPart"
+        }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
@@ -661,12 +1027,18 @@ class CompanionForegroundService : Service() {
         const val ACTION_EMERGENCY_STOP = "dev.kinbridge.action.EMERGENCY_STOP"
         const val ACTION_MANUAL_SET = "dev.kinbridge.action.MANUAL_SET"
         const val ACTION_MANUAL_PATTERN = "dev.kinbridge.action.MANUAL_PATTERN"
+        const val ACTION_VIOTEC_MODE = "dev.kinbridge.action.VIOTEC_MODE"
+        const val ACTION_VIOTEC_STRENGTH = "dev.kinbridge.action.VIOTEC_STRENGTH"
         const val ACTION_UPDATE_CAPS = "dev.kinbridge.action.UPDATE_CAPS"
         const val ACTION_RESCAN_BLE = "dev.kinbridge.action.RESCAN_BLE"
 
         const val EXTRA_CHANNEL = "channel"
         const val EXTRA_INTENSITY = "intensity"
         const val EXTRA_PATTERN_TYPE = "pattern_type"
+        const val EXTRA_VIOTEC_MODE = "viotec_mode"
+        const val EXTRA_VIOTEC_MODE1 = "viotec_mode1"
+        const val EXTRA_VIOTEC_GEAR = "viotec_gear"
+        const val EXTRA_VIOTEC_STRENGTH = "viotec_strength"
 
         fun start(context: Context) {
             val intent = Intent(context, CompanionForegroundService::class.java).setAction(ACTION_START)
@@ -696,6 +1068,22 @@ class CompanionForegroundService : Service() {
                 .setAction(ACTION_MANUAL_PATTERN)
                 .putExtra(EXTRA_CHANNEL, channel.wireKey)
                 .putExtra(EXTRA_PATTERN_TYPE, type)
+            context.startService(intent)
+        }
+
+        fun setManualViotecMode(context: Context, mode: Int, mode1: Int = 0, gear: Int = 1) {
+            val intent = Intent(context, CompanionForegroundService::class.java)
+                .setAction(ACTION_VIOTEC_MODE)
+                .putExtra(EXTRA_VIOTEC_MODE, mode)
+                .putExtra(EXTRA_VIOTEC_MODE1, mode1)
+                .putExtra(EXTRA_VIOTEC_GEAR, gear)
+            context.startService(intent)
+        }
+
+        fun setManualViotecStrength(context: Context, strength: Int) {
+            val intent = Intent(context, CompanionForegroundService::class.java)
+                .setAction(ACTION_VIOTEC_STRENGTH)
+                .putExtra(EXTRA_VIOTEC_STRENGTH, strength)
             context.startService(intent)
         }
 

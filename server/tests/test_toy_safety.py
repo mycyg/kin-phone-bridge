@@ -150,3 +150,83 @@ async def test_long_poll_wakes_immediately_and_live_hr_and_human_wins(tmp_path: 
             assert final["state"]["suck"] == 0
             assert final["state"]["vibe"] == 0
             assert final["state"]["patterns"] == {"suck": None, "vibe": None, "ems": None}
+
+
+async def test_viotec_v217_broadcast_control_caps_and_stop(tmp_path: Path):
+    clock = FakeClock()
+    app = _make_app(tmp_path, clock)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # When phone is on sosexy, viotec_set must be rejected cleanly
+            await client.post(
+                "/api/v1/toy/session/start",
+                headers={"Authorization": f"Bearer {PHONE_TOKEN}"},
+                json={"toy_type": "sosexy", "ble_connected": True, "ble_name": "SOSEXY"},
+            )
+            wrong = await _kin_tool(client, "viotec_set", {"mode": 1, "gear": 1})
+            assert wrong["isError"] is True
+            assert "切换到 VIOTEC V217" in wrong["content"][0]["text"]
+
+            # Switch to VIOTEC V217 with 60% safety ceiling (max gear = 3, max strength = 153)
+            start = await client.post(
+                "/api/v1/toy/session/start",
+                headers={"Authorization": f"Bearer {PHONE_TOKEN}"},
+                json={
+                    "toy_type": "viotec_v217",
+                    "ble_connected": True,
+                    "ble_name": "VIOTEC V217 (广播)",
+                    "caps": {"suck": 100, "vibe": 60, "ems": 40},
+                },
+            )
+            rev0 = start.json()["rev"]
+            assert start.json()["toy_type"] == "viotec_v217"
+
+            status_res = await _kin_tool(client, "toy_status")
+            assert status_res["isError"] is False
+            assert "VIOTEC V217" in status_res["content"][0]["text"]
+
+            # Long-poll wakes immediately on viotec_set(mode=1, gear=5) -> clamped to gear=3
+            poll_task = asyncio.create_task(
+                client.get(
+                    f"/api/v1/toy/poll?wait=10&since={rev0}&toy_type=viotec_v217&ble=1",
+                    headers={"Authorization": f"Bearer {PHONE_TOKEN}"},
+                )
+            )
+            await asyncio.sleep(0.05)
+
+            res_mode = await _kin_tool(client, "viotec_set", {"mode": 1, "gear": 5})
+            assert res_mode["isError"] is False
+            assert "钳位到 3 档" in res_mode["content"][0]["text"]
+            assert "模式 1 · 档位 3/5" in res_mode["content"][0]["text"]
+
+            poll_body = (await asyncio.wait_for(poll_task, timeout=1.5)).json()
+            assert poll_body["rev"] == rev0 + 1
+            assert poll_body["state"]["viotec"]["kind"] == "mode"
+            assert poll_body["state"]["viotec"]["mode"] == 1
+            assert poll_body["state"]["viotec"]["gear"] == 3
+
+            # Strength mode clamps 200 -> 153 (60% of 255)
+            res_str = await _kin_tool(client, "viotec_set", {"strength": 200})
+            assert res_str["isError"] is False
+            assert "钳位到 153/255" in res_str["content"][0]["text"]
+            snap = await app.state.hub.status()
+            assert snap["state"]["viotec"]["kind"] == "strength"
+            assert snap["state"]["viotec"]["strength"] == 153
+
+            # Mixing mode and strength is rejected
+            bad = await _kin_tool(client, "viotec_set", {"mode": 2, "strength": 80})
+            assert bad["isError"] is True
+
+            # Generic toy_set(vibe=40) also works seamlessly on VIOTEC V217
+            res_generic = await _kin_tool(client, "toy_set", {"vibe": 40})
+            assert res_generic["isError"] is False
+            snap_g = await app.state.hub.status()
+            assert snap_g["state"]["viotec"]["kind"] == "mode"
+            assert snap_g["state"]["viotec"]["gear"] == 2
+
+            # toy_stop resets viotec cleanly to stop
+            res_stop = await _kin_tool(client, "toy_stop")
+            assert res_stop["isError"] is False
+            snap_stop = await app.state.hub.status()
+            assert snap_stop["state"]["viotec"]["kind"] == "stop"
+            assert snap_stop["state"]["vibe"] == 0

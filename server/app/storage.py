@@ -19,7 +19,39 @@ from .models import (
     ToyChannelCaps,
     ToyManualStateIn,
     ToySessionStartIn,
+    ToyType,
+    ViotecState,
 )
+
+
+def _viotec_stopped() -> dict[str, Any]:
+    return {
+        "kind": "stop",
+        "mode": 0,
+        "mode1": 0,
+        "gear": 1,
+        "strength": 0,
+        "duration_ms": None,
+    }
+
+
+def _intensity_to_gear(intensity: int) -> int:
+    clamped = max(0, min(100, int(intensity)))
+    if clamped == 0:
+        return 0
+    return min(5, ((clamped - 1) // 20) + 1)
+
+
+def _clamp_viotec_gear(gear: int, cap_percent: int) -> int:
+    max_gear = _intensity_to_gear(cap_percent)
+    if max_gear == 0:
+        return 0
+    return max(1, min(max_gear, int(gear)))
+
+
+def _clamp_viotec_strength(strength: int, cap_percent: int) -> int:
+    max_strength = round(max(0, min(100, int(cap_percent))) * 255 / 100)
+    return max(0, min(max_strength, int(strength)))
 
 
 class ToyOfflineError(RuntimeError):
@@ -161,6 +193,7 @@ class ToySessionHub:
 
         self.session_active: bool = False
         self.session_id: str | None = None
+        self.toy_type: ToyType = "sosexy"
         self.last_poll_at: float | None = None
         self.ble_connected: bool = False
         self.ble_name: str | None = None
@@ -176,6 +209,7 @@ class ToySessionHub:
             "vibe": None,
             "ems": None,
         }
+        self.viotec: dict[str, Any] = _viotec_stopped()
         self.updated_at: float = 0.0
         self.updated_by: str = "system"
         self.expires_at: float | None = None
@@ -216,6 +250,7 @@ class ToySessionHub:
         for ch in CHANNELS:
             self.intensities[ch] = 0
             self.patterns[ch] = None
+        self.viotec = _viotec_stopped()
         self.updated_at = now
         self.updated_by = actor
         self.expires_at = None
@@ -234,6 +269,7 @@ class ToySessionHub:
             "server_now": round(now, 3),
             "session_active": self.session_active,
             "session_id": self.session_id,
+            "toy_type": self.toy_type,
             "phone_online": phone_online,
             "ble_connected": self.ble_connected if phone_online else False,
             "ble_name": self.ble_name,
@@ -244,10 +280,12 @@ class ToySessionHub:
             "caps": dict(self.caps),
             "rev": self.rev,
             "state": {
+                "toy_type": self.toy_type,
                 "suck": self.intensities["suck"],
                 "vibe": self.intensities["vibe"],
                 "ems": self.intensities["ems"],
                 "patterns": {k: (dict(v) if v else None) for k, v in self.patterns.items()},
+                "viotec": dict(self.viotec),
                 "updated_at": round(self.updated_at, 3),
                 "updated_by": self.updated_by,
                 "expires_at": round(self.expires_at, 3) if self.expires_at is not None else None,
@@ -263,6 +301,7 @@ class ToySessionHub:
             now = self._now()
             self.session_active = True
             self.session_id = uuid.uuid4().hex[:12]
+            self.toy_type = req.toy_type
             self.last_poll_at = now
             self.ble_connected = req.ble_connected
             self.ble_name = req.ble_name
@@ -270,7 +309,7 @@ class ToySessionHub:
             self._zero_state_locked(now, actor="system", bump=True)
             self.add_diag(
                 "session_start",
-                f"ble={req.ble_connected} name={req.ble_name or '-'} caps={self.caps}",
+                f"toy={self.toy_type} ble={req.ble_connected} name={req.ble_name or '-'} caps={self.caps}",
                 now,
             )
             self._cond.notify_all()
@@ -292,6 +331,7 @@ class ToySessionHub:
         self,
         since_rev: int | None = None,
         wait_sec: float = 0.0,
+        toy_type: ToyType | None = None,
         ble_connected: bool | None = None,
         ble_name: str | None = None,
         live_hr_bpm: int | None = None,
@@ -299,6 +339,8 @@ class ToySessionHub:
         wait = max(0.0, min(self.poll_max_wait_sec, float(wait_sec)))
         async with self._cond:
             now = self._now()
+            if toy_type is not None:
+                self.toy_type = toy_type
             if ble_connected is not None:
                 if ble_connected != self.ble_connected:
                     self.add_diag("ble_state", f"connected={ble_connected}", now)
@@ -339,6 +381,8 @@ class ToySessionHub:
         async with self._cond:
             now = self._now()
             changed = False
+            if delta.toy_type is not None:
+                self.toy_type = delta.toy_type
             if delta.caps is not None:
                 self.caps = delta.caps.model_dump()
                 changed = True
@@ -381,6 +425,39 @@ class ToySessionHub:
                         }
                     changed = True
 
+            if delta.viotec is not None:
+                v = delta.viotec
+                cap_v = self.caps["vibe"]
+                if v.kind == "mode":
+                    clamped_gear = _clamp_viotec_gear(v.gear, cap_v)
+                    if (v.mode == 0 and v.mode1 == 0) or clamped_gear == 0:
+                        self.viotec = _viotec_stopped()
+                    else:
+                        self.viotec = {
+                            "kind": "mode",
+                            "mode": v.mode,
+                            "mode1": v.mode1,
+                            "gear": clamped_gear,
+                            "strength": 0,
+                            "duration_ms": v.duration_ms,
+                        }
+                elif v.kind == "strength":
+                    clamped_str = _clamp_viotec_strength(v.strength, cap_v)
+                    if clamped_str == 0:
+                        self.viotec = _viotec_stopped()
+                    else:
+                        self.viotec = {
+                            "kind": "strength",
+                            "mode": 0,
+                            "mode1": 0,
+                            "gear": 1,
+                            "strength": clamped_str,
+                            "duration_ms": v.duration_ms,
+                        }
+                else:
+                    self.viotec = _viotec_stopped()
+                changed = True
+
             if changed:
                 self.updated_at = now
                 self.updated_by = "phone"
@@ -394,7 +471,8 @@ class ToySessionHub:
         if not self._is_phone_online(now):
             raise ToyOfflineError("手机目前未开启陪伴连接（或已离线），指令未下发。")
         if not self.ble_connected:
-            raise ToyOfflineError("手机已开启陪伴模式，但啵啵贝 Pro 蓝牙尚未连上，指令未下发。")
+            label = "VIOTEC V217 蓝牙广播尚未就绪" if self.toy_type == "viotec_v217" else "啵啵贝 Pro 蓝牙尚未连上"
+            raise ToyOfflineError(f"手机已开启陪伴模式，但{label}，指令未下发。")
 
     async def kin_set_intensities(
         self,
@@ -422,11 +500,100 @@ class ToySessionHub:
                 self.intensities[ch] = applied
                 self.patterns[ch] = None
 
+            if self.toy_type == "viotec_v217" and "vibe" in updates:
+                applied_vibe = self.intensities["vibe"]
+                if applied_vibe == 0:
+                    self.viotec = _viotec_stopped()
+                else:
+                    mode = self.viotec["mode"] if self.viotec["mode"] in range(1, 10) else 1
+                    gear = _clamp_viotec_gear(_intensity_to_gear(applied_vibe), self.caps["vibe"])
+                    self.viotec = (
+                        _viotec_stopped()
+                        if gear == 0
+                        else {
+                            "kind": "mode",
+                            "mode": mode,
+                            "mode1": 0,
+                            "gear": gear,
+                            "strength": 0,
+                            "duration_ms": 2000,
+                        }
+                    )
+
             self.updated_at = now
             self.updated_by = "kin"
             self.expires_at = now + self.cmd_ttl_sec
             self.rev += 1
             self.add_diag("kin_set", str(updates), now)
+            self._cond.notify_all()
+            return self._snapshot_locked(now), clamped_notes
+
+    async def kin_set_viotec(
+        self,
+        *,
+        mode: int | None = None,
+        mode1: int | None = None,
+        gear: int | None = None,
+        strength: int | None = None,
+        duration_ms: int | None = None,
+    ) -> tuple[dict[str, Any], list[str]]:
+        async with self._cond:
+            now = self._now()
+            self._require_ready_locked(now)
+            if self.toy_type != "viotec_v217":
+                raise ValueError("当前手机陪伴模式选中的是啵啵贝 Pro，请先在手机 App 切换到 VIOTEC V217。")
+            if mode is None and mode1 is None and gear is None and strength is None:
+                raise ValueError("请提供 mode/gear（模式+档位）或 strength（0-255 滑屏强度）。")
+            if strength is not None and (mode is not None or mode1 is not None or gear is not None):
+                raise ValueError("mode/gear 与 strength 请分开下发，不要混在同一条指令里。")
+
+            cap_v = self.caps["vibe"]
+            clamped_notes: list[str] = []
+
+            if strength is not None:
+                req_str = max(0, min(255, int(strength)))
+                applied_str = _clamp_viotec_strength(req_str, cap_v)
+                if applied_str < req_str:
+                    clamped_notes.append(f"VIOTEC 强度按手机安全上限钳位到 {applied_str}/255（请求 {req_str}）")
+                spec = ViotecState(
+                    kind="stop" if applied_str == 0 else "strength",
+                    strength=applied_str,
+                    duration_ms=duration_ms,
+                )
+                self.viotec = _viotec_stopped() if applied_str == 0 else spec.model_dump()
+                self.intensities["vibe"] = round(applied_str * 100 / 255)
+            else:
+                req_mode = self.viotec["mode"] if mode is None else int(mode)
+                req_mode1 = self.viotec["mode1"] if mode1 is None else int(mode1)
+                req_gear = self.viotec["gear"] if gear is None else int(gear)
+                if not (0 <= req_mode <= 9) or not (0 <= req_mode1 <= 9):
+                    raise ValueError("mode / mode1 必须是 0..9 的整数（0 表示停止）。")
+                if not (1 <= req_gear <= 5):
+                    raise ValueError("gear 必须是 1..5 的整数。")
+                applied_gear = _clamp_viotec_gear(req_gear, cap_v)
+                if applied_gear < req_gear and (req_mode > 0 or req_mode1 > 0):
+                    clamped_notes.append(f"VIOTEC 档位按手机安全上限钳位到 {applied_gear} 档（请求 {req_gear} 档）")
+                if (req_mode == 0 and req_mode1 == 0) or applied_gear == 0:
+                    self.viotec = _viotec_stopped()
+                    self.intensities["vibe"] = 0
+                else:
+                    spec = ViotecState(
+                        kind="mode",
+                        mode=req_mode,
+                        mode1=req_mode1,
+                        gear=applied_gear,
+                        strength=0,
+                        duration_ms=duration_ms,
+                    )
+                    self.viotec = spec.model_dump()
+                    self.intensities["vibe"] = applied_gear * 20
+
+            self.patterns["vibe"] = None
+            self.updated_at = now
+            self.updated_by = "kin"
+            self.expires_at = now + self.cmd_ttl_sec
+            self.rev += 1
+            self.add_diag("kin_viotec", str(self.viotec), now)
             self._cond.notify_all()
             return self._snapshot_locked(now), clamped_notes
 

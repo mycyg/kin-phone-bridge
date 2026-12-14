@@ -58,6 +58,14 @@ async def test_dual_mcp_endpoints_are_strictly_partitioned(tmp_path: Path):
             )
             assert cross.json()["error"]["code"] == -32601
 
+            # Attempting viotec_set on /mcp/status must also fail with -32601
+            cross2 = await client.post(
+                "/mcp/status",
+                headers=headers,
+                json={"jsonrpc": "2.0", "id": 31, "method": "tools/call", "params": {"name": "viotec_set", "arguments": {"mode": 1, "gear": 1}}},
+            )
+            assert cross2.json()["error"]["code"] == -32601
+
             # List tools on /mcp/control -> ONLY toy tools
             list_c = await client.post(
                 "/mcp/control",
@@ -65,4 +73,4 @@ async def test_dual_mcp_endpoints_are_strictly_partitioned(tmp_path: Path):
                 json={"jsonrpc": "2.0", "id": 4, "method": "tools/list"},
             )
             control_names = {t["name"] for t in list_c.json()["result"]["tools"]}
-            assert control_names == {"toy_status", "toy_set", "toy_pattern", "toy_stop"}
+            assert control_names == {"toy_status", "toy_set", "viotec_set", "toy_pattern", "toy_stop"}

@@ -224,7 +224,7 @@ fun SettingsScreen(onRequestRuntimePermissions: () -> Unit) {
                 PermissionRow("1. 使用情况访问权限（统计 App 时长）", perms.usageAccess) {
                     HyperOsPermissions.openUsageAccessSettings(context)
                 }
-                PermissionRow("2. 附近蓝牙设备（免定位扫连啵啵贝 Pro）", perms.bluetooth) {
+                PermissionRow("2. 附近蓝牙设备（扫描、连接与 VIOTEC 广播）", perms.bluetooth) {
                     onRequestRuntimePermissions()
                 }
                 PermissionRow("3. 通知权限（常驻急停按钮）", perms.notifications) {
@@ -245,10 +245,10 @@ fun SettingsScreen(onRequestRuntimePermissions: () -> Unit) {
         // BLE GATT Probe & recent diag logs
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("BLE GATT 探测器 & 诊断日志（首连啵啵贝 Pro 核对用）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("BLE 探测器 & 诊断日志（啵啵贝 Pro GATT / VIOTEC V217 广播帧）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 val probe = ui.ble.probeLines
                 Text(
-                    text = if (probe.isEmpty()) "开启陪伴并连接设备后显示 GATT 服务与 EE02 Notify 帧..." else probe.joinToString("\n"),
+                    text = if (probe.isEmpty()) "开启陪伴后将在此显示 GATT 服务/Notify 帧或 VIOTEC 广播 UUID 日志..." else probe.joinToString("\n"),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                 )

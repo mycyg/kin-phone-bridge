@@ -1,6 +1,6 @@
 # Kin Phone Bridge (`kin-phone-bridge`)
 
-面向 **Android 手机 + 蓝牙玩具（FUNF 啵啵贝 / 啵啵贝 Pro `SOSEXY`）+ 智能手表心率广播** ↔ **自建 VPS** ↔ **AI MCP 客户端（Kin / Claude / 任意 Streamable HTTP MCP）** 的轻量原生开源实现。
+面向 **Android 手机 + 蓝牙玩具（FUNF 啵啵贝 / 啵啵贝 Pro `SOSEXY` & VIOTEC V217 / 洛蒂）+ 智能手表心率广播** ↔ **自建 VPS** ↔ **AI MCP 客户端（Kin / Claude / 任意 Streamable HTTP MCP）** 的轻量原生开源实现。
 
 > **特别致谢**：本项目的蓝牙玩具稳定性设计与交互思路深受 **Cu 大大** 开源项目 **[29-Cu/succhia](https://github.com/29-Cu/succhia)**（iOS / Bluefy 方案）的启发与参考！在此基础上，本项目从零编写了一套 **Android 原生（Kotlin + Jetpack Compose）+ 安全加固 VPS 双 MCP 服务端** 实现，摆脱了浏览器后台冻结限制，同时补充了非长连手机状态/应用使用时间感知、裸 IP 自签 TLS 证书指纹锁定、按需连接离线拒单、死人开关与手表实时心率广播联动。
 
@@ -14,23 +14,21 @@
   - **本地隐私黑名单**：敏感 App（银行、密码管理器等）直接在手机端剔除，绝不上传至 VPS。
 - **按需陪伴模式（仅游玩时开启前台服务）**：
   - 支持系统**下拉快捷磁贴（Quick Settings Tile）**与 App 一键启停，锁屏或切去聊天软件不掉 BLE。
-  - 完整继承并强化了 `succhia` 实战验证过的蓝牙防掉线机制：
-    - 缓存 BLE MAC 秒连 + 名称/Service (`0xEE01`) 扫描兜底；
-    - 30ms 串行写队列（每通道只保留最新值）；
-    - **3 振僵尸 GATT 击杀**（连续 3 次写入失败强制重建连接，不丢设备句柄）；
-    - **10 秒保活帧**（防芯片 ~60s 闲置自动断连）；
-    - **本地 250ms 三通道独立波形引擎**（`wave` 波浪 / `pulse` 脉冲 / `climb` 攀升，支持 `duration_sec` 到期自动归零）；
+  - **支持多款蓝牙玩具一键切换**：
+    - **FUNF 啵啵贝 / Pro (`SOSEXY`)**：BLE GATT (`0xEE01`) 三通道（吮吸/震动/微电流）直连，含缓存 MAC 秒连、30ms 串行写泵、3 振僵尸 GATT 击杀、10s 保活帧与 250ms 本地波形；
+    - **VIOTEC V217 / 洛蒂 (`viotec_v217`)**：运行于常驻前台服务内的**非连接 128-bit Service UUID BLE 广播**（`connectable=false`，`1A A1` 协议，锁屏/切后台持续可用），支持模式 0–9 + 档位 1–5 + 第二马达 `mode1` + 滑屏强度 0–255，并在急停/死人开关/退出时自动依次广播模式 0 与强度 0 双停止帧。
+  - **安全护栏与诊断**：
     - **Wi-Fi ↔ 5G 瞬时重连**（监听 `ConnectivityManager.NetworkCallback` 立即中断旧轮询并指数退避恢复）；
     - **手动永远优先（Human-always-wins）** + 通知栏常驻**一键急停** + 分通道硬件安全上限（微电流默认上限 40）；
-    - **25 秒断网死人开关（Dead-man Switch）**：游玩中失联超 25 秒自动平滑归零。
-  - 内置 **BLE GATT 探测器**（查看全部 Service/Char 与 `0xEE02` Notify 十六进制日志）及 **Android / HyperOS 权限一键自检页**。
+    - **25 秒断网死人开关（Dead-man Switch）**：游玩中失联超 25 秒自动平滑归零/发送双停止帧。
+  - 内置 **BLE 探测器**（查看 GATT 服务/Notify 帧与 VIOTEC 广播 UUID 日志）及 **Android / HyperOS 权限一键自检页**（含 `BLUETOOTH_ADVERTISE`）。
 - **智能手表实时心率广播联动（BLE `0x180D`）**：
   - 陪伴模式开启时，可并行订阅手表标准 BLE Heart Rate Service（如小米 Watch S4/S5 开启「心率广播」），把实时心率附带在心跳中传给 AI，与玩具连接互不干扰。
 
 ### 2. 安全加固 VPS 桥接与双 Streamable HTTP MCP 服务端（`server/` · Python FastAPI + SQLite）
 - **严格隔离的双 MCP 端点**：
   - `POST /mcp/status`（只读）：`phone_status`、`phone_usage` — 可供 AI 在所有会话中读取。
-  - `POST /mcp/control`（控制）：`toy_status`、`toy_set`、`toy_pattern`、`toy_stop` — 建议在 AI 侧配置为仅限主人私聊可见。
+  - `POST /mcp/control`（控制）：`toy_status`、`toy_set`、`viotec_set`、`toy_pattern`、`toy_stop` — 建议在 AI 侧配置为仅限主人私聊可见。
 - **离线绝不存单补发**：手机未开启陪伴模式或心跳超时时，控制指令**直接拒绝**（不缓存滞后指令防重连突袭），且每条指令带 10 秒 TTL。
 - **裸 IP 无域名安全方案（免手机装 Tailscale）**：
   - 一键脚本 `server/deploy/gen-ip-cert.sh` 为裸 IP 生成 10 年期 ECDSA P-256 自签证书并打印 SHA-256 指纹；

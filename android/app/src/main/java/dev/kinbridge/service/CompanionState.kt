@@ -4,12 +4,15 @@ import dev.kinbridge.ble.BleConnectionStatus
 import dev.kinbridge.ble.ChannelCaps
 import dev.kinbridge.ble.PatternSpec
 import dev.kinbridge.ble.ToyChannel
+import dev.kinbridge.ble.ToyType
+import dev.kinbridge.ble.ViotecStateDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class CompanionUiState(
     val running: Boolean = false,
+    val toyType: ToyType = ToyType.SOSEXY,
     val vpsConnected: Boolean = false,
     val vpsMessage: String = "未开启陪伴连接",
     val ble: BleConnectionStatus = BleConnectionStatus(),
@@ -21,6 +24,7 @@ data class CompanionUiState(
         ToyChannel.VIBE to null,
         ToyChannel.EMS to null,
     ),
+    val viotec: ViotecStateDto = ViotecStateDto(),
     val caps: ChannelCaps = ChannelCaps(),
     val liveHrBpm: Int? = null,
     val watchHrName: String? = null,
@@ -32,7 +36,10 @@ data class CompanionUiState(
         ToyChannel.EMS -> ems
     }
 
-    fun anyActive(): Boolean = suck > 0 || vibe > 0 || ems > 0 || patterns.values.any { it != null }
+    fun anyActive(): Boolean = when (toyType) {
+        ToyType.SOSEXY -> suck > 0 || vibe > 0 || ems > 0 || patterns.values.any { it != null }
+        ToyType.VIOTEC_V217 -> viotec.isRunning() || vibe > 0 || patterns[ToyChannel.VIBE] != null
+    }
 }
 
 /** Process-wide observable state shared between ForegroundService, Quick Tile, and Compose UI. */

@@ -11,6 +11,7 @@ from .models import (
     ToyManualStateIn,
     ToySessionStartIn,
     ToySessionStopIn,
+    ToyType,
 )
 
 
@@ -122,6 +123,7 @@ async def toy_poll(
     request: Request,
     wait: float = Query(default=0.0, ge=0.0, le=25.0),
     since: int | None = Query(default=None),
+    toy_type: ToyType | None = Query(default=None),
     ble: int | None = Query(default=None, ge=0, le=1),
     ble_name: str | None = Query(default=None, max_length=64),
     live_hr: int | None = Query(default=None, ge=25, le=240),
@@ -130,6 +132,7 @@ async def toy_poll(
     return await hub.poll(
         since_rev=since,
         wait_sec=wait,
+        toy_type=toy_type,
         ble_connected=(None if ble is None else bool(ble)),
         ble_name=ble_name,
         live_hr_bpm=live_hr,

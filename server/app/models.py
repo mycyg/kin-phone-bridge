@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, model_validator
 
 ChannelName = Literal["suck", "vibe", "ems"]
 PatternType = Literal["wave", "pulse", "climb"]
+ToyType = Literal["sosexy", "viotec_v217"]
+ViotecKind = Literal["mode", "strength", "stop"]
 CHANNELS: tuple[ChannelName, ...] = ("suck", "vibe", "ems")
 
 
@@ -84,7 +86,17 @@ class ToyChannelCaps(BaseModel):
     ems: int = Field(default=40, ge=0, le=100)
 
 
+class ViotecState(BaseModel):
+    kind: ViotecKind = "stop"
+    mode: int = Field(default=0, ge=0, le=9)
+    mode1: int = Field(default=0, ge=0, le=9)
+    gear: int = Field(default=1, ge=1, le=5)
+    strength: int = Field(default=0, ge=0, le=255)
+    duration_ms: int | None = Field(default=None, ge=100, le=180000)
+
+
 class ToySessionStartIn(BaseModel):
+    toy_type: ToyType = "sosexy"
     ble_connected: bool = False
     ble_name: str | None = Field(default=None, max_length=64)
     caps: ToyChannelCaps = Field(default_factory=ToyChannelCaps)
@@ -99,10 +111,12 @@ class ToySessionStopIn(BaseModel):
 class ToyManualStateIn(BaseModel):
     """Dirty-set delta sent from phone (human always wins)."""
 
+    toy_type: ToyType | None = None
     suck: int | None = Field(default=None, ge=0, le=100)
     vibe: int | None = Field(default=None, ge=0, le=100)
     ems: int | None = Field(default=None, ge=0, le=100)
     patterns: dict[ChannelName, PatternSpec | None] | None = None
+    viotec: ViotecState | None = None
     caps: ToyChannelCaps | None = None
     ble_connected: bool | None = None
     ble_name: str | None = Field(default=None, max_length=64)

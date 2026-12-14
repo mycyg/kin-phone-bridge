@@ -2,6 +2,8 @@ package dev.kinbridge.network
 
 import dev.kinbridge.ble.ChannelCaps
 import dev.kinbridge.ble.PatternSpec
+import dev.kinbridge.ble.ToyType
+import dev.kinbridge.ble.ViotecStateDto
 import dev.kinbridge.data.AppPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -73,6 +75,7 @@ data class PhoneTelemetryDto(
 
 @Serializable
 data class ToySessionStartDto(
+    @SerialName("toy_type") val toyType: String = ToyType.SOSEXY.wireKey,
     @SerialName("ble_connected") val bleConnected: Boolean,
     @SerialName("ble_name") val bleName: String? = null,
     val caps: ChannelCaps,
@@ -87,10 +90,12 @@ data class ToySessionStopDto(
 
 @Serializable
 data class ToyManualDeltaDto(
+    @SerialName("toy_type") val toyType: String? = null,
     val suck: Int? = null,
     val vibe: Int? = null,
     val ems: Int? = null,
     val patterns: Map<String, PatternSpec?>? = null,
+    val viotec: ViotecStateDto? = null,
     val caps: ChannelCaps? = null,
     @SerialName("ble_connected") val bleConnected: Boolean? = null,
     @SerialName("ble_name") val bleName: String? = null,
@@ -106,10 +111,12 @@ data class DiagEventDto(
 
 @Serializable
 data class ToyStateWireDto(
+    @SerialName("toy_type") val toyType: String = ToyType.SOSEXY.wireKey,
     val suck: Int = 0,
     val vibe: Int = 0,
     val ems: Int = 0,
     val patterns: Map<String, PatternSpec?> = emptyMap(),
+    val viotec: ViotecStateDto? = null,
     @SerialName("updated_at") val updatedAt: Double = 0.0,
     @SerialName("updated_by") val updatedBy: String = "system",
     @SerialName("expires_at") val expiresAt: Double? = null,
@@ -119,6 +126,7 @@ data class ToyStateWireDto(
 data class ToyPollResponseDto(
     @SerialName("server_now") val serverNow: Double = 0.0,
     @SerialName("session_active") val sessionActive: Boolean = false,
+    @SerialName("toy_type") val toyType: String = ToyType.SOSEXY.wireKey,
     val rev: Int = 0,
     val state: ToyStateWireDto = ToyStateWireDto(),
 )
@@ -217,6 +225,7 @@ class BridgeClient(private val prefs: AppPrefs) {
     suspend fun pollToy(
         sinceRev: Int?,
         waitSec: Int = 20,
+        toyType: String = ToyType.SOSEXY.wireKey,
         bleConnected: Boolean,
         bleName: String?,
         liveHrBpm: Int?,
@@ -226,6 +235,7 @@ class BridgeClient(private val prefs: AppPrefs) {
         val qs = buildString {
             append("?wait=").append(waitSec.coerceIn(0, 25))
             if (sinceRev != null) append("&since=").append(sinceRev)
+            append("&toy_type=").append(java.net.URLEncoder.encode(toyType, "UTF-8"))
             append("&ble=").append(if (bleConnected) "1" else "0")
             if (!bleName.isNullOrBlank()) {
                 append("&ble_name=").append(java.net.URLEncoder.encode(bleName, "UTF-8"))

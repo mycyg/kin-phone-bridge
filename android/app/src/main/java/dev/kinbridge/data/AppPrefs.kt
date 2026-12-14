@@ -2,10 +2,24 @@ package dev.kinbridge.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import dev.kinbridge.ble.ToyType
 
 class AppPrefs(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("kin_bridge_prefs", Context.MODE_PRIVATE)
+
+    var toyType: ToyType
+        get() = ToyType.fromWire(prefs.getString("toy_type", ToyType.SOSEXY.wireKey))
+        set(value) = prefs.edit().putString("toy_type", value.wireKey).apply()
+
+    var viotecDefaultMode: Int
+        get() = prefs.getInt("viotec_default_mode", 1).coerceIn(1, 9)
+        set(value) = prefs.edit().putInt("viotec_default_mode", value.coerceIn(1, 9)).apply()
+
+    /** "mode" (verified mode+gear frames) or "strength" (0..255 slider frames) for generic intensity commands. */
+    var viotecDriveStyle: String
+        get() = if (prefs.getString("viotec_drive_style", "mode") == "strength") "strength" else "mode"
+        set(value) = prefs.edit().putString("viotec_drive_style", if (value == "strength") "strength" else "mode").apply()
 
     var baseUrl: String
         get() = prefs.getString("base_url", "")?.trim().orEmpty()
