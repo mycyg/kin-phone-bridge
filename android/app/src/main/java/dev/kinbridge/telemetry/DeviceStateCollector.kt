@@ -3,11 +3,10 @@ package dev.kinbridge.telemetry
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.NotificationManager
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -15,6 +14,11 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import dev.kinbridge.network.DeviceStateDto
+
+internal data class AudioOutputDevice(
+    val type: Int,
+    val productName: CharSequence? = null,
+)
 
 object DeviceStateCollector {
     fun collect(context: Context, includeBtAudioName: Boolean): DeviceStateDto {
@@ -50,7 +54,7 @@ object DeviceStateCollector {
         val dndActive = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
 
         val networkType = detectNetworkType(context)
-        val (btConnected, btName) = detectBtAudio(context, includeBtAudioName)
+        val (btConnected, btName) = detectBtAudio(am, includeBtAudioName)
 
         return DeviceStateDto(
             batteryPct = pct,
@@ -79,26 +83,59 @@ object DeviceStateCollector {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun detectBtAudio(context: Context, includeName: Boolean): Pair<Boolean, String?> {
+    private fun detectBtAudio(audioManager: AudioManager, includeName: Boolean): Pair<Boolean, String?> {
         return runCatching {
-            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-                ?: return false to null
-            val adapter = bm.adapter ?: return false to null
-            if (!adapter.isEnabled) return false to null
-            val a2dp = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
-            val headset = adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
-            val connected = a2dp || headset
-            if (!connected) return false to null
-            if (!includeName) return true to null
-            val name = runCatching {
-                bm.getConnectedDevices(BluetoothProfile.GATT).firstOrNull()?.name
-                    ?: adapter.bondedDevices?.firstOrNull { dev ->
-                        val cls = dev.bluetoothClass?.majorDeviceClass
-                        cls == android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO
-                    }?.name
-            }.getOrNull()
-            true to name
+            val outputs = audioManager
+                .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .map { device ->
+                    AudioOutputDevice(
+                        type = device.type,
+                        productName = device.productName,
+                    )
+                }
+            resolveConnectedBtAudio(
+                outputs = outputs,
+                includeName = includeName,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
         }.getOrDefault(false to null)
+    }
+
+    /**
+     * Pure resolver for currently connected Bluetooth playback/headset audio outputs.
+     *
+     * Intentionally excludes [AudioDeviceInfo.TYPE_BLUETOOTH_SCO] (occupied by smartwatches/bands
+     * over HFP call routing) and never guesses names from bonded/paired devices or BLE GATT.
+     */
+    internal fun resolveConnectedBtAudio(
+        outputs: List<AudioOutputDevice>,
+        includeName: Boolean,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): Pair<Boolean, String?> {
+        val selected = outputs
+            .mapNotNull { device ->
+                val priority = btAudioPriority(device.type, sdkInt) ?: return@mapNotNull null
+                val name = device.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                Triple(priority, name == null, name)
+            }
+            .minWithOrNull(compareBy<Triple<Int, Boolean, String?>>({ it.first }, { it.second }))
+            ?: return false to null
+
+        return true to if (includeName) selected.third else null
+    }
+
+    @SuppressLint("InlinedApi")
+    private fun btAudioPriority(type: Int, sdkInt: Int): Int? {
+        if (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return null
+        if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) return 0
+        if (sdkInt >= Build.VERSION_CODES.S) {
+            return when (type) {
+                AudioDeviceInfo.TYPE_BLE_HEADSET -> 1
+                AudioDeviceInfo.TYPE_BLE_SPEAKER -> 2
+                AudioDeviceInfo.TYPE_HEARING_AID -> 3
+                else -> null
+            }
+        }
+        return null
     }
 }
