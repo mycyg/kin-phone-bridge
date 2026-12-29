@@ -648,7 +648,7 @@ vec3 grade(vec3 c,vec3 D,vec2 q,float d,vec3 rd){
     return g*near*uWind*(f*.0030*gust+vec2(.0022*(vn(vec2(q.x*3.-uT*.22,q.y*2.))-.4),0.)); }
 vec3 far(vec3 rd,vec3 m){ return m; }
 vec3 grade(vec3 c,vec3 D,vec2 q,float d,vec3 rd){
-    
+
     return c;
 }
 """
