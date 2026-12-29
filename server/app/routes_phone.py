@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from starlette.requests import HTTPConnection
 
 from .config import verify_bearer
 from .security import client_ip_of, ip_allowed
@@ -16,7 +17,7 @@ from .models import (
 
 
 def _enforce_auth(
-    request: Request,
+    request: HTTPConnection,
     authorization: str | None,
     *,
     expected_token: str,
@@ -60,7 +61,7 @@ def require_phone_auth(
 
 
 def require_kin_auth(
-    request: Request, authorization: str | None = Header(default=None)
+    request: HTTPConnection, authorization: str | None = Header(default=None)
 ) -> None:
     settings = request.app.state.settings
     _enforce_auth(
@@ -84,10 +85,11 @@ async def healthz() -> dict:
 async def upload_phone_telemetry(payload: PhoneTelemetryIn, request: Request) -> dict:
     store = request.app.state.store
     hub = request.app.state.hub
-    res = await store.save_phone_telemetry(payload)
+    res = await store.save_phone_telemetry(payload, now=hub._now())
+    loc_tag = payload.location.precision_mode if payload.location else "none"
     hub.add_diag(
         "telemetry_phone",
-        f"bat={payload.device.battery_pct}% net={payload.device.network_type} usage={bool(payload.usage)}",
+        f"bat={payload.device.battery_pct}% net={payload.device.network_type} usage={bool(payload.usage)} loc={loc_tag}",
     )
     return res
 

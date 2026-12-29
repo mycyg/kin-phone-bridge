@@ -10,8 +10,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.kinbridge.data.AppPrefs
+import dev.kinbridge.data.LocationMode
 import dev.kinbridge.network.BridgeClient
 import dev.kinbridge.network.PhoneTelemetryDto
+import dev.kinbridge.service.AlertNotifications
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -19,7 +21,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Zero-persistent-socket periodic phone telemetry pusher.
- * Wakes every 15-60 min via WorkManager, sends one small HTTPS POST snapshot, and goes back to sleep.
+ * Uploads phone state and fetches unread alerts in the same WorkManager wake.
  */
 class TelemetryWorker(
     appContext: Context,
@@ -33,6 +35,10 @@ class TelemetryWorker(
         val snapshot = buildSnapshot(applicationContext, prefs)
         val client = BridgeClient(prefs)
         val upload = client.uploadPhoneTelemetry(snapshot)
+        val since = prefs.lastAlertId
+        client.fetchAlerts(since).onSuccess { response ->
+            AlertNotifications.deliver(applicationContext, prefs, since, response.alerts)
+        }
         return upload.fold(
             onSuccess = {
                 prefs.lastTelemetrySyncMs = System.currentTimeMillis()
@@ -49,7 +55,7 @@ class TelemetryWorker(
     companion object {
         private const val UNIQUE_WORK_NAME = "kin_phone_telemetry_periodic"
 
-        fun buildSnapshot(context: Context, prefs: AppPrefs): PhoneTelemetryDto {
+        suspend fun buildSnapshot(context: Context, prefs: AppPrefs): PhoneTelemetryDto {
             val nowMs = System.currentTimeMillis()
             val capturedAt = Instant.ofEpochMilli(nowMs)
                 .atZone(ZoneId.systemDefault())
@@ -64,6 +70,9 @@ class TelemetryWorker(
                 capturedAt = capturedAt,
                 device = device,
                 usage = usage,
+                location = if (prefs.locationMode != LocationMode.OFF) {
+                    LocationCollector.collect(context, prefs, device, nowMs)
+                } else null,
             )
         }
 

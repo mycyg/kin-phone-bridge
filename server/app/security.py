@@ -5,9 +5,10 @@ import ipaddress
 import time
 from typing import Callable
 
-from fastapi import Request
 from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import HTTPConnection
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 NetworkType = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -24,7 +25,7 @@ def parse_cidrs(raw: str | None) -> tuple[NetworkType, ...]:
     return tuple(nets)
 
 
-def client_ip_of(request: Request, trust_proxy_headers: bool = False) -> str:
+def client_ip_of(request: HTTPConnection, trust_proxy_headers: bool = False) -> str:
     peer = request.client.host if request.client else "unknown"
     if trust_proxy_headers and peer in ("127.0.0.1", "::1"):
         xff = request.headers.get("x-forwarded-for", "").strip()
@@ -96,37 +97,86 @@ class AuthFailureLimiter:
         self._locked_until.pop(key, None)
 
 
-class SecurityHeadersAndSizeLimitMiddleware(BaseHTTPMiddleware):
-    def __init__(self, app, max_body_bytes: int = 131072) -> None:
-        super().__init__(app)
+class TokenBucketRateLimiter:
+    def __init__(self, rate_per_min: int = 60, burst: int = 20, clock: Callable[[], float] = time.time):
+        self._rate = rate_per_min / 60.0
+        self._burst = burst
+        self._clock = clock
+        self._buckets: dict[str, tuple[float, float]] = {}
+
+    def allow(self, ip: str) -> bool:
+        now = self._clock()
+        tokens, last = self._buckets.get(ip, (self._burst, now))
+        tokens = min(self._burst, tokens + max(0, now - last) * self._rate)
+        if tokens < 1:
+            return False
+        self._buckets[ip] = (tokens - 1, now)
+        return True
+
+
+UPLOAD_PATHS = {
+    "/api/v1/app/kin/hear",
+    "/api/v1/app/kin/memes",
+    "/api/v1/app/kin/appearance/wallpaper",
+    "/api/v1/app/kin/media",
+    "/api/v1/app/kin/app/chat/upload",
+    "/api/v1/app/kin/app/chat/media",
+}
+
+
+class SecurityHeadersAndSizeLimitMiddleware:
+    def __init__(self, app: ASGIApp, max_body_bytes: int = 131072, upload_max_bytes: int = 4 * 1024 * 1024):
+        self.app = app
         self.max_body_bytes = max_body_bytes
+        self.upload_max_bytes = upload_max_bytes
 
-    async def dispatch(self, request: Request, call_next):
-        content_length = request.headers.get("content-length")
-        if content_length:
-            try:
-                if int(content_length) > self.max_body_bytes:
-                    return JSONResponse(
-                        {"detail": "Payload too large"},
-                        status_code=413,
-                        headers={"Cache-Control": "no-store"},
-                    )
-            except ValueError:
-                return JSONResponse({"detail": "Invalid Content-Length"}, status_code=400)
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
 
-        # Also enforce actual streamed body size in case Transfer-Encoding: chunked omits Content-Length
-        if request.method in ("POST", "PUT", "PATCH"):
-            body = await request.body()
-            if len(body) > self.max_body_bytes:
-                return JSONResponse(
-                    {"detail": "Payload too large"},
-                    status_code=413,
-                    headers={"Cache-Control": "no-store"},
-                )
+        incoming = Headers(scope=scope)
+        ephemeral = scope["path"].startswith("/api/v1/app/kin/") and incoming.get("x-kin-ephemeral") == "1"
 
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
-        response.headers.setdefault("Cache-Control", "no-store")
-        return response
+        async def secure_send(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-Frame-Options"] = "DENY"
+                headers["Referrer-Policy"] = "no-referrer"
+                if ephemeral:
+                    headers["X-Kin-Ephemeral"] = "1"
+                    headers["Cache-Control"] = "no-store"
+                else:
+                    headers.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        upload = scope["method"] == "POST" and scope["path"] in UPLOAD_PATHS
+        limit = self.upload_max_bytes if upload else self.max_body_bytes
+        try:
+            length = int(incoming.get("content-length", "0"))
+        except ValueError:
+            await JSONResponse({"detail": "Invalid Content-Length"}, 400)(scope, receive, secure_send)
+            return
+
+        # Check all chunks before forwarding any part of an oversized request.
+        pending: deque[Message] = deque()
+        size = 0
+        while length <= limit:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            size += len(message.get("body", b""))
+            if size > limit:
+                break
+            pending.append(message)
+            if not message.get("more_body"):
+                break
+        if length > limit or size > limit:
+            await JSONResponse({"detail": "Payload too large"}, 413)(scope, receive, secure_send)
+            return
+
+        async def replay() -> Message:
+            return pending.popleft() if pending else await receive()
+
+        await self.app(scope, replay, secure_send)

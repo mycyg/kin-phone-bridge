@@ -48,7 +48,14 @@ async def test_dual_mcp_endpoints_are_strictly_partitioned(tmp_path: Path):
                 json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
             )
             status_names = {t["name"] for t in list_s.json()["result"]["tools"]}
-            assert status_names == {"phone_status", "phone_usage"}
+            assert status_names == {"phone_status", "phone_usage", "phone_location"}
+
+            location = await client.post(
+                "/mcp/control",
+                headers=headers,
+                json={"jsonrpc": "2.0", "id": 20, "method": "tools/call", "params": {"name": "phone_location"}},
+            )
+            assert location.json()["error"]["code"] == -32601
 
             # Attempting toy_set on /mcp/status must fail with -32601
             cross = await client.post(

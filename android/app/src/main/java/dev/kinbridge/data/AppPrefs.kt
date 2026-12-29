@@ -2,7 +2,89 @@ package dev.kinbridge.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import dev.kinbridge.ble.ToyType
+import java.io.IOException
+import java.security.KeyStore
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+enum class LocationMode(val wireKey: String) {
+    OFF("off"), COARSE("coarse"), FINE("fine");
+
+    companion object {
+        fun fromWire(raw: String?): LocationMode = entries.firstOrNull { it.wireKey == raw } ?: OFF
+    }
+}
+
+private enum class Secret(val legacy: String, val encrypted: String) {
+    PHONE_TOKEN("phone_token", "phone_token_enc"),
+    TLS_PIN("tls_pin_sha256", "tls_pin_sha256_enc"),
+}
+
+private object KeystoreSecretStore {
+    private const val ALIAS = "kin_bridge_prefs_aes_key"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    @Synchronized
+    fun read(prefs: SharedPreferences, secret: Secret): String {
+        val name = secret.legacy
+        val encrypted = prefs.getString(secret.encrypted, null)
+        if (encrypted != null) {
+            return runCatching {
+                val bytes = Base64.getDecoder().decode(encrypted)
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
+                cipher.updateAAD(name.toByteArray())
+                cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
+            }.getOrElse { prefs.getString(name, null).orEmpty() }
+        }
+        val legacy = prefs.getString(name, null)?.trim() ?: return ""
+        write(prefs, secret, legacy)
+        return legacy
+    }
+
+    @Synchronized
+    fun write(prefs: SharedPreferences, secret: Secret, value: String) {
+        val name = secret.legacy
+        val encryptedKey = secret.encrypted
+        if (value.isEmpty()) {
+            // Settings may be displaying an empty field while the keystore is unavailable.
+            if (prefs.contains(encryptedKey) && read(prefs, secret).isEmpty()) return
+            prefs.edit().remove(name).remove(encryptedKey).apply()
+            return
+        }
+        val encrypted = runCatching {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+            cipher.updateAAD(name.toByteArray())
+            Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()))
+        }.getOrNull()
+        // Replace both keys in one edit so an interrupted migration cannot orphan the old value.
+        if (encrypted != null) {
+            prefs.edit().putString(encryptedKey, encrypted).remove(name).apply()
+        } else if (prefs.getString(name, null) != value) {
+            prefs.edit().putString(name, value).remove(encryptedKey).apply()
+        }
+    }
+}
 
 class AppPrefs(context: Context) {
     private val prefs: SharedPreferences =
@@ -26,12 +108,20 @@ class AppPrefs(context: Context) {
         set(value) = prefs.edit().putString("base_url", value.trim().trimEnd('/')).apply()
 
     var phoneToken: String
-        get() = prefs.getString("phone_token", "")?.trim().orEmpty()
-        set(value) = prefs.edit().putString("phone_token", value.trim()).apply()
+        get() = KeystoreSecretStore.read(prefs, Secret.PHONE_TOKEN)
+        set(value) = KeystoreSecretStore.write(prefs, Secret.PHONE_TOKEN, value.trim())
 
     var tlsPinSha256: String
-        get() = prefs.getString("tls_pin_sha256", "")?.trim().orEmpty()
-        set(value) = prefs.edit().putString("tls_pin_sha256", value.trim()).apply()
+        get() = KeystoreSecretStore.read(prefs, Secret.TLS_PIN)
+        set(value) = KeystoreSecretStore.write(prefs, Secret.TLS_PIN, value.trim())
+
+    internal fun tlsPinForConnection(): String {
+        val pin = tlsPinSha256
+        if (pin.isBlank() && prefs.contains(Secret.TLS_PIN.encrypted)) {
+            throw IOException("暂时无法读取证书指纹，请稍后重试")
+        }
+        return pin
+    }
 
     var telemetryEnabled: Boolean
         get() = prefs.getBoolean("telemetry_enabled", true)
@@ -80,6 +170,77 @@ class AppPrefs(context: Context) {
     var lastTelemetryResult: String
         get() = prefs.getString("last_telemetry_result", "尚未同步").orEmpty()
         set(value) = prefs.edit().putString("last_telemetry_result", value).apply()
+
+    var locationMode: LocationMode
+        get() = LocationMode.fromWire(prefs.getString("location_mode", null))
+        set(value) = prefs.edit().putString("location_mode", value.wireKey).apply()
+
+    var lastGeoCell: String?
+        get() = prefs.getString("last_geo_cell", null)
+        set(value) = prefs.edit().putString("last_geo_cell", value).apply()
+
+    var lastGeoJson: String?
+        get() = prefs.getString("last_geo_json", null)
+        set(value) = prefs.edit().putString("last_geo_json", value).apply()
+
+    var lastGeoAtMs: Long
+        get() = prefs.getLong("last_geo_at_ms", 0L)
+        set(value) = prefs.edit().putLong("last_geo_at_ms", value).apply()
+
+    var lastFineActiveAttemptMs: Long
+        get() = prefs.getLong("last_fine_active_attempt_ms", 0L)
+        set(value) = prefs.edit().putLong("last_fine_active_attempt_ms", value).apply()
+
+    var sceneId: String
+        get() = prefs.getString("scene_id", "summer-1") ?: "summer-1"
+        set(value) = prefs.edit().putString("scene_id", value).apply()
+
+    var surfaceMode: String
+        get() = prefs.getString("surface_mode", "clear") ?: "clear"
+        set(value) = prefs.edit().putString("surface_mode", value).apply()
+
+    var followLocation: Boolean
+        get() = prefs.getBoolean("follow_location", true)
+        set(value) = prefs.edit().putBoolean("follow_location", value).apply()
+
+    var followWeather: Boolean
+        get() = prefs.getBoolean("follow_weather", true)
+        set(value) = prefs.edit().putBoolean("follow_weather", value).apply()
+
+    var customHue: Float?
+        get() = if (prefs.contains("custom_hue")) prefs.getFloat("custom_hue", 0f) else null
+        set(value) {
+            if (value == null) prefs.edit().remove("custom_hue").apply()
+            else prefs.edit().putFloat("custom_hue", value).apply()
+        }
+
+    var meterSaveMode: Boolean
+        get() = prefs.getBoolean("meter_save_mode", false)
+        set(value) = prefs.edit().putBoolean("meter_save_mode", value).apply()
+
+    var lastAlertId: String?
+        get() = prefs.getString("last_alert_id", null)
+        set(value) = prefs.edit().putString("last_alert_id", value).apply()
+
+    var lastHotScreenRev: Int
+        get() = prefs.getInt("last_hot_screen_rev", 0)
+        set(value) = prefs.edit().putInt("last_hot_screen_rev", value).apply()
+
+    var lastHotScreenEtag: String?
+        get() = prefs.getString("last_hot_screen_etag", null)
+        set(value) = prefs.edit().putString("last_hot_screen_etag", value).apply()
+
+    var launcherAlias: String
+        get() = prefs.getString("launcher_alias", ".LauncherSummer") ?: ".LauncherSummer"
+        set(value) = prefs.edit().putString("launcher_alias", value).apply()
+
+    var lockscreenRedactProactive: Boolean
+        get() = prefs.getBoolean("lockscreen_redact_proactive", true)
+        set(value) = prefs.edit().putBoolean("lockscreen_redact_proactive", value).apply()
+
+    var keepAliveConfirmedAtMs: Long
+        get() = prefs.getLong("keep_alive_confirmed_at_ms", 0L)
+        set(value) = prefs.edit().putLong("keep_alive_confirmed_at_ms", value).apply()
 
     fun isConfigured(): Boolean = baseUrl.startsWith("https://") && phoneToken.length >= 16
 

@@ -31,6 +31,21 @@ class Settings:
     kin_allow_cidrs: tuple[NetworkType, ...] = ()
     phone_allow_cidrs: tuple[NetworkType, ...] = ()
     debug_docs: bool = False
+    location_max_age_hours: float = 24.0
+    location_stale_sec: float = 10800.0
+    relay_max_streams: int = 6
+    relay_max_queue_chunks: int = 16
+    relay_first_byte_timeout_sec: float = 30.0
+    relay_max_stream_sec: float = 120.0
+    relay_ping_interval_sec: float = 20.0
+    relay_pong_timeout_sec: float = 10.0
+    hot_screen_max_bytes: int = 131072
+    hot_screen_ttl_sec: float = 21600.0
+    alert_ring_max_items: int = 50
+    alert_ring_ttl_sec: float = 86400.0
+    upload_max_bytes: int = 4 * 1024 * 1024
+    app_rate_limit_per_min: int = 60
+    app_rate_limit_burst: int = 20
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -69,6 +84,21 @@ class Settings:
             kin_allow_cidrs=parse_cidrs(os.environ.get("BRIDGE_KIN_ALLOW_CIDRS")),
             phone_allow_cidrs=parse_cidrs(os.environ.get("BRIDGE_PHONE_ALLOW_CIDRS")),
             debug_docs=os.environ.get("BRIDGE_DEBUG_DOCS", "0") in ("1", "true", "yes"),
+            location_max_age_hours=float(os.environ.get("LOCATION_MAX_AGE_HOURS", "24.0")),
+            location_stale_sec=float(os.environ.get("LOCATION_STALE_SEC", "10800.0")),
+            relay_max_streams=int(os.environ.get("BRIDGE_RELAY_MAX_STREAMS", "6")),
+            relay_max_queue_chunks=int(os.environ.get("BRIDGE_RELAY_MAX_QUEUE_CHUNKS", "16")),
+            relay_first_byte_timeout_sec=float(os.environ.get("BRIDGE_RELAY_FIRST_BYTE_TIMEOUT_SEC", "30.0")),
+            relay_max_stream_sec=float(os.environ.get("BRIDGE_RELAY_MAX_STREAM_SEC", "120.0")),
+            relay_ping_interval_sec=float(os.environ.get("BRIDGE_RELAY_PING_INTERVAL_SEC", "20.0")),
+            relay_pong_timeout_sec=float(os.environ.get("BRIDGE_RELAY_PONG_TIMEOUT_SEC", "10.0")),
+            hot_screen_max_bytes=int(os.environ.get("BRIDGE_HOT_SCREEN_MAX_BYTES", "131072")),
+            hot_screen_ttl_sec=float(os.environ.get("BRIDGE_HOT_SCREEN_TTL_SEC", "21600.0")),
+            alert_ring_max_items=int(os.environ.get("BRIDGE_ALERT_RING_MAX_ITEMS", "50")),
+            alert_ring_ttl_sec=float(os.environ.get("BRIDGE_ALERT_RING_TTL_SEC", "86400.0")),
+            upload_max_bytes=int(os.environ.get("BRIDGE_UPLOAD_MAX_BYTES", "4194304")),
+            app_rate_limit_per_min=int(os.environ.get("BRIDGE_APP_RATE_LIMIT_PER_MIN", "60")),
+            app_rate_limit_burst=int(os.environ.get("BRIDGE_APP_RATE_LIMIT_BURST", "20")),
         )
 
 

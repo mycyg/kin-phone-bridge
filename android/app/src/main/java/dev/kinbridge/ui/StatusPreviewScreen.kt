@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import dev.kinbridge.data.AppPrefs
 import dev.kinbridge.network.BridgeClient
 import dev.kinbridge.telemetry.TelemetryWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -42,9 +45,17 @@ fun StatusPreviewScreen() {
     val scope = rememberCoroutineScope()
     val prettyJson = remember { Json { prettyPrint = true; encodeDefaults = true } }
 
-    var previewText by remember {
-        mutableStateOf(prettyJson.encodeToString(TelemetryWorker.buildSnapshot(context, prefs)))
+    var previewText by remember { mutableStateOf("正在读取手机状态…") }
+
+    suspend fun refreshPreview() = withContext(Dispatchers.IO) {
+        val snapshot = TelemetryWorker.buildSnapshot(context, prefs)
+        val text = prettyJson.encodeToString(snapshot)
+        withContext(Dispatchers.Main) { previewText = text }
+        snapshot
     }
+
+    LaunchedEffect(Unit) { refreshPreview() }
+
     var syncNotice by remember { mutableStateOf(prefs.lastTelemetryResult) }
     var blacklist by remember { mutableStateOf(prefs.blacklistedPackages) }
     var showAppPicker by remember { mutableStateOf(false) }
@@ -74,10 +85,9 @@ fun StatusPreviewScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            val snap = TelemetryWorker.buildSnapshot(context, prefs)
-                            previewText = prettyJson.encodeToString(snap)
                             scope.launch {
                                 syncNotice = "正在上传..."
+                                val snap = refreshPreview()
                                 val res = BridgeClient(prefs).uploadPhoneTelemetry(snap)
                                 syncNotice = res.fold(
                                     onSuccess = {
@@ -93,7 +103,7 @@ fun StatusPreviewScreen() {
                         Text("立即同步到 VPS")
                     }
                     OutlinedButton(onClick = {
-                        previewText = prettyJson.encodeToString(TelemetryWorker.buildSnapshot(context, prefs))
+                        scope.launch(Dispatchers.IO) { refreshPreview() }
                     }) {
                         Text("刷新预览")
                     }
@@ -131,7 +141,7 @@ fun StatusPreviewScreen() {
                                     val next = if (nowChecked) blacklist + pkg else blacklist - pkg
                                     blacklist = next
                                     prefs.blacklistedPackages = next
-                                    previewText = prettyJson.encodeToString(TelemetryWorker.buildSnapshot(context, prefs))
+                                    scope.launch(Dispatchers.IO) { refreshPreview() }
                                 },
                             )
                             Column {

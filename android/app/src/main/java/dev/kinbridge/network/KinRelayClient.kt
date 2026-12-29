@@ -1,0 +1,216 @@
+package dev.kinbridge.network
+
+import dev.kinbridge.data.AppPrefs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import kotlin.coroutines.resumeWithException
+
+sealed class RelayException(message: String) : IOException(message) {
+    class MacOffline(val lastSeenSec: Double? = null) : RelayException("Mac 离线")
+    class Conflict(val body: String) : RelayException("房间状态已更新")
+    class Forbidden(val detail: String) : RelayException("访问被拒绝")
+    class HttpError(val code: Int, val body: String) : RelayException("HTTP $code")
+}
+
+sealed interface HotScreenFetchResult {
+    data object NotModified : HotScreenFetchResult
+    data object Empty : HotScreenFetchResult
+    data class Updated(val rev: Int, val etag: String?, val rawJson: String, val source: String) : HotScreenFetchResult
+}
+
+data class DownloadResult(val file: File, val etag: String?, val bytesDownloaded: Long)
+
+internal suspend inline fun <T> networkResult(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
+
+// Consume and close the body on OkHttp's dispatcher, including cancellation during a long poll.
+internal suspend fun <T> Call.awaitBody(read: (Response) -> T): T = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+        override fun onResponse(call: Call, response: Response) {
+            cont.resumeWith(runCatching { response.use(read) })
+        }
+    })
+}
+
+class KinRelayClient(
+    private val prefs: AppPrefs,
+    private val clientProvider: PinnedHttpClientProvider = PinnedHttpClientProvider.shared,
+) {
+    val sensitiveRefResolver = SensitiveRefResolver(this)
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    private fun request(
+        path: String,
+        query: Map<String, String> = emptyMap(),
+        requestId: String? = null,
+        ephemeral: Boolean = false,
+    ): Request.Builder {
+        if (!prefs.isConfigured()) throw IOException("请先配置伴侣桥")
+        val url = "${prefs.baseUrl}/api/v1/app/".toHttpUrl().newBuilder().addPathSegments(path.substringBefore('?'))
+        if ('?' in path) url.encodedQuery(path.substringAfter('?'))
+        query.forEach { (key, value) -> url.addQueryParameter(key, value) }
+        return Request.Builder().url(url.build()).apply {
+            header("Authorization", "Bearer ${prefs.phoneToken}")
+            if (requestId != null) header("X-Client-Request-Id", requestId)
+            if (ephemeral) header("X-Kin-Ephemeral", "1")
+        }
+    }
+
+    private fun relayPath(subpath: String) = "kin/" + subpath.removePrefix("/api/v1/app/kin/").trimStart('/')
+
+    private fun Response.checkSuccess() {
+        if (isSuccessful) return
+        val text = body?.string().orEmpty()
+        val error = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+        val detail = error?.get("detail")
+        val data = detail as? JsonObject ?: error
+        throw when (code) {
+            409 -> RelayException.Conflict(text)
+            403 -> RelayException.Forbidden((detail as? JsonPrimitive)?.contentOrNull ?: text)
+            503 -> if (data?.get("error")?.jsonPrimitive?.contentOrNull == "mac_offline") {
+                RelayException.MacOffline(data["mac_last_seen_sec"]?.jsonPrimitive?.doubleOrNull)
+            } else RelayException.HttpError(code, text)
+            else -> RelayException.HttpError(code, text)
+        }
+    }
+
+    suspend fun fetchHotScreen(sinceRev: Int? = null, ifNoneMatch: String? = null): HotScreenFetchResult {
+        val query = if (sinceRev == null) emptyMap() else mapOf("sinceRev" to sinceRev.toString())
+        val builder = request("hot-screen", query)
+        if (ifNoneMatch != null) builder.header("If-None-Match", ifNoneMatch)
+        return clientProvider.clientFor(prefs).newCall(builder.build()).awaitBody { response ->
+            when (response.code) {
+                304 -> HotScreenFetchResult.NotModified
+                204, 404 -> HotScreenFetchResult.Empty
+                else -> {
+                    response.checkSuccess()
+                    val raw = response.body?.string().orEmpty()
+                    val obj = Json.parseToJsonElement(raw).jsonObject
+                    val rev = obj["rev"]?.jsonPrimitive?.intOrNull ?: return@awaitBody HotScreenFetchResult.Empty
+                    val source = if (response.header("X-Kin-Source").equals("live", true)) "LIVE" else "VPS_EPHEMERAL"
+                    HotScreenFetchResult.Updated(rev, response.header("ETag") ?: obj["etag"]?.jsonPrimitive?.contentOrNull, raw, source)
+                }
+            }
+        }
+    }
+
+    private suspend fun execute(builder: Request.Builder, timeout: Long = 30L): String =
+        clientProvider.clientFor(prefs, timeout, timeout).newCall(builder.build()).awaitBody {
+            it.checkSuccess()
+            it.body?.string().orEmpty()
+        }
+
+    suspend fun getJson(
+        subpath: String,
+        query: Map<String, String> = emptyMap(),
+        clientRequestId: String? = null,
+    ): String = execute(request(relayPath(subpath), query, clientRequestId))
+
+    suspend fun postJson(
+        subpath: String,
+        bodyJson: String,
+        clientRequestId: String? = null,
+        ephemeral: Boolean = false,
+    ): String {
+        val path = relayPath(subpath)
+        if (path == "kin/wechat-archive/purge") sensitiveRefResolver.clear()
+        return execute(
+            request(path, requestId = clientRequestId, ephemeral = ephemeral)
+                .post(bodyJson.toRequestBody(jsonMedia)),
+        )
+    }
+
+    fun streamNdjson(
+        subpath: String,
+        bodyJson: String,
+        clientRequestId: String? = null,
+        ephemeral: Boolean = false,
+    ): Flow<String> = channelFlow {
+        val req = request(relayPath(subpath), requestId = clientRequestId, ephemeral = ephemeral)
+            .header("Accept", "application/x-ndjson").post(bodyJson.toRequestBody(jsonMedia)).build()
+        val call = clientProvider.clientFor(prefs, 60).newCall(req)
+        launch {
+            call.execute().use { response ->
+                response.checkSuccess()
+                val source = response.body?.source() ?: throw IOException("没有收到回复")
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.isNotBlank()) send(line)
+                }
+            }
+            close()
+        }
+        awaitClose { call.cancel() }
+    }.flowOn(Dispatchers.IO)
+
+    suspend fun uploadBinary(
+        subpath: String,
+        file: File,
+        contentType: String,
+        clientRequestId: String? = null,
+    ): String = execute(
+        request(relayPath(subpath), requestId = clientRequestId)
+            .post(file.asRequestBody(contentType.toMediaType())),
+        timeout = 60,
+    )
+
+    suspend fun downloadResumable(
+        subpath: String,
+        partFile: File,
+        targetFile: File,
+        existingEtag: String? = null,
+    ): DownloadResult {
+        val offset = partFile.length()
+        val req = request(relayPath(subpath)).header("Accept-Encoding", "identity")
+        if (offset > 0) {
+            req.header("Range", "bytes=$offset-")
+            if (existingEtag != null) req.header("If-Range", existingEtag)
+        }
+        return clientProvider.clientFor(prefs, 60).newCall(req.build()).awaitBody { response ->
+            response.checkSuccess()
+            val append = response.code == 206
+            val body = response.body ?: throw IOException("下载内容为空")
+            val range = response.header("Content-Range")
+            if (append && range?.startsWith("bytes $offset-") != true) throw IOException("续传位置不一致")
+            if (!append && response.code != 200) throw IOException("下载响应异常")
+            partFile.parentFile?.mkdirs()
+            FileOutputStream(partFile, append).use { body.byteStream().copyTo(it) }
+            val total = if (append) range?.substringAfter('/')?.toLongOrNull() else body.contentLength()
+            if (total != null && total >= 0 && partFile.length() != total) throw IOException("文件尚未下载完整")
+            if (!partFile.renameTo(targetFile)) throw IOException("无法保存下载文件")
+            DownloadResult(targetFile, response.header("ETag") ?: existingEtag?.takeIf { append }, targetFile.length())
+        }
+    }
+}

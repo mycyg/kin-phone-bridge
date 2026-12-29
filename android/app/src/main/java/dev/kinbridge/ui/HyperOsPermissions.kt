@@ -1,15 +1,12 @@
 package dev.kinbridge.ui
 
 import android.Manifest
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
-import android.provider.Settings
 import androidx.core.content.ContextCompat
+import dev.kinbridge.data.LocationMode
 import dev.kinbridge.telemetry.UsageStatsCollector
 
 data class PermissionStatusSummary(
@@ -17,6 +14,9 @@ data class PermissionStatusSummary(
     val bluetooth: Boolean,
     val notifications: Boolean,
     val batteryUnrestricted: Boolean,
+    val locationCoarse: Boolean = false,
+    val locationFine: Boolean = false,
+    val locationBackground: Boolean = false,
 )
 
 object HyperOsPermissions {
@@ -41,6 +41,9 @@ object HyperOsPermissions {
             bluetooth = bt,
             notifications = notif,
             batteryUnrestricted = battery,
+            locationCoarse = granted(context, Manifest.permission.ACCESS_COARSE_LOCATION),
+            locationFine = granted(context, Manifest.permission.ACCESS_FINE_LOCATION),
+            locationBackground = granted(context, backgroundLocationPermission()),
         )
     }
 
@@ -57,40 +60,23 @@ object HyperOsPermissions {
         return list.toTypedArray()
     }
 
-    fun openUsageAccessSettings(context: Context) {
-        val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }.onFailure { openAppDetails(context) }
+    private fun granted(context: Context, permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    fun foregroundLocationPermissions(mode: LocationMode): Array<String> = when (mode) {
+        LocationMode.OFF -> emptyArray()
+        LocationMode.COARSE -> arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+        LocationMode.FINE -> arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
     }
 
-    fun openBatteryUnrestricted(context: Context) {
-        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-            data = Uri.parse("package:${context.packageName}")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(direct) }.onFailure {
-            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(fallback) }.onFailure { openAppDetails(context) }
-        }
-    }
+    fun backgroundLocationPermission(): String = Manifest.permission.ACCESS_BACKGROUND_LOCATION
 
-    /** Jump directly to HyperOS / MIUI Autostart manager, with safe fallback to app details. */
-    fun openHyperOsAutostart(context: Context) {
-        val hyperOs = Intent().apply {
-            component = ComponentName(
-                "com.miui.securitycenter",
-                "com.miui.permcenter.autostart.AutoStartManagementActivity",
-            )
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(hyperOs) }.onFailure { openAppDetails(context) }
-    }
+    fun canRequestBackgroundLocation(context: Context): Boolean =
+        granted(context, Manifest.permission.ACCESS_COARSE_LOCATION) ||
+            granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun openAppDetails(context: Context) {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:${context.packageName}")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }
+    fun openUsageAccessSettings(context: Context) = OemIntents.openUsageAccessSettings(context)
+    fun openBatteryUnrestricted(context: Context) = OemIntents.openBatteryUnrestricted(context)
+    fun openHyperOsAutostart(context: Context) = OemIntents.openAutostart(context)
+    fun openAppDetails(context: Context) = OemIntents.openAppDetails(context)
 }

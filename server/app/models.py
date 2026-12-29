@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ChannelName = Literal["suck", "vibe", "ems"]
 PatternType = Literal["wave", "pulse", "climb"]
@@ -52,10 +52,71 @@ class UsageSummary(BaseModel):
     usage_permission_granted: bool = True
 
 
+LocationPrecision = Literal["coarse", "fine"]
+LocationProvider = Literal["fused", "gps", "network", "passive", "unknown"]
+
+
+class LocationState(BaseModel):
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    precision_mode: LocationPrecision = "coarse"
+    provider: LocationProvider = "unknown"
+    accuracy_m: int | None = Field(default=None, ge=0, le=100000)
+    city: str | None = Field(default=None, max_length=80)
+    district: str | None = Field(default=None, max_length=80)
+    street: str | None = Field(default=None, max_length=120)
+    poi: str | None = Field(default=None, max_length=120)
+    tz: str = Field(..., min_length=2, max_length=64)
+    updated_at: str = Field(..., min_length=10, max_length=64)
+
+    @model_validator(mode="after")
+    def _enforce_coarse_strip(self) -> "LocationState":
+        if self.precision_mode == "coarse":
+            self.street = None
+            self.poi = None
+        return self
+
+
 class PhoneTelemetryIn(BaseModel):
     captured_at: str = Field(..., min_length=10, max_length=64)
     device: DeviceState
     usage: UsageSummary | None = None
+    location: LocationState | None = None
+
+
+AlertKind = Literal["proactive", "approval", "question", "weather_warn"]
+
+
+class HotScreenBundleIn(BaseModel):
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    rev: int = Field(..., ge=1)
+    etag: str | None = Field(default=None, max_length=128)
+    captured_at: str | None = Field(default=None, max_length=64, alias="capturedAt")
+    dialogue_tail: list | dict | None = Field(default=None, alias="dialogueTail")
+    calendar_7d: list | dict | None = Field(default=None, alias="calendar7d")
+    pages_preview: list | dict | None = Field(default=None, alias="pagesPreview")
+    studio_active: list | dict | None = Field(default=None, alias="studioActive")
+    studio_room_tails: list | dict | None = Field(default=None, alias="studioRoomTails")
+
+
+class AlertPushIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    alert_id: str = Field(..., min_length=1, max_length=64, alias="alertId")
+    kind: AlertKind
+    created_at: str = Field(..., min_length=10, max_length=64, alias="createdAt")
+    title_hint: str | None = Field(default=None, max_length=160, alias="titleHint")
+    target_id: str | None = Field(default=None, max_length=80, alias="targetId")
+    tainted: bool = False
+
+
+class AppStatusOut(BaseModel):
+    vps_ok: bool = True
+    mac_online: bool = False
+    mac_last_seen_sec: float | None = None
+    snapshot_rev: int = 0
+    latest_alert_id: str | None = None
 
 
 class HealthSnapshotIn(BaseModel):

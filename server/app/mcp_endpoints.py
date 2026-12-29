@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import time
+import json
 import uuid
 from typing import Any
 
@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from .config import Settings
 from .models import CHANNELS
 from .routes_phone import require_kin_auth
 from .storage import TelemetryStore, ToyOfflineError, ToySessionHub
@@ -93,6 +94,17 @@ def _format_toy_state(snap: dict[str, Any]) -> str:
 
 
 STATUS_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "phone_location",
+        "description": "只读查询手机最近同步的位置、定位精度和时效。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "max_age_hours": {"type": "number", "minimum": 1, "maximum": 168},
+            },
+            "additionalProperties": False,
+        },
+    },
     {
         "name": "phone_status",
         "description": "查看用户手机最近一次同步的实时设备状态（电量、充电状态、亮屏/锁屏、勿扰/静音、网络、蓝牙耳机连接情况，以及游玩时的手表实时心率与数据同步时间）。只读，随时可查。",
@@ -210,8 +222,24 @@ async def _run_status_tool(
     arguments: dict[str, Any],
     store: TelemetryStore,
     hub: ToySessionHub,
+    settings: Settings,
 ) -> tuple[str, bool]:
-    now = time.time()
+    now = hub._now()
+    if name == "phone_location":
+        max_age = arguments.get("max_age_hours", settings.location_max_age_hours)
+        rec = await store.get_latest_location(max_age_hours=max_age, now=now)
+        if not rec:
+            return json.dumps({"ok": False, "reason": "no_location"}, ensure_ascii=False), False
+        age_sec = round(max(0.0, now - rec["received_at"]), 1)
+        result = {
+            "ok": True,
+            **rec["location"],
+            "received_at": rec["received_at"],
+            "age_sec": age_sec,
+            "stale": age_sec > settings.location_stale_sec,
+        }
+        return json.dumps(result, ensure_ascii=False), False
+
     if name == "phone_status":
         row = await store.get_latest_phone_telemetry()
         snap = await hub.status()
@@ -247,6 +275,21 @@ async def _run_status_tool(
         if snap.get("live_hr"):
             hr = snap["live_hr"]
             lines.append(f"手表实时心率：{hr['bpm']} bpm（{hr['age_sec']} 秒前）")
+        loc_rec = await store.get_latest_location(max_age_hours=settings.location_max_age_hours, now=now)
+        if loc_rec:
+            loc = loc_rec["location"]
+            loc_age = _format_age(loc_rec["received_at"], now)
+            stale_note = "，位置较旧" if now - loc_rec["received_at"] > settings.location_stale_sec else ""
+            place = "".join(p for p in (loc.get("city"), loc.get("district")) if p)
+            fine = loc.get("precision_mode") == "fine"
+            if not place:
+                mode = "精确定位" if fine else "粗定位"
+                lines.append(f"位置：已同步（{mode}，{loc_age}同步，暂无地名解析{stale_note}）")
+            elif fine:
+                detail = f"{place} · {loc['street']}" if loc.get("street") else place
+                lines.append(f"位置：{detail}（精确定位，{loc_age}同步{stale_note}）")
+            else:
+                lines.append(f"大致位置：{place}（粗定位，{loc_age}同步{stale_note}）")
         return "\n".join(lines), False
 
     if name == "phone_usage":
@@ -414,7 +457,13 @@ async def _handle_mcp_request(
         store: TelemetryStore = request.app.state.store
         hub: ToySessionHub = request.app.state.hub
         if endpoint_kind == "status":
-            text, is_error = await _run_status_tool(tool_name, arguments, store, hub)
+            if tool_name == "phone_location":
+                age = arguments.get("max_age_hours")
+                if arguments.keys() - {"max_age_hours"} or (
+                    "max_age_hours" in arguments and (type(age) not in (int, float) or not 1 <= age <= 168)
+                ):
+                    return _jsonrpc_err(req_id, -32602, "Invalid phone_location arguments")
+            text, is_error = await _run_status_tool(tool_name, arguments, store, hub, request.app.state.settings)
         else:
             text, is_error = await _run_control_tool(tool_name, arguments, hub)
 

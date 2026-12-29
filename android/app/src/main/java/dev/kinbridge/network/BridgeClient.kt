@@ -13,11 +13,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 @Serializable
 data class DeviceStateDto(
@@ -67,10 +66,51 @@ data class UsageSummaryDto(
 )
 
 @Serializable
+data class LocationStateDto(
+    val lat: Double,
+    val lon: Double,
+    @SerialName("precision_mode") val precisionMode: String,
+    val provider: String,
+    @SerialName("accuracy_m") val accuracyM: Int? = null,
+    val city: String? = null,
+    val district: String? = null,
+    val street: String? = null,
+    val poi: String? = null,
+    val tz: String,
+    @SerialName("updated_at") val updatedAt: String,
+)
+
+@Serializable
+data class AppStatusDto(
+    @SerialName("vps_ok") val vpsOk: Boolean = true,
+    @SerialName("mac_online") val macOnline: Boolean = false,
+    @SerialName("mac_last_seen_sec") val macLastSeenSec: Double? = null,
+    @SerialName("snapshot_rev") val snapshotRev: Int = 0,
+    @SerialName("latest_alert_id") val latestAlertId: String? = null,
+)
+
+@Serializable
+data class AlertItemDto(
+    @SerialName("alert_id") val alertId: String,
+    val kind: String,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("title_hint") val titleHint: String? = null,
+    @SerialName("target_id") val targetId: String? = null,
+    val tainted: Boolean = false,
+)
+
+@Serializable
+data class AlertsResponseDto(
+    val alerts: List<AlertItemDto> = emptyList(),
+    @SerialName("latest_alert_id") val latestAlertId: String? = null,
+)
+
+@Serializable
 data class PhoneTelemetryDto(
     @SerialName("captured_at") val capturedAt: String,
     val device: DeviceStateDto,
     val usage: UsageSummaryDto? = null,
+    val location: LocationStateDto? = null,
 )
 
 @Serializable
@@ -131,7 +171,10 @@ data class ToyPollResponseDto(
     val state: ToyStateWireDto = ToyStateWireDto(),
 )
 
-class BridgeClient(private val prefs: AppPrefs) {
+class BridgeClient(
+    private val prefs: AppPrefs,
+    private val clientProvider: PinnedHttpClientProvider = PinnedHttpClientProvider.shared,
+) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -147,22 +190,6 @@ class BridgeClient(private val prefs: AppPrefs) {
 
     @Volatile private var activePollCall: Call? = null
 
-    private fun buildClient(readTimeoutSec: Long): OkHttpClient {
-        val builder = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-
-        val pin = prefs.tlsPinSha256
-        if (pin.isNotBlank()) {
-            val pinned = PinnedTlsFactory.create(pin)
-            builder.sslSocketFactory(pinned.socketFactory, pinned.trustManager)
-            builder.hostnameVerifier(pinned.hostnameVerifier)
-        }
-        return builder.build()
-    }
-
     private fun requireBaseUrl(): String {
         val url = prefs.baseUrl
         if (!url.startsWith("https://")) {
@@ -177,11 +204,35 @@ class BridgeClient(private val prefs: AppPrefs) {
         return token
     }
 
+    suspend fun fetchAppStatus(): Result<AppStatusDto> = networkResult {
+        json.decodeFromString<AppStatusDto>(getApp("status"))
+    }
+
+    suspend fun fetchAlerts(since: String? = null): Result<AlertsResponseDto> = networkResult {
+        json.decodeFromString<AlertsResponseDto>(getApp("alerts", since))
+    }
+
+    suspend fun pollAlerts(since: String? = null, waitSec: Int = 25): AlertsResponseDto =
+        json.decodeFromString(getApp("alerts/poll", since, waitSec.coerceIn(0, 25)))
+
+    private suspend fun getApp(path: String, since: String? = null, wait: Int? = null): String {
+        val url = "${requireBaseUrl()}/api/v1/app/$path".toHttpUrl().newBuilder()
+        if (since != null) url.addQueryParameter("since", since)
+        if (wait != null) url.addQueryParameter("wait", wait.toString())
+        val request = Request.Builder().url(url.build())
+            .header("Authorization", "Bearer ${requireToken()}").build()
+        val client = clientProvider.clientFor(prefs, wait?.plus(12L) ?: 10L)
+        return client.newCall(request).awaitBody { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            response.body?.string().orEmpty()
+        }
+    }
+
     suspend fun healthCheck(): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val base = requireBaseUrl()
             val req = Request.Builder().url("$base/healthz").get().build()
-            buildClient(10).newCall(req).execute().use { resp ->
+            clientProvider.clientFor(prefs, 10).newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                 "连接成功（TLS 校验通过，HTTP ${resp.code}）"
             }
@@ -249,7 +300,7 @@ class BridgeClient(private val prefs: AppPrefs) {
             .header("Authorization", "Bearer $token")
             .get()
             .build()
-        val call = buildClient(waitSec + 12L).newCall(req)
+        val call = clientProvider.clientFor(prefs, waitSec + 12L).newCall(req)
         activePollCall = call
         try {
             call.execute().use { resp ->
@@ -274,7 +325,7 @@ class BridgeClient(private val prefs: AppPrefs) {
             .header("Authorization", "Bearer $token")
             .post(jsonBody.toRequestBody(JSON_MEDIA))
             .build()
-        buildClient(10).newCall(req).execute().use { resp ->
+        clientProvider.clientFor(prefs, 10).newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}: ${text.take(160)}")
             return text
