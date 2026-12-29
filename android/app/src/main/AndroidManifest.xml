@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -53,6 +54,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:theme="@style/Theme.KinBridge.Splash"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
 
@@ -130,7 +132,7 @@
         <service
             android:name=".service.CompanionTileService"
             android:exported="true"
-            android:icon="@android:drawable/stat_sys_data_bluetooth"
+            android:icon="@drawable/ic_stat_kin_bead"
             android:label="Kin 陪伴"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -144,6 +146,42 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".widget.PresenceBeadWidgetReceiver"
+            android:label="玻璃珠 · 此刻"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_presence_bead" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SeasonWindowWidgetReceiver"
+            android:label="四季窗 · 今日与她"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_season_window" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SwarmNowWidgetReceiver"
+            android:label="蜂群与此刻"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_swarm_now" />
         </receiver>
     </application>
 </manifest>

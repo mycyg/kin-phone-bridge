@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.KinBridge" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.KinBridge" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#14101B</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="Theme.KinBridge.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#14101B</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_bead</item>
+        <item name="postSplashScreenTheme">@style/Theme.KinBridge</item>
+    </style>
 </resources>

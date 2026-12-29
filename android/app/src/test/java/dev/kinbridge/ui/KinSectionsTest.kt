@@ -1,0 +1,115 @@
+package dev.kinbridge.ui
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class KinSectionsTest {
+    @Test fun weatherConfigReadsIndependentSecretFlagsAndWritesOnlyTheSelectedCredential() {
+        val old = WeatherSettingsUi()
+        for (jwt in listOf(true, false)) {
+            val mode = if (jwt) "jwt" else "apikey"
+            val weather = payload("""{"provider":"qweather","qweather":{"apiHost":"weather.example","authMode":"$mode",
+                "hasApiKey":${!jwt},"hasPrivateKey":$jwt,"kid":"k","sub":"s"}}""").parseWeatherConfig(old)
+            assertEquals("qweather", weather.provider)
+            assertEquals("weather.example", weather.apiHost)
+            assertEquals(mode, weather.authMode)
+            assertTrue(weather.hasSecret)
+            val body = weather.weatherBody("示例")
+            assertEquals(setOf("provider", "qweather"), body.keys)
+            val nested = body.obj("qweather")
+            val field = if (jwt) "privateKeyPem" else "apiKey"
+            assertEquals("示例", nested.str(field))
+            assertEquals(mode, nested.str("authMode"))
+            assertEquals(weather.apiHost, nested.str("apiHost"))
+            assertEquals(setOf("apiHost", "authMode", field) + if (jwt) setOf("kid", "sub") else emptySet(), nested.keys)
+            assertFalse(field in weather.weatherBody(" ").obj("qweather"))
+        }
+        assertFalse(payload("""{"qweather":{"hasApiKey":false,"hasPrivateKey":false}}""").parseWeatherConfig(old).hasSecret)
+        assertTrue(payload("""{"config":{"qweather":{"hasSecret":true}}}""").parseWeatherConfig(old).hasSecret)
+        for (provider in listOf("auto", "open-meteo"))
+            assertEquals(provider, old.copy(provider = provider, authMode = "jwt").weatherBody("").str("provider"))
+    }
+
+    @Test fun whisperIncludesOnlyRecentPriorWireTurns() {
+        val ref = "@kin-ref:" + "b".repeat(32)
+        val history = (1..21).map { ShutterTurnUi(if (it % 2 == 1) "user" else "assistant", it.toString()) } +
+            ShutterTurnUi("assistant", "仅显示", ref)
+        val body = whisperBody("本次提问", history)
+        val turns = body.rows("history")
+        assertTrue(body.flag("ephemeral"))
+        assertEquals("本次提问", body.str("text"))
+        assertEquals(20, turns.size)
+        assertEquals("3", turns.first().str("text"))
+        assertEquals("assistant", turns.last().str("role"))
+        assertEquals(ref, turns.last().str("text"))
+        assertTrue(turns.all { it.keys == setOf("role", "text") })
+        assertFalse(body.toString().contains("仅显示"))
+        assertFalse(turns.any { it.str("text") == "本次提问" })
+        assertTrue(whisperBody("首次提问", emptyList()).rows("history").isEmpty())
+    }
+
+    @Test fun mixedSnapshotsRetainIndependentPresenceAndOwnerValues() {
+        val state = KinUiState()
+            .withSection("presence", payload("""{"kin":{"feeling":"平静","energy":120,"mood":{"valence":-2}}}"""), 0)
+            .withSection("rhythm", payload("""{"next_thinks":[{"kind":"wander","next_at_ms":9000}]}"""), 0)
+            .withSection("owner-state", payload("""{"do_not_read_today":true,"axes":{"load":{"score":80,"band":"高","signals":["示例"]}}}"""), 0)
+        assertEquals("平静", state.presence.feeling)
+        assertEquals(-1f, state.presence.valence)
+        assertEquals(100, state.presence.energy)
+        assertTrue(state.presence.owner.doNotReadToday)
+        assertNull(state.presence.owner.energy)
+        assertEquals(listOf("示例"), state.presence.owner.load?.signals)
+        assertEquals("9秒后", state.presence.nextThinks.single().countdown)
+    }
+
+    @Test fun currentRoomRestrictionsOverrideAnOlderApprovalAndSurviveListRefresh() {
+        val tasks = payload("""{"tasks":[{"id":"t","approvals":[{"id":"a","canAlwaysAllow":true}]}]}""")
+        val state = KinUiState(studio = StudioState(selectedTaskId = "t")).withSection("work", tasks, 0)
+        val allowed = state.studio.pendingApprovals.single()
+        assertTrue(state.studio.canAlwaysAllow(allowed))
+        for (flag in listOf(""""highRisk":true""", """"tainted":true""", """"canAlwaysAllow":false""")) {
+            val restricted = state.withSection("work/room", payload("""{"room":{$flag}}"""), 0)
+            assertFalse(restricted.studio.canAlwaysAllow(allowed))
+            assertFalse(restricted.studio.pendingApprovals.single().canAlwaysAllow)
+            assertFalse(restricted.withSection("work", tasks, 0).studio.canAlwaysAllow(allowed))
+        }
+        val revoked = state.withSection("work/room", payload("""{"approvals":[]}"""), 0)
+        assertFalse(revoked.studio.canAlwaysAllow(allowed))
+        assertFalse(payload("""{"approvals":[{"id":"a"}]}""").approvals("t").single().canAlwaysAllow)
+    }
+
+    @Test fun roomSupportsBlindEvidenceAndGenerationChange() {
+        val room = payload("""{"room":{"generation":3,"seat_rev":7,"events":[
+            {"seq":1,"type":"blind","batchId":"b"},
+            {"seq":2,"weave":{"knots":[{"text":"结论","evidence":[{"quote":"依据"}]}]},"fileRefs":["示例"],"kinNotes":["批注"]}],
+            "seats":[{"id":"s","tier":3,"quota":{"used":1,"limit":4},"claudeCnDesensitize":true}],
+            "approvals":[{"id":"a","high_risk":true}]}}""").parseRoom(StudioState(selectedTaskId = "t"))
+        assertEquals(7, room.seatRev)
+        assertTrue(room.roomEvents.first().blind)
+        assertEquals("依据", room.roomEvents.last().knots.single().evidence.single().text)
+        assertEquals("示例", room.roomEvents.last().files.single().text)
+        assertEquals(.25, room.seats.single().quotaFraction)
+        assertTrue(room.seats.single().claudeCnDesensitize)
+        assertFalse(room.pendingApprovals.single().canAlwaysAllow)
+        val opened = payload("""{"unsealedBatches":["b"]}""").parseRoom(room)
+        assertFalse(opened.roomEvents.first().blind)
+        val fresh = payload("""{"generation":4,"events":[{"seq":1,"type":"blind","batchId":"b"}]}""").parseRoom(opened)
+        assertTrue(fresh.roomEvents.single().blind)
+        assertTrue(fresh.pendingApprovals.isEmpty())
+        assertTrue(fresh.seats.isEmpty())
+        assertNull(fresh.seatRev)
+        val late = payload("""{"generation":3,"unsealedBatches":["b"],"events":[{"seq":2}]}""")
+        assertEquals(fresh, late.parseRoom(fresh, older = true))
+    }
+
+    @Test fun calendarAndPeoplePreservePredictionHistoryAndImpressions() {
+        val state = KinUiState().withSection("calendar", payload("""{"cycles":{"predictions":[{"probability":0.6}],"history":[{"date":"2026-01-01"}]}}"""), 0)
+            .withSection("people", payload("""{"owners":[{"id":"a","calledAs":"小光"}],"contacts":[{"id":"b"}]}"""), 0)
+            .withSection("impressions", payload("""{"buckets":{"a":["甲"],"b":["乙"],"c":[],"d":[]}}"""), 0, mapOf("id" to "a"))
+        assertEquals("0.6", state.almanac.cycles.single().predictions.single().fields["probability"])
+        assertEquals("2026-01-01", state.almanac.cycles.single().history.single().at)
+        assertEquals(4, state.almanac.people.first().impressions.size)
+        assertEquals("小光", state.almanac.people.first().calledAs)
+        assertFalse(state.almanac.people.last().isOwner)
+    }
+}

@@ -277,11 +277,12 @@ fun LivingSceneBackdrop(
     glass: GlassSceneState = rememberGlassSceneState(),
     colors: LivingGlassColors = LocalLivingGlassColors.current,
     backend: BackdropBackend = BackdropBackend.AUTO_GLES3,
+    canFetchPlates: Boolean = false,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     var failed by remember(backend) { mutableStateOf(false) }
     val useGl = backend == BackdropBackend.AUTO_GLES3 && !failed
-    val fade = rememberPlateCrossfade(scene, plates, clock, useGl)
+    val fade = rememberPlateCrossfade(scene, plates, clock, useGl, canFetchPlates)
     val mode = effectiveSurfaceMode(LocalSurfaceMode.current, backend = if (useGl) backend else BackdropBackend.SOFTWARE_FALLBACK)
     Box(modifier.fillMaxSize().onGloballyPositioned { glass.origin = it.positionInRoot() }) {
         when {
@@ -316,12 +317,13 @@ private fun rememberPlateCrossfade(
     plates: ScenePlateManager,
     clock: SceneFrameClock,
     useGl: Boolean,
+    canFetchPlates: Boolean,
 ): PlateCrossfade {
     val fade = remember(plates) { PlateCrossfade() }
     DisposableEffect(fade) {
         onDispose { plates.onCrossfadeSettled(null) }
     }
-    LaunchedEffect(fade, scene, useGl) {
+    LaunchedEffect(fade, scene, useGl, canFetchPlates) {
         val next = plates.load(scene)
         if (next == null) {
             Log.w("LivingGlass", "Missing required mobile plate for ${scene.slug}")
@@ -625,7 +627,8 @@ private fun BlurBackdrop(
                     .drawWithCache {
                         val panes = glass.outline()
                         onDrawWithContent {
-                            clipPath(panes) { this@onDrawWithContent.drawContent() }
+                            val scope = this
+                            clipPath(panes) { scope.drawContent() }
                         }
                     }
                     .graphicsLayer {

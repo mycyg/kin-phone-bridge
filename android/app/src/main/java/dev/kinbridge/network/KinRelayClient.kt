@@ -138,6 +138,26 @@ class KinRelayClient(
         clientRequestId: String? = null,
     ): String = execute(request(relayPath(subpath), query, clientRequestId))
 
+    suspend fun deleteJson(subpath: String, query: Map<String, String>): String =
+        execute(request(relayPath(subpath), query).delete())
+
+    // Preserve binary previews and speech in memory. JSON responses already describe their encoding.
+    suspend fun getPreview(subpath: String, query: Map<String, String>, bodyJson: String? = null): String {
+        val builder = request(relayPath(subpath), query)
+        if (bodyJson != null) builder.post(bodyJson.toRequestBody(jsonMedia))
+        return clientProvider.clientFor(prefs, 60).newCall(builder.build()).awaitBody { response ->
+            response.checkSuccess()
+            val body = response.body ?: throw IOException("没有收到文件")
+            val type = body.contentType()
+            if (type?.subtype?.contains("json") == true) return@awaitBody body.string()
+            kotlinx.serialization.json.buildJsonObject {
+                put("mime", JsonPrimitive(type?.toString() ?: "application/octet-stream"))
+                if (type?.type == "text") put("content", JsonPrimitive(body.string()))
+                else put("base64", JsonPrimitive(java.util.Base64.getEncoder().encodeToString(body.bytes())))
+            }.toString()
+        }
+    }
+
     suspend fun postJson(
         subpath: String,
         bodyJson: String,
@@ -159,7 +179,8 @@ class KinRelayClient(
         ephemeral: Boolean = false,
     ): Flow<String> = channelFlow {
         val req = request(relayPath(subpath), requestId = clientRequestId, ephemeral = ephemeral)
-            .header("Accept", "application/x-ndjson").post(bodyJson.toRequestBody(jsonMedia)).build()
+            .header("Accept", if (ephemeral) "application/x-ndjson, text/event-stream" else "application/x-ndjson")
+            .post(bodyJson.toRequestBody(jsonMedia)).build()
         val call = clientProvider.clientFor(prefs, 60).newCall(req)
         launch {
             call.execute().use { response ->
@@ -191,6 +212,7 @@ class KinRelayClient(
         partFile: File,
         targetFile: File,
         existingEtag: String? = null,
+        onEtag: (String?) -> Unit = {},
     ): DownloadResult {
         val offset = partFile.length()
         val req = request(relayPath(subpath)).header("Accept-Encoding", "identity")
@@ -205,12 +227,14 @@ class KinRelayClient(
             val range = response.header("Content-Range")
             if (append && range?.startsWith("bytes $offset-") != true) throw IOException("续传位置不一致")
             if (!append && response.code != 200) throw IOException("下载响应异常")
+            val etag = response.header("ETag") ?: existingEtag?.takeIf { append }
+            onEtag(etag)
             partFile.parentFile?.mkdirs()
             FileOutputStream(partFile, append).use { body.byteStream().copyTo(it) }
             val total = if (append) range?.substringAfter('/')?.toLongOrNull() else body.contentLength()
             if (total != null && total >= 0 && partFile.length() != total) throw IOException("文件尚未下载完整")
             if (!partFile.renameTo(targetFile)) throw IOException("无法保存下载文件")
-            DownloadResult(targetFile, response.header("ETag") ?: existingEtag?.takeIf { append }, targetFile.length())
+            DownloadResult(targetFile, etag, targetFile.length())
         }
     }
 }

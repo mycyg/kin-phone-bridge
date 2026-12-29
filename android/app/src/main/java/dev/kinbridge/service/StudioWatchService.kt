@@ -1,5 +1,6 @@
 package dev.kinbridge.service
 
+import dev.kinbridge.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -44,6 +45,7 @@ class StudioWatchService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
         watch?.cancel()
+        active.value = true
         watch = scope.launch {
             val app = KinBridgeApp.from(this@StudioWatchService).container
             val prefs = app.prefs
@@ -93,11 +95,14 @@ class StudioWatchService : Service() {
     }
 
     override fun onDestroy() {
+        active.value = false
         scope.cancel()
         super.onDestroy()
     }
 
     companion object {
+        private val active = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val isWatching: kotlinx.coroutines.flow.StateFlow<Boolean> = active
         const val ACTION_START = "dev.kinbridge.studio.START"
         const val ACTION_STOP = "dev.kinbridge.studio.STOP"
         const val EXTRA_TASK_ID = "task_id"
@@ -114,7 +119,7 @@ internal fun Service.sessionNotification(
         this, 0, Intent(this, javaClass).setAction(stopAction), PendingIntent.FLAG_IMMUTABLE,
     )
     return Notification.Builder(this, channel)
-        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setSmallIcon(R.drawable.ic_stat_kin_bead)
         .setContentTitle(title)
         .setOngoing(true)
         .addAction(Notification.Action.Builder(null, stopLabel, stop).build())

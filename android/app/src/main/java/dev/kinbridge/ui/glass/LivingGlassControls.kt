@@ -253,11 +253,12 @@ private fun ChoiceRow(
                         role = role,
                         onClick = { onSelect(index) },
                     )
-                    .padding(horizontal = LivingGlassDimens.Space8),
+                    .padding(horizontal = if (role == Role.Tab) 2.dp else LivingGlassDimens.Space8),
             ) {
                 BasicText(
                     text = label,
                     style = type.label.copy(
+                        fontFamily = if (role == Role.Tab) type.displayFamily else type.chromeFamily,
                         color = if (selected) colors.ink else colors.ink2,
                         textAlign = TextAlign.Center,
                     ),

@@ -1,6 +1,8 @@
 package dev.kinbridge.telemetry
 
 import android.content.Context
+import dev.kinbridge.widget.WidgetUpdater
+import dev.kinbridge.KinBridgeApp
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -39,6 +41,8 @@ class TelemetryWorker(
         client.fetchAlerts(since).onSuccess { response ->
             AlertNotifications.deliver(applicationContext, prefs, since, response.alerts)
         }
+        val app = KinBridgeApp.from(applicationContext)
+        if (!app.container.twoTierSyncManager.syncHotScreen().getOrDefault(false)) WidgetUpdater.updateAll(app)
         return upload.fold(
             onSuccess = {
                 prefs.lastTelemetrySyncMs = System.currentTimeMillis()

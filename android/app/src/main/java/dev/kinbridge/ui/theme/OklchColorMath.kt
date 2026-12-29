@@ -164,6 +164,7 @@ enum class SecondColour { SKY, OWN }
  * @property vivid 0..100: how vivid the person's colour is.
  * @property light whether an own colour still brightens and dims with the hour.
  */
+@kotlinx.serialization.Serializable
 data class ColourConfig(
     val way: ColourWay = ColourWay.AUTO,
     val hour: Boolean = true,

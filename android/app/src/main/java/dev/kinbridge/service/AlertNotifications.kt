@@ -1,18 +1,18 @@
 package dev.kinbridge.service
 
+import dev.kinbridge.R
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import dev.kinbridge.data.AppPrefs
 import dev.kinbridge.network.AlertItemDto
-import dev.kinbridge.ui.MainActivity
+import dev.kinbridge.ui.openKinIntent
 
 object AlertNotifications {
     private const val STUDIO = "kin_studio_approval"
@@ -52,10 +52,16 @@ object AlertNotifications {
                 }
                 val hint = alert.titleHint?.takeUnless { alert.tainted || it.isBlank() || "@kin-ref:" in it }
                 val open = PendingIntent.getActivity(
-                    context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+                    context, alert.alertId.hashCode(),
+                    openKinIntent(context, when {
+                        studio -> "studio"
+                        alert.kind == "weather_warn" -> "presence"
+                        else -> "dialogue"
+                    }, alert.targetId.takeIf { studio }).setIdentifier(alert.alertId),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 fun notification(text: String) = Notification.Builder(context, channel)
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setSmallIcon(R.drawable.ic_stat_kin_bead)
                     .setContentTitle(title).setContentText(text)
                     .setContentIntent(open).setAutoCancel(true)
                 val builder = notification(hint ?: generic)

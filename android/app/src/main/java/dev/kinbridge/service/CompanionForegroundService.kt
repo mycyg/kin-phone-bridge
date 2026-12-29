@@ -1,5 +1,6 @@
 package dev.kinbridge.service
 
+import dev.kinbridge.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -1006,7 +1007,7 @@ class CompanionForegroundService : Service() {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_stat_kin_bead)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)

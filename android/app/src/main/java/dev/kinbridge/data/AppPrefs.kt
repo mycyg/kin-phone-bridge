@@ -207,6 +207,22 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("follow_weather", true)
         set(value) = prefs.edit().putBoolean("follow_weather", value).apply()
 
+    var manualWeatherSlug: String
+        get() = prefs.getString("manual_weather", "clear") ?: "clear"
+        set(value) = prefs.edit().putString("manual_weather", value).apply()
+
+    var manualHour: Float?
+        get() = prefs.getFloat("manual_hour", -1f).takeIf { it >= 0 && it < 24 }
+        set(value) = prefs.edit().putFloat("manual_hour", value ?: -1f).apply()
+
+    var reducedMotion: Boolean
+        get() = prefs.getBoolean("reduced_motion", false)
+        set(value) = prefs.edit().putBoolean("reduced_motion", value).apply()
+
+    var colourConfigJson: String?
+        get() = prefs.getString("colour_config", null)
+        set(value) = prefs.edit().putString("colour_config", value).apply()
+
     var customHue: Float?
         get() = if (prefs.contains("custom_hue")) prefs.getFloat("custom_hue", 0f) else null
         set(value) {

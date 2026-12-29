@@ -8,10 +8,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.IOException
 import java.util.UUID
@@ -62,8 +60,9 @@ class RoomOutboxStore(private val db: KinLocalDatabase) : OutboxStore {
     override suspend fun message(localId: String) = chat.get(localId)
 
     override suspend fun confirm(message: ChatMessageEntity) = db.withTransaction {
-        chat.matching(message.role, message.sessionSeq, message.clientRequestId)
-            .filter { it.localId != message.localId }.forEach { chat.delete(it) }
+        val existing = chat.matching(message.role, message.sessionSeq, message.clientRequestId)
+        if (message.status == "STREAMING_PARTIAL" && existing.any { it.status == "CONFIRMED" }) return@withTransaction
+        existing.filter { it.localId != message.localId }.forEach { chat.delete(it) }
         chat.upsert(message)
         if (message.role == "user") {
             message.clientRequestId?.let { id ->
@@ -87,26 +86,39 @@ internal fun OutboxItemEntity.requestBody(): JsonObject = buildJsonObject {
     }
 }
 
-class RelayOutboxTransport(private val relay: KinRelayClient) : OutboxTransport {
+class RelayOutboxTransport(
+    private val relay: KinRelayClient,
+    private val store: OutboxStore? = null,
+) : OutboxTransport {
+    internal val streaming = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+
     override suspend fun send(item: OutboxItemEntity): Long? {
         val payload = item.requestBody().toString()
         if (item.kind != "CHAT_SEND") {
             relay.postJson(item.endpoint, payload, item.clientRequestId)
             return null
         }
-        var seq: Long? = null
-        relay.streamNdjson(item.endpoint, payload, item.clientRequestId).collect { line ->
-            val event = try {
-                Json.parseToJsonElement(line).jsonObject
-            } catch (e: IllegalArgumentException) {
-                throw IOException("回复不完整", e)
+        val stream = ReplyStream()
+        try {
+            relay.streamNdjson(item.endpoint, payload, item.clientRequestId).collect { line ->
+                streaming.value = item.clientRequestId to stream.accept(line)
             }
-            if ((event["type"] as? JsonPrimitive)?.content == "error") throw IOException("发送失败")
-            if ((event["role"] as? JsonPrimitive)?.content != "assistant") {
-                seq = seq ?: (event["sessionSeq"] as? JsonPrimitive)?.longOrNull
+            val wire = stream.finish()
+            if (wire.isNotBlank()) {
+                store?.confirm(ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", wire).confirmed(null))
             }
+            return stream.userSeq
+        } catch (e: IOException) {
+            // Preserve only the ordinary wire stream. Reconciliation replaces it by request ID or sequence.
+            val partial = streaming.value?.second
+            if (!partial.isNullOrBlank()) {
+                val turn = ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", partial)
+                store?.confirm(turn.confirmed(null).copy(status = "STREAMING_PARTIAL"))
+            }
+            throw e
+        } finally {
+            streaming.value = null
         }
-        return seq
     }
 }
 
@@ -144,6 +156,7 @@ class OutboxProcessor(private val store: OutboxStore, private val transport: Out
 
     suspend fun retryItem(clientRequestId: String) = sending.withLock {
         val original = store.get(clientRequestId) ?: return@withLock
+        if (original.status == "CONFLICT" && original.endpoint == "work/tell") return@withLock
         val item = original.copy(status = "QUEUED", attemptCount = 0, lastError = null, nextRetryAtMs = 0)
         store.save(item)
         dispatch(item, 2)

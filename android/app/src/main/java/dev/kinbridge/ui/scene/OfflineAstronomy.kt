@@ -97,6 +97,8 @@ data class AstronomySnapshot(
     val moonLeanRad: Double,
     /** The moon is up and at least 2 percent lit during this date's night. */
     val moonVisibleTonight: Boolean,
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
 ) {
     val isSunUp: Boolean
         get() = sun.altDeg > OfflineAstronomy.SUN_HORIZON_DEG
@@ -232,6 +234,7 @@ object OfflineAstronomy {
             moonPhase = moonPhase(nowMs),
             moonLeanRad = moonLean(nowMs, lat, lon),
             moonVisibleTonight = visible,
+            latitude = lat, longitude = lon,
         )
     }
 

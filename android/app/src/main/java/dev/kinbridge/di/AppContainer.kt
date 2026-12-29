@@ -1,6 +1,7 @@
 package dev.kinbridge.di
 
 import android.content.Context
+import dev.kinbridge.widget.WidgetUpdater
 import dev.kinbridge.data.AppPrefs
 import dev.kinbridge.data.local.KinLocalDatabase
 import dev.kinbridge.network.BridgeClient
@@ -21,6 +22,10 @@ class AppContainer(context: Context) {
     val bridgeClient = BridgeClient(prefs, httpClientProvider)
     val relayClient = KinRelayClient(prefs, httpClientProvider)
     val sensitiveRefResolver = relayClient.sensitiveRefResolver
-    val twoTierSyncManager by lazy { TwoTierSyncManager(prefs, relayClient, database) }
-    val outboxProcessor by lazy { OutboxProcessor(RoomOutboxStore(database), RelayOutboxTransport(relayClient)) }
+    val twoTierSyncManager by lazy {
+        TwoTierSyncManager(prefs, relayClient, database) { WidgetUpdater.updateAll(app) }
+    }
+    private val store by lazy { RoomOutboxStore(database) }
+    internal val transport by lazy { RelayOutboxTransport(relayClient, store) }
+    val outboxProcessor by lazy { OutboxProcessor(store, transport) }
 }
