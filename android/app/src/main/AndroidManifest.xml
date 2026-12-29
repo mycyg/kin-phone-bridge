@@ -43,7 +43,8 @@
     <application
         android:name=".KinBridgeApp"
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Kin 伴侣桥"
         android:supportsRtl="true"
         android:theme="@style/Theme.KinBridge"
@@ -59,7 +60,8 @@
             android:name=".LauncherSummer"
             android:enabled="true"
             android:exported="true"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:label="Kin 伴侣桥"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
@@ -72,7 +74,8 @@
             android:name=".LauncherSpring"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@mipmap/ic_launcher_spring"
+            android:roundIcon="@mipmap/ic_launcher_spring"
             android:label="Kin 伴侣桥"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
@@ -85,7 +88,8 @@
             android:name=".LauncherAutumn"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@mipmap/ic_launcher_autumn"
+            android:roundIcon="@mipmap/ic_launcher_autumn"
             android:label="Kin 伴侣桥"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
@@ -98,7 +102,8 @@
             android:name=".LauncherWinter"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@mipmap/ic_launcher_winter"
+            android:roundIcon="@mipmap/ic_launcher_winter"
             android:label="Kin 伴侣桥"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>

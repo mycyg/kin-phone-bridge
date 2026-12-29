@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Living Glass bead, winter palette. All geometry stays inside the r=33 safe zone around (54, 54). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Layer 1: outer atmospheric halo, r=30 -->
+    <path
+        android:name="halo"
+        android:pathData="M54,24 A30,30 0 1,1 54,84 A30,30 0 1,1 54,24 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="54"
+                android:gradientRadius="30">
+                <item android:offset="0.00" android:color="#47A9CCF5" />
+                <item android:offset="0.68" android:color="#1FA9CCF5" />
+                <item android:offset="1.00" android:color="#00A9CCF5" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Layer 2: smoked translucent bead body, r=24 -->
+    <path
+        android:name="beadBody"
+        android:fillAlpha="0.92"
+        android:pathData="M54,30 A24,24 0 1,1 54,78 A24,24 0 1,1 54,30 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="47"
+                android:centerY="46"
+                android:gradientRadius="29">
+                <item android:offset="0.00" android:color="#2A4369" />
+                <item android:offset="0.56" android:color="#16233A" />
+                <item android:offset="1.00" android:color="#0D1626" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Layers 3 and 4: refracted interior, clipped to the bead circle -->
+    <group android:name="beadInterior">
+        <clip-path
+            android:name="beadClip"
+            android:pathData="M54,30 A24,24 0 1,1 54,78 A24,24 0 1,1 54,30 Z" />
+
+        <!-- Layer 3: inverted horizon, depth treeline hanging above an accent skyline -->
+        <path
+            android:name="horizonWash"
+            android:pathData="M34,35 L74,35 L76,42 Q54,58 32,42 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="54"
+                    android:centerY="22"
+                    android:gradientRadius="28">
+                    <item android:offset="0.00" android:color="#002B4570" />
+                    <item android:offset="0.60" android:color="#002B4570" />
+                    <item android:offset="0.78" android:color="#422B4570" />
+                    <item android:offset="0.90" android:color="#42BCD9FF" />
+                    <item android:offset="1.00" android:color="#00BCD9FF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Layer 4: resting light pooling in the lower bead -->
+        <path
+            android:name="beadOpen"
+            android:pathData="M54,57 A14,14 0 1,1 54,85 A14,14 0 1,1 54,57 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="54"
+                    android:centerY="71"
+                    android:gradientRadius="14">
+                    <item android:offset="0.00" android:color="#C7F2F8FF" />
+                    <item android:offset="0.48" android:color="#73A9CCF5" />
+                    <item android:offset="1.00" android:color="#00A9CCF5" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Layer 4: crescent rim highlight hugging the bottom interior curve -->
+        <path
+            android:name="beadOpenRim"
+            android:pathData="M37.48,70 A23,23 0 0,0 70.52,70 A28.85,28.85 0 0,1 37.48,70 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="37.48"
+                    android:startY="70"
+                    android:endX="70.52"
+                    android:endY="70">
+                    <item android:offset="0.00" android:color="#00A9CCF5" />
+                    <item android:offset="0.50" android:color="#C7F2F8FF" />
+                    <item android:offset="1.00" android:color="#00A9CCF5" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Layer 5: directional solar specular rim, 145 degrees -->
+    <path
+        android:name="solarRim"
+        android:pathData="M54,30 A24,24 0 1,1 54,78 A24,24 0 1,1 54,30 Z"
+        android:strokeWidth="1.6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="36"
+                android:startY="36"
+                android:endX="72"
+                android:endY="72">
+                <item android:offset="0.00" android:color="#EBF2F8FF" />
+                <item android:offset="0.34" android:color="#2EF2F8FF" />
+                <item android:offset="0.66" android:color="#3DA9CCF5" />
+                <item android:offset="1.00" android:color="#85A9CCF5" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Layer 5: crescent catchlight inside the upper-left curve -->
+    <path
+        android:name="catchlight"
+        android:pathData="M36.88,48.44 A18,18 0 0,1 51.5,36.18 A62.3,62.3 0 0,0 36.88,48.44 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="43"
+                android:centerY="41"
+                android:gradientRadius="10">
+                <item android:offset="0.00" android:color="#B8F2F8FF" />
+                <item android:offset="1.00" android:color="#00F2F8FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ themed icon: open bead ring, inverted horizon and resting light. Outer reach is r=24.6. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Open glass ring, r=23, with the gap facing the upper-left sun -->
+    <path
+        android:name="beadRing"
+        android:pathData="M44.28,33.155 A23,23 0 1,1 35.16,40.808"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Inverted horizon sagging across the upper hemisphere -->
+    <path
+        android:name="horizonArc"
+        android:pathData="M38.5,45 Q54,53 69.5,45"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+
+    <!-- Resting light: plump crescent dot, tips softened by the round join -->
+    <path
+        android:name="crescentDot"
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,66 A6.1,6.1 0 0,0 60,66 A15.6,15.6 0 0,1 48,66 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.2" />
+</vector>

@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash bead, summer palette. One calm 400ms breath; the halo peaks at r=30.9, inside the r=33 mask. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+
+            <!-- Static scale and crescent alpha equal the first keyframe, so the start never pops -->
+            <group
+                android:name="bead"
+                android:pivotX="54"
+                android:pivotY="54"
+                android:scaleX="0.94"
+                android:scaleY="0.94">
+
+                <!-- Layer 1: outer atmospheric halo, r=30 -->
+                <path
+                    android:name="halo"
+                    android:pathData="M54,24 A30,30 0 1,1 54,84 A30,30 0 1,1 54,24 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="radial"
+                            android:centerX="54"
+                            android:centerY="54"
+                            android:gradientRadius="30">
+                            <item android:offset="0.00" android:color="#47C6EDA0" />
+                            <item android:offset="0.68" android:color="#1FC6EDA0" />
+                            <item android:offset="1.00" android:color="#00C6EDA0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <!-- Layer 2: smoked translucent bead body, r=24 -->
+                <path
+                    android:name="beadBody"
+                    android:fillAlpha="0.92"
+                    android:pathData="M54,30 A24,24 0 1,1 54,78 A24,24 0 1,1 54,30 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="radial"
+                            android:centerX="47"
+                            android:centerY="46"
+                            android:gradientRadius="29">
+                            <item android:offset="0.00" android:color="#2F5C49" />
+                            <item android:offset="0.56" android:color="#1C3428" />
+                            <item android:offset="1.00" android:color="#122119" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <!-- Layers 3 and 4: refracted interior, clipped to the bead circle -->
+                <group android:name="beadInterior">
+                    <clip-path
+                        android:name="beadClip"
+                        android:pathData="M54,30 A24,24 0 1,1 54,78 A24,24 0 1,1 54,30 Z" />
+
+                    <!-- Layer 3: inverted horizon, depth treeline hanging above an accent skyline -->
+                    <path
+                        android:name="horizonWash"
+                        android:pathData="M34,35 L74,35 L76,42 Q54,58 32,42 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:type="radial"
+                                android:centerX="54"
+                                android:centerY="22"
+                                android:gradientRadius="28">
+                                <item android:offset="0.00" android:color="#002F5847" />
+                                <item android:offset="0.60" android:color="#002F5847" />
+                                <item android:offset="0.78" android:color="#422F5847" />
+                                <item android:offset="0.90" android:color="#42D2F4B4" />
+                                <item android:offset="1.00" android:color="#00D2F4B4" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+
+                    <!-- Layer 4: resting light pooling in the lower bead -->
+                    <path
+                        android:name="beadOpen"
+                        android:fillAlpha="0.65"
+                        android:pathData="M54,57 A14,14 0 1,1 54,85 A14,14 0 1,1 54,57 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:type="radial"
+                                android:centerX="54"
+                                android:centerY="71"
+                                android:gradientRadius="14">
+                                <item android:offset="0.00" android:color="#C7F7FFF0" />
+                                <item android:offset="0.48" android:color="#73C6EDA0" />
+                                <item android:offset="1.00" android:color="#00C6EDA0" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+
+                    <!-- Layer 4: crescent rim highlight hugging the bottom interior curve -->
+                    <path
+                        android:name="beadOpenRim"
+                        android:fillAlpha="0.65"
+                        android:pathData="M37.48,70 A23,23 0 0,0 70.52,70 A28.85,28.85 0 0,1 37.48,70 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:type="linear"
+                                android:startX="37.48"
+                                android:startY="70"
+                                android:endX="70.52"
+                                android:endY="70">
+                                <item android:offset="0.00" android:color="#00C6EDA0" />
+                                <item android:offset="0.50" android:color="#C7F7FFF0" />
+                                <item android:offset="1.00" android:color="#00C6EDA0" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </group>
+
+                <!-- Layer 5: directional solar specular rim, 145 degrees -->
+                <path
+                    android:name="solarRim"
+                    android:pathData="M54,30 A24,24 0 1,1 54,78 A24,24 0 1,1 54,30 Z"
+                    android:strokeWidth="1.6">
+                    <aapt:attr name="android:strokeColor">
+                        <gradient
+                            android:type="linear"
+                            android:startX="36"
+                            android:startY="36"
+                            android:endX="72"
+                            android:endY="72">
+                            <item android:offset="0.00" android:color="#EBF7FFF0" />
+                            <item android:offset="0.34" android:color="#2EF7FFF0" />
+                            <item android:offset="0.66" android:color="#3DC6EDA0" />
+                            <item android:offset="1.00" android:color="#85C6EDA0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <!-- Layer 5: crescent catchlight inside the upper-left curve -->
+                <path
+                    android:name="catchlight"
+                    android:pathData="M36.88,48.44 A18,18 0 0,1 51.5,36.18 A62.3,62.3 0 0,0 36.88,48.44 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="radial"
+                            android:centerX="43"
+                            android:centerY="41"
+                            android:gradientRadius="10">
+                            <item android:offset="0.00" android:color="#B8F7FFF0" />
+                            <item android:offset="1.00" android:color="#00F7FFF0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <!-- Breath: 0.94 up to 1.03 at 240ms, settling to 1.00 at 400ms -->
+    <target android:name="bead">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="400"
+                android:interpolator="@android:anim/linear_interpolator">
+                <propertyValuesHolder
+                    android:propertyName="scaleX"
+                    android:valueType="floatType">
+                    <keyframe
+                        android:fraction="0.0"
+                        android:value="0.94" />
+                    <keyframe
+                        android:fraction="0.6"
+                        android:interpolator="@android:interpolator/fast_out_slow_in"
+                        android:value="1.03" />
+                    <keyframe
+                        android:fraction="1.0"
+                        android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                        android:value="1.0" />
+                </propertyValuesHolder>
+                <propertyValuesHolder
+                    android:propertyName="scaleY"
+                    android:valueType="floatType">
+                    <keyframe
+                        android:fraction="0.0"
+                        android:value="0.94" />
+                    <keyframe
+                        android:fraction="0.6"
+                        android:interpolator="@android:interpolator/fast_out_slow_in"
+                        android:value="1.03" />
+                    <keyframe
+                        android:fraction="1.0"
+                        android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                        android:value="1.0" />
+                </propertyValuesHolder>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+
+    <!-- Resting light brightens with the breath -->
+    <target android:name="beadOpen">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:valueFrom="0.65"
+                android:valueTo="1.0"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="beadOpenRim">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:valueFrom="0.65"
+                android:valueTo="1.0"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>
