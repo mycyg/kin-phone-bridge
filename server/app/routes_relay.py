@@ -13,14 +13,16 @@ from .routes_phone import require_kin_auth, require_phone_auth
 from .security import client_ip_of
 
 _EXACT = {
-    "home", "ambient", "weather", "hear", "speak", "media", "elsewhere", "world/summary",
-    "dreams", "window-notes", "memes", "recall", "correct", "calendar", "skills/recipes",
+    "home", "ambient", "day-timeline", "owner-state", "desires/archive",
+    "hear", "speak", "media", "elsewhere", "world/summary",
+    "dreams", "window-notes", "memes", "recall", "correct", "calendar", "steward/goal",
     "permission", "people", "settings", "persona", "features", "rhythm", "sensitive-ref",
     "wechat-archive/status", "wechat-archive/conversations", "wechat-archive/tier",
     "wechat-archive/events", "wechat-archive/eventize", "wechat-archive/sync",
 }
 _TREES = {
-    "diary", "letters", "creations", "explore", "outing", "impressions", "work",
+    "weather", "diary", "letters", "creations", "explore", "outing", "impressions", "work",
+    "memory", "skills",
     "steward/checkpoints", "contact", "channels", "wechat-archive/event", "models",
     "traits", "talk", "appearance", "health",
 }
