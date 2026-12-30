@@ -55,6 +55,9 @@ internal val almanacTitles = listOf("日历", "书架与手作", "记忆", "人�
                             a.cycles.forEach { cycle ->
                                 Entry(cycle.summary)
                                 Hint("预测")
+                                cycle.nextPredicted?.let { Words(it) }
+                                listOfNotNull(cycle.windowStart, cycle.windowEnd).takeIf { it.isNotEmpty() }
+                                    ?.let { Hint(it.joinToString(" 至 ")) }
                                 cycle.predictions.forEach { Entry(it) }
                                 Hint("历史记录")
                                 cycle.history.forEach { Entry(it) }
@@ -139,6 +142,10 @@ internal val almanacTitles = listOf("日历", "书架与手作", "记忆", "人�
     }
 }
 
+internal fun EntryUi.creationPath() = value("path", "file")
+    ?: payload(value("artifacts")).rows("items").firstOrNull()?.str("path")
+    ?: id.ifBlank { headline }
+
 @Composable private fun Pages(a: AlmanacState, vm: KinViewModel) {
     val shelves = listOf("手作集" to a.creations, "出门逛逛" to a.outings, "表情包" to a.memes,
         "日记" to a.diaryEntries, "来信" to a.letters, "梦境" to a.dreams, "窗边便签" to a.windowNotes, "特质" to a.traits)
@@ -151,8 +158,9 @@ internal val almanacTitles = listOf("日历", "书架与手作", "记忆", "人�
             Block {
                 when (selected) {
                     0 -> {
-                        val path = row.value("path", "file") ?: row.id.ifBlank { row.headline }
+                        val path = remember(row) { row.creationPath() }
                         Words(row.title.ifBlank { path.substringAfterLast('/') }, style = type.voiceL)
+                        if (row.text.isNotBlank()) Words(row.text)
                         Hint(row.at.orEmpty())
                         Chip("打开手作") { vm.openCreation(path) }
                     }
@@ -175,13 +183,17 @@ internal val almanacTitles = listOf("日历", "书架与手作", "记忆", "人�
     }
 }
 
+internal fun EntryUi.isSealedLetter(): Boolean {
+    return value("sealed") == "true" || kind in listOf("sealed", "locked") ||
+        value("opened", "isOpen") == "false" || (text.isBlank() && value("openedAt", "opened_at", "readAt", "read_at") == null &&
+            value("opened", "isOpen", "read") != "true" && value("sealed") != "false" && kind !in listOf("opened", "read"))
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun Letter(row: EntryUi, vm: KinViewModel) {
-    val sealed = row.value("sealed") == "true" || row.kind in listOf("sealed", "locked") ||
-        row.value("opened", "isOpen") == "false" || (row.text.isBlank() && row.value("openedAt") == null)
     Words(row.title.ifBlank { "写给你" }, style = type.title3)
     Hint(row.at.orEmpty())
-    if (sealed) {
+    if (row.isSealedLetter()) {
         val c = glassColors
         Box(Modifier.fillMaxWidth().height(116.dp).glassWell(c, 16.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(78.dp).background(Brush.radialGradient(listOf(c.wax1, c.wax2)), CircleShape)
@@ -189,7 +201,10 @@ internal val almanacTitles = listOf("日历", "书架与手作", "记忆", "人�
                 .combinedClickable(onClick = { vm.openLetter(row.id) }, onLongClick = { vm.openLetter(row.id) }),
                 contentAlignment = Alignment.Center) { Words("启封", style = type.voiceM, color = c.waxInk) }
         }
-        row.value("openAt", "deliverAt")?.let { Hint("启封时间  $it") }
+        row.value("placeholder")?.let { Hint(it) }
+        row.value("unlockAt", "unlock_at", "openAt", "deliverAt")?.let { Hint("启封时间  $it") }
+    } else if (row.text.isBlank()) {
+        Chip("读这封信") { vm.openLetter(row.id) }
     } else SelectionContainer { Words(row.text, style = type.voiceL) }
 }
 

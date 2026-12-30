@@ -243,9 +243,13 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         get() = prefs.getString("last_alert_id", null)
         set(value) = prefs.edit().putString("last_alert_id", value).apply()
 
-    var lastHotScreenRev: Int
-        get() = prefs.getInt("last_hot_screen_rev", 0)
-        set(value) = prefs.edit().putInt("last_hot_screen_rev", value).apply()
+    var lastHotScreenRev: Long
+        get() = try {
+            prefs.getLong("last_hot_screen_rev", 0L)
+        } catch (_: ClassCastException) {
+            prefs.getInt("last_hot_screen_rev", 0).toLong()
+        }
+        set(value) = prefs.edit().putLong("last_hot_screen_rev", value).apply()
 
     var lastHotScreenEtag: String?
         get() = prefs.getString("last_hot_screen_etag", null)

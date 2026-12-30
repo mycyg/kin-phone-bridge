@@ -16,6 +16,9 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 
+internal fun platePath(id: String?, name: String) =
+    if (id == null) "scene/shared/$name" else "scene/plate/$id/$name?tier=m"
+
 class RelayPlateFetcher(
     context: Context,
     private val prefs: AppPrefs,
@@ -73,7 +76,7 @@ class RelayPlateFetcher(
         val net = connectivity.state.value
         if (!net.isValidatedInternet || !prefs.isConfigured()) return null
         if (net.isMetered && (prefs.meterSaveMode || (scene != null && id != prefs.sceneId))) return null
-        val path = if (scene == null) "scene/shared/$name" else "scene/plate/$id/$name?tier=mobile"
+        val path = platePath(scene?.slug, name)
         try {
             etag = relay.downloadResumable(path, part, target, etag) { etag = it }.etag
         } catch (e: RelayException.HttpError) {

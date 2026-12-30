@@ -7,6 +7,8 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "cached_snapshots")
 data class CachedSnapshotEntity(
@@ -14,7 +16,7 @@ data class CachedSnapshotEntity(
     val jsonPayload: String,
     val fetchedAtMs: Long,
     val etag: String?,
-    val rev: Int,
+    val rev: Long,
     val source: String,
 )
 
@@ -80,7 +82,7 @@ data class ScenePlateCacheEntity(
         CachedSnapshotEntity::class, ChatMessageEntity::class, OutboxItemEntity::class,
         VoicePendingEntity::class, ScenePlateCacheEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class KinLocalDatabase : RoomDatabase() {
@@ -91,8 +93,14 @@ abstract class KinLocalDatabase : RoomDatabase() {
     abstract fun scenePlateCacheDao(): ScenePlateCacheDao
 
     companion object {
+        // Both Int and Long use SQLite INTEGER, so existing rows need no rewrite.
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
+
         fun create(context: Context): KinLocalDatabase =
             Room.databaseBuilder(context.applicationContext, KinLocalDatabase::class.java, "kin_local.db")
+                .addMigrations(MIGRATION_1_2)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
     }

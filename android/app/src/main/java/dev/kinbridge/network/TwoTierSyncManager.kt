@@ -92,7 +92,9 @@ internal fun parseTurns(value: JsonElement?): List<ReconcileTurn> {
         val item = row as? JsonObject ?: return@mapNotNull null
         if (item.isShutter()) return@mapNotNull null
         val seq = (item.field("sessionSeq") ?: item.field("session_seq"))?.toLongOrNull()
-        val id = item.field("clientRequestId") ?: item.field("client_request_id") ?: item.field("sendKey")
+        val id = item.field("clientRequestId")?.takeIf { it.isNotBlank() }
+            ?: item.field("client_request_id")?.takeIf { it.isNotBlank() }
+            ?: item.field("sendKey")?.let { if (it.startsWith("r") && it.length > 1) it.drop(1) else it }
         if (seq == null && id.isNullOrBlank()) return@mapNotNull null
         val at = item.field("createdAtMs") ?: item.field("at") ?: item.field("createdAt")
         ReconcileTurn(

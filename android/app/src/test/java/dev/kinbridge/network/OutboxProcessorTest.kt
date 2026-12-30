@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -206,6 +207,29 @@ class OutboxProcessorTest {
         assertTrue(store.queue.isEmpty())
     }
 
+    @Test fun epochRevisionsSurviveBothWireFormats() {
+        val rev = 4_000_000_000_001L
+        assertEquals(rev, Json.decodeFromString<AppStatusDto>("""{"snapshot_rev":$rev}""").snapshotRev)
+        assertEquals(rev, Json.parseToJsonElement("""{"rev":$rev}""").jsonObject.hotScreenRev())
+    }
+
+    @Test fun rpcHistoryConfirmsTheOptimisticBubbleInPlace() = runTest {
+        val id = "00000000-0000-4000-8000-000000000001"
+        store.messages["user:$id"] = ChatMessageEntity("user:$id", null, id, "user", "test", "PENDING", 1, 1)
+        val turns = parseTurns(Json.parseToJsonElement("""[
+            {"role":"user","text":"test","sessionSeq":42,"clientRequestId":" ","sendKey":"r$id"},
+            {"role":"assistant","text":"ok","sendKey":"e43"},
+            {"role":"user","text":"other","client_request_id":"explicit-id","sendKey":"rignored"}
+        ]"""))
+        assertEquals(listOf(id, "e43", "explicit-id"), turns.map { it.clientRequestId })
+        reconcileChatTurns(store, turns.take(1), protectDrafts = true)
+        reconcileChatTurns(store, turns.take(1), protectDrafts = false)
+        val bubble = store.messages.values.single()
+        assertEquals("user:$id", bubble.localId)
+        assertEquals(42L, bubble.sessionSeq)
+        assertEquals("CONFIRMED", bubble.status)
+    }
+
     @Test
     fun relayStatusAndAlertNamesMatchWirePayloads() {
         val json = Json { ignoreUnknownKeys = true }
@@ -218,7 +242,7 @@ class OutboxProcessorTest {
         assertFalse(offline.vpsOk)
         assertFalse(offline.macOnline)
         assertEquals(4.5, offline.macLastSeenSec)
-        assertEquals(12, offline.snapshotRev)
+        assertEquals(12L, offline.snapshotRev)
         assertEquals("b", offline.latestAlertId)
         val alerts = json.decodeFromString<AlertsResponseDto>(
             """{"alerts":[{"alert_id":"a","kind":"approval","title_hint":"示例","target_id":"task-1",

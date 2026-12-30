@@ -1,10 +1,46 @@
 package dev.kinbridge.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.unit.Density
+import dev.kinbridge.ui.screens.sheetInsets
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
 class KinSectionsTest {
+    @Test fun sheetClearsGesturesWithoutAddingThemOnTopOfTheKeyboard() {
+        val gestures = WindowInsets(bottom = 52)
+        val density = Density(1f)
+        assertEquals(52, sheetInsets(WindowInsets(bottom = 0), gestures).getBottom(density))
+        assertEquals(840, sheetInsets(WindowInsets(bottom = 840), gestures).getBottom(density))
+    }
+
+    @Test fun roomRequestsUseWorkIdAndRestoreTree() {
+        assertEquals(listOf("steward/checkpoints", "skills/recipes"), roomExtras)
+        assertEquals(mapOf("workId" to "w1"), workIdQuery("w1"))
+        assertEquals(payload("""{"workId":"w1","tree":"c1"}"""), restoreCheckpointBody("w1", "c1"))
+    }
+
+    @Test fun onlyTodaysLatestSnapshotUpdatesAffect() {
+        val state = KinUiState().withSection("day-timeline", payload("""{"snapshots":[
+            {"atMs":20,"valence":-0.5,"arousal":0.75},{"atMs":10,"valence":0,"arousal":0}
+        ]}"""), 0)
+        assertEquals(-0.5f, state.presence.valence, 0f)
+        assertEquals(0.75f, state.presence.arousal, 0f)
+        val past = state.withSection("day-timeline", payload("""{"snapshots":[{"valence":1}]}"""),
+            0, mapOf("date" to java.time.LocalDate.now().minusDays(1).toString()))
+        assertEquals(state.presence, past.presence)
+    }
+
+    @Test fun routineAndOccurrenceShareOneSlotButLaterRunsRemain() {
+        val calendar = payload("""{"calendar":{
+            "routines":[{"id":"schedule-a","title":"test","nextAt":"2030-01-01T00:00:00Z"}],
+            "items":[{"kind":"routine","id":"schedule-a@2030-01-01T00:00:00Z","title":"test","atMs":1893456000000},
+                     {"kind":"routine","id":"schedule-a@2030-01-02T00:00:00Z","title":"test","atMs":1893542400000}]
+        }}""").parseCalendar(AlmanacState())
+        assertEquals(listOf(1893456000000L, 1893542400000L), calendar.upcoming(emptyList(), 0).map { it.atMs })
+    }
+
     @Test fun weatherConfigReadsIndependentSecretFlagsAndWritesOnlyTheSelectedCredential() {
         val old = WeatherSettingsUi()
         for (jwt in listOf(true, false)) {
@@ -37,7 +73,7 @@ class KinSectionsTest {
             ShutterTurnUi("assistant", "仅显示", ref)
         val body = whisperBody("本次提问", history)
         val turns = body.rows("history")
-        assertTrue(body.flag("ephemeral"))
+        assertEquals(setOf("text", "history"), body.keys)
         assertEquals("本次提问", body.str("text"))
         assertEquals(20, turns.size)
         assertEquals("3", turns.first().str("text"))

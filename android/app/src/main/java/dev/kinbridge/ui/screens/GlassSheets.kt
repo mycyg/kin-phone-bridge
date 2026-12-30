@@ -1,5 +1,9 @@
 package dev.kinbridge.ui.screens
 
+import android.view.ViewGroup
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -102,12 +106,24 @@ internal val LinkState.label get() = when (this) {
         } })
 }
 
+internal fun sheetInsets(safeDrawing: WindowInsets, gestures: WindowInsets) =
+    safeDrawing.union(gestures.only(WindowInsetsSides.Bottom))
+
 @Composable internal fun Sheet(title: String, close: () -> Unit, scroll: Boolean = true, preview: Boolean = false,
     content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
+        val view = LocalView.current
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                window.setDimAmount(0.45f)
+            }
+        }
+        val insets = sheetInsets(WindowInsets.safeDrawing, WindowInsets.mandatorySystemGestures)
+        Box(Modifier.fillMaxSize().windowInsetsPadding(insets), contentAlignment = Alignment.BottomCenter) {
             Spacer(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClick = close))
-            Column(Modifier.padding(top = 12.dp).widthIn(max = 660.dp).fillMaxWidth()
+            Column(Modifier.widthIn(max = 660.dp).fillMaxWidth().padding(8.dp)
                 .then(if (preview) Modifier.fillMaxHeight(.73f) else Modifier)
                 .panel(32.dp, true).background(glassColors.plane.copy(.72f))
                 .clickable(interactionSource = null, indication = null) {}.padding(18.dp),

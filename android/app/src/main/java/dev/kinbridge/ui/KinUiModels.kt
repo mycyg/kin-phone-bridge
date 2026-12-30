@@ -98,7 +98,8 @@ enum class StudioGroup { WAITING, RUNNING, DONE, ARCHIVED }
 )
 typealias Entries = ImmutableList<EntryUi>
 @Immutable data class FilePreviewUi(val path: String, val mime: String, val content: String, val base64: Boolean = false)
-@Immutable data class CycleUi(val predictions: Entries, val history: Entries, val summary: EntryUi)
+@Immutable data class CycleUi(val predictions: Entries, val history: Entries, val summary: EntryUi,
+    val nextPredicted: String? = null, val windowStart: String? = null, val windowEnd: String? = null)
 @Immutable data class PersonUi(
     val id: String, val name: String, val calledAs: String, val isOwner: Boolean,
     val impressions: ImmutableMap<String, Entries>,
@@ -131,6 +132,7 @@ typealias Entries = ImmutableList<EntryUi>
     val workerCount: Int, val generation: Int?, val seatRev: Int?, val approvals: ImmutableList<StudioApprovalUi>,
     val questions: Entries, val highRisk: Boolean = false, val results: Entries = persistentListOf(),
     val taskScopeAllowed: Boolean = true,
+    val sealedBatches: ImmutableSet<String> = persistentSetOf(),
 )
 @Immutable data class WeaveKnotUi(val text: String, val evidence: Entries)
 @Immutable data class StudioRoomEventUi(

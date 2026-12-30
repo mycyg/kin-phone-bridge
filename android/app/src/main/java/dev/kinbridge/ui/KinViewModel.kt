@@ -177,7 +177,8 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             else relay.getJson(route, query)
         val data = payload(response)
         if (route == "chat/provenance" && (!foreground.value || current.dialogue.shutterActive)) return
-        if ((route.startsWith("work/") || route == "steward/checkpoints") && query["id"] != studio.selectedTaskId) return
+        if ((route.startsWith("work/") || route in roomExtras) &&
+            (query["id"] ?: query["workId"]) != studio.selectedTaskId) return
         apply(route, data, query)
     }
 
@@ -214,8 +215,8 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             KinTab.STUDIO -> {
-                listOf("work", "orchestrator/quota", "skills/recipes").forEach { load(it) }
-                studio.selectedTaskId?.let { load("steward/checkpoints", mapOf("id" to it)) }
+                listOf("work", "orchestrator/quota").forEach { load(it) }
+                studio.selectedTaskId?.let(::loadRoomExtras)
             }
             KinTab.SETTINGS -> {
                 load("weather/config")
@@ -299,7 +300,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         if (studio.roomTainted || studio.tasks.none { it.id == taskId && !it.tainted }) return@runAction
         post("skills/recipes", buildJsonObject { put("taskId", taskId) })
         notices.emit("已保存")
-        fetch("skills/recipes")
+        fetch("skills/recipes", workIdQuery(taskId))
     }
     fun setHealthFreeze(untilIso: String?) = runAction {
         post("health/freeze", buildJsonObject { put("frozen", untilIso != null); put("until", untilIso) })
@@ -363,12 +364,13 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
 
     fun replyDiary(id: String, text: String) = runAction {
         val request = outbox.enqueueAndSend("DIARY_REPLY", "diary/reply",
-            buildJsonObject { put("id", id); put("text", text) }.toString())
+            diaryReplyBody(id, text).toString())
         if (db.outboxDao().get(request) == null) fetch("diary")
     }
 
     fun openLetter(id: String) = runAction {
-        post("letters/open", buildJsonObject { put("id", id) })
+        val result = post("letters/read", buildJsonObject { put("id", id) })
+        pages { copy(letters = letters.withReadLetter(id, result)) }
         fetch("letters")
     }
 
@@ -545,6 +547,10 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         dialogue { copy(speech = audio) }
     }
 
+    private fun loadRoomExtras(id: String) {
+        roomExtras.forEach { load(it, workIdQuery(id)) }
+    }
+
     fun selectTask(id: String?) {
         if (studio.selectedTaskId == id) return
         val task = studio.tasks.find { it.id == id }
@@ -552,7 +558,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         work {
             StudioState(tasks = tasks, selectedTaskId = id, generation = task?.generation, seatRev = task?.seatRev,
                 pendingApprovals = if (id == null) tasks.flatMap { it.approvals }.toImmutableList() else approvals.toImmutableList(),
-                pendingQuestions = task?.questions ?: persistentListOf(), recipes = recipes, quotas = quotas,
+                pendingQuestions = task?.questions ?: persistentListOf(), quotas = quotas,
                 launchDraft = launchDraft, watchServiceActive = watchServiceActive)
         }
         restoreConflict(current.dialogue.outboxFailures)
@@ -561,7 +567,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             if (id != studio.selectedTaskId) return@runAction
             if (tail != null) apply("studioRoomTails", payload(tail.jsonPayload))
             if (foreground.value && current.selectedTab == KinTab.STUDIO && prefs.isConfigured())
-                fetch("steward/checkpoints", mapOf("id" to id))
+                loadRoomExtras(id)
         }
         restartRoomPoll()
     }
@@ -645,10 +651,11 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun roomAction(path: String, body: JsonObject) = runAction {
-        val id = body.str("id")
+    private fun roomAction(path: String, body: JsonObject, onSuccess: () -> Unit = {}) = runAction {
+        val id = body.str("id", "workId")
         try {
             post(path, body)
+            onSuccess()
             load("work")
         } catch (e: RelayException.Conflict) {
             if (studio.selectedTaskId == id) work { copy(conflictBanner = "房间已有更新，请核对后再试") }
@@ -683,22 +690,26 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             if (id == studio.selectedTaskId) studio.seatRev?.let { put("expectedSeatRev", it) }
         })
 
-    fun unseal(id: String, batchId: String) =
-        roomAction("work/unseal", buildJsonObject { put("id", id); put("batchId", batchId)
-            studio.generation?.let { put("expectedGeneration", it) }
-        })
+    fun unseal(id: String, batchId: String) {
+        val expected = studio.generationFor(id)
+        roomAction("work/unseal", buildJsonObject {
+            put("id", id); put("batchId", batchId); put("expectedGeneration", expected)
+        }) {
+            work { withUnsealedBatch(id, batchId, expected) }
+        }
+    }
     fun cancelRun(id: String) = roomAction("work/cancel-run", buildJsonObject { put("id", id) })
     fun archive(id: String, archived: Boolean = true) =
         roomAction("work/archive", buildJsonObject { put("id", id); put("archived", archived) })
     fun rename(id: String, title: String) =
         roomAction("work/rename", buildJsonObject { put("id", id); put("title", title) })
     fun restoreCheckpoint(id: String, checkpointId: String) =
-        roomAction("steward/checkpoints/restore", buildJsonObject { put("id", id); put("checkpointId", checkpointId) })
+        roomAction("steward/checkpoints/restore", restoreCheckpointBody(id, checkpointId))
     fun openOutput(id: String, cursor: String? = null) = load("work/output", buildMap {
         put("id", id)
         if (cursor != null) put("cursor", cursor)
     })
-    fun openWorkFile(id: String, path: String) = load("work/file", mapOf("id" to id, "path" to path))
+    fun openWorkFile(id: String, path: String) = load("work/file", workFileQuery(id, path))
 
     fun launchTask(text: String = studio.launchDraft, options: JsonObject = emptyObject) = runAction {
         val result = post("work/launch", options + buildJsonObject { put("text", text) })
@@ -815,9 +826,29 @@ internal fun SettingsState.validRelayConfig() =
     baseUrl.toHttpUrlOrNull()?.isHttps == true && baseUrl.startsWith("https://") && phoneToken.length >= 16 &&
         (tlsPin.isBlank() || PinnedTlsFactory.parseSha256Pin(tlsPin) != null)
 
+internal fun StudioState.generationFor(id: String) = generation ?: tasks.find { it.id == id }?.generation ?: 1
+
+internal fun StudioState.withUnsealedBatch(id: String, batchId: String, expected: Int): StudioState =
+    if (selectedTaskId == id && generationFor(id) == expected)
+        copy(unsealedBatches = (unsealedBatches + batchId).toImmutableSet())
+    else this
+
+internal val roomExtras = listOf("steward/checkpoints", "skills/recipes")
+internal fun workIdQuery(id: String) = mapOf("workId" to id)
+internal fun restoreCheckpointBody(id: String, checkpointId: String) = buildJsonObject {
+    put("workId", id)
+    put("tree", checkpointId)
+}
+
+internal fun workFileQuery(id: String, path: String) = mapOf("id" to id, "file" to path)
+
+internal fun diaryReplyBody(id: String, text: String) = buildJsonObject {
+    put("reflection_id", id)
+    put("text", text)
+}
+
 internal fun whisperBody(text: String, history: List<ShutterTurnUi>) = buildJsonObject {
     put("text", text)
-    put("ephemeral", true)
     putJsonArray("history") {
         history.takeLast(20).forEach { turn ->
             addJsonObject {

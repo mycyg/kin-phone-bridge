@@ -39,12 +39,14 @@ internal fun JsonObject.parseTasks(): ImmutableList<StudioTaskUi> {
                 approvals.isNotEmpty() || questions.isNotEmpty() -> StudioGroup.WAITING
             else -> StudioGroup.RUNNING
         }
-        StudioTaskUi(id, t.str("title", "name", "summary").orEmpty(), status, group, t.isTainted() || data.isTainted() || isTainted(),
+        StudioTaskUi(id, t.str("title", "label", "name", "summary").orEmpty(), status, group, t.isTainted() || data.isTainted() || isTainted(),
             t.int("workerCount", "activeWorkers", "workers") ?: t.rows("workers", "seats").count {
                 it.str("state") !in setOf("idle", "done", "disabled")
             }, t.int("generation"), t.int("seatRev"), approvals, questions,
-            risky() || data.risky() || t.risky(), (t.entriesOf("results", "result") + t.entriesOf("changes", "diffs")).toImmutableList(),
-            taskScopeAllowed = !scopeDenied() && !data.scopeDenied() && !t.scopeDenied())
+            risky() || data.risky() || t.risky(), (t.entriesOf("results", "result") + t.entriesOf("changes", "diffs") + t.entriesOf("files")).toImmutableList(),
+            taskScopeAllowed = !scopeDenied() && !data.scopeDenied() && !t.scopeDenied(),
+            sealedBatches = t.rows("blindBatches").filter { it.flag("sealed") }
+                .mapNotNull { it.str("batchId") }.toImmutableSet())
     }.sortedBy { it.group }.toImmutableList()
 }
 
@@ -60,11 +62,11 @@ internal fun JsonObject.allApprovals(tasks: List<StudioTaskUi>): ImmutableList<S
         .sortedWith(compareByDescending<StudioApprovalUi> { it.priority }.thenByDescending { it.highRisk }).toImmutableList()
 }
 
-internal fun JsonObject.parseSeats(quotas: Entries): ImmutableList<StudioSeatUi> = rows("seats", "workers").map {
-    val id = it.str("id", "seatId", "cli").orEmpty()
+internal fun JsonObject.parseSeats(quotas: Entries): ImmutableList<StudioSeatUi> = rows("seats", "workers", "specialists", "seatStates").map {
+    val id = it.str("id", "seatId", "cli", "specialistId").orEmpty()
     val quota = quotas.find { row -> row.id == id || row.fields["cli"] == id }
     val q = it.section("quota")
-    StudioSeatUi(id, it.str("name", "label", "cli") ?: id, it.str("permission", "permissionLevel", "tier").orEmpty(),
+    StudioSeatUi(id, it.str("name", "label", "cli", "specialistId") ?: id, it.str("permission", "permissionLevel", "tier", "mode", "approvalMode").orEmpty(),
         it.int("tier", "permissionTier", "permission"), q.num("used", "quotaUsed") ?: quota?.fields?.get("used")?.toDoubleOrNull(),
         q.num("limit", "quotaLimit", "total") ?: quota?.fields?.get("limit")?.toDoubleOrNull(), it.flag("claudeCnDesensitize"))
 }.toImmutableList()
@@ -84,11 +86,18 @@ internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): Stu
         val seq = e.str("seq", "sessionSeq")?.toLongOrNull()
         val batch = e.str("batchId", "blindBatchId") ?: e.obj("blind").str("batchId", "id")
         val type = e.str("type", "kind").orEmpty()
-        val blind = (e.flag("blind") || e["blind"] is JsonObject || type == "blind") && batch !in unsealed
+        val blind = batch != null && batch !in unsealed && (e.flag("blind") || e["blind"] is JsonObject ||
+            type == "blind" || (batch in meta?.sealedBatches.orEmpty() && e.field("seatIndex", "seatTotal") != null))
+        val weave = e.section("weave")
+        val knots = weave.rows("knots").map {
+            WeaveKnotUi(it.str("text", "claim", "summary").orEmpty(), it.entriesOf("evidence", "quotes"))
+        } + weave.rows("claims").map {
+            WeaveKnotUi(it.str("summary", "claim", "text").orEmpty(), it.entriesOf("ev", "evidence", "quotes"))
+        }
         StudioRoomEventUi(e.str("eventId", "id") ?: seq?.toString() ?: row.hashCode().toString(), seq, type,
-            e.str("actor", "author", "seatId", "role").orEmpty(), e.str("text", "content", "body", "summary").orEmpty(),
-            batch, blind, e.section("weave").rows("knots").map {
-                WeaveKnotUi(it.str("text", "claim", "summary").orEmpty(), it.entriesOf("evidence", "quotes"))
+            e.str("actor", "author", "specialistId", "seatId", "role").orEmpty(), e.str("text", "message", "content", "body", "summary").orEmpty(),
+            batch, blind, knots.ifEmpty {
+                listOfNotNull(weave.label("consensus")?.let { WeaveKnotUi(it, persistentListOf()) })
             }.toImmutableList(), e.entriesOf("files", "fileRefs"), e.entriesOf("kinNotes", "notes", "kinNote"))
     }
     val merged = (when {
@@ -127,7 +136,7 @@ internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): Stu
         seatRev = seatRev,
         unsealedBatches = unsealed, roomEvents = merged,
         pendingApprovals = approvals, pendingQuestions = questions,
-        seats = if (changed || task.field("seats", "workers") != null) task.parseSeats(old.quotas) else old.seats,
+        seats = if (changed || task.field("seats", "workers", "specialists", "seatStates") != null) task.parseSeats(old.quotas) else old.seats,
         outputPages = when {
             changed -> persistentListOf()
             old.outputPages.isEmpty() -> room.entriesOf("outputPages", "outputs")

@@ -17,7 +17,7 @@ data class ConnectivitySnapshot(
     val isMetered: Boolean = false,
     val macOnline: Boolean = false,
     val macLastSeenSec: Double? = null,
-    val snapshotRev: Int = 0,
+    val snapshotRev: Long = 0L,
     val latestAlertId: String? = null,
     val lastCheckedMs: Long = 0L,
 )

@@ -61,7 +61,7 @@ internal fun JsonObject.entry() = EntryUi(
 )
 internal fun JsonObject.entriesOf(vararg keys: String) = rows(*keys).map { it.entry() }.toImmutableList()
 internal fun JsonObject.strings(vararg keys: String) =
-    rows(*keys).mapNotNull { it.str("text", "title", "name", "message", "summary", "id", "batchId") }.toImmutableList()
+    rows(*keys).mapNotNull { it.str("text", "title", "name", "message", "summary", "label", "headline", "id", "batchId") }.toImmutableList()
 
 internal fun JsonObject.parseAmbient(): AmbientUi {
     val a = section("ambient")
@@ -100,14 +100,14 @@ internal fun JsonObject.parseOwner(): OwnerStateUi {
 }
 
 internal fun JsonObject.parsePresence(old: PresenceState, nowMs: Long): PresenceState {
-    val p = section("presence", "home").section("kin").section("current")
-    val m = p.section("mood", "emotion").section("drives", "needs")
+    val p = section("presence", "home").section("kin").section("current").section("state")
+    val m = p.section("mood", "emotion").section("drives", "needs").section("affectLayers", "affect")
     val r = p.section("rhythm").section("heartbeat", "heartbeats")
     val next = r.obj("nextThinks", "nextThink", "next", "nextAt", "nextThinkAt")
     val list = r.rows("nextThinks", "nextThink", "heartbeats").associateBy { it.str("kind", "type", "key") }
     val targets = thinkLabels.keys.associateWith { key ->
         val name = key.replaceFirstChar { it.uppercase() }
-        val item = list[key] ?: (next[key] as? JsonObject) ?: r.obj(key)
+        val item = list[key] ?: (next[key] as? JsonObject) ?: r.obj(key, "next$name")
         next.str(key) ?: r.str("next${name}At", "next$name", "${key}At", "next${name}AtMs") ?:
             item.str("nextAt", "at", "targetMs", "nextAtMs", "target", "dueAt")
     }
@@ -118,7 +118,7 @@ internal fun JsonObject.parsePresence(old: PresenceState, nowMs: Long): Presence
         activity = p.label("activity", "currentActivity", "doing") ?: old.activity,
         valence = m.num("valence")?.toFloat()?.coerceIn(-1f, 1f) ?: old.valence,
         arousal = m.num("arousal")?.toFloat()?.coerceIn(0f, 1f) ?: old.arousal,
-        energy = axis("energy") ?: old.energy, boredom = axis("boredom") ?: old.boredom,
+        energy = axis("energy") ?: m.obj("energyContext").int("value")?.coerceIn(0, 100) ?: old.energy, boredom = axis("boredom") ?: old.boredom,
         intimacy = axis("intimacy") ?: axis("intimacyDesire") ?: old.intimacy,
         activeDesire = if ("activeDesire" in p || "active_desire" in p || "desire" in p) p.label("activeDesire", "desire") else old.activeDesire,
         nextThinks = if (targets.values.any { it != null } || r.field("nextThinks", "nextThink") != null)
@@ -129,24 +129,40 @@ internal fun JsonObject.parsePresence(old: PresenceState, nowMs: Long): Presence
     )
 }
 
-internal fun JsonObject.parseCalendar(old: AlmanacState): AlmanacState {
+internal fun JsonObject.calendarDate() = str("date", "day")?.let {
+    runCatching { java.time.LocalDate.parse(it) }.getOrNull()
+} ?: epochMillis(str("at"))?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
+
+internal fun JsonObject.parseCalendar(old: AlmanacState, sevenDays: Boolean = false): AlmanacState {
     val c = section("calendar", "calendar7d")
     val days = c.rows("days", "items", "calendar7d").filter { day ->
-        val date = day.str("date", "day")
+        val date = if (sevenDays) day.calendarDate()?.toString() else day.str("date", "day")
         date == null || date == old.selectedDate.toString()
     }
+    val explicitDesires = c.field("desires") != null || days.any { it.field("desires") != null }
     fun collect(key: String): Entries {
         val rows = c.rows(key) + days.flatMap { day ->
-            if (day.str("kind", "type") == key.removeSuffix("s")) listOf(day) else day.rows(key)
+            val kind = day.str("kind", "type")
+            if (kind == key.removeSuffix("s") || key == "marks" && kind == "daily" ||
+                key == "desires" && !explicitDesires && kind == "wish") listOf(day) else day.rows(key)
         }
-        return rows.map { it.entry() }.distinct().toImmutableList()
+        val entries = rows.map { it.entry() }.distinct()
+        if (key != "routines") return entries.toImmutableList()
+        val seen = mutableSetOf<Pair<String, Long>>()
+        return entries.filter { row ->
+            val schedule = row.id.substringBefore('@')
+            val at = epochMillis(row.fields["nextAt"] ?: row.fields["atMs"] ?: row.at)
+            schedule.isBlank() || at == null || seen.add(schedule to at)
+        }.toImmutableList()
     }
+    val desires = collect("desires")
     return old.copy(marks = collect("marks"), routines = collect("routines"), reminders = collect("reminders"),
         cycles = (c.rows("cycles", "cycle", "cyclePrediction") +
             days.flatMap { it.rows("cycles", "cycle", "cyclePrediction") }).distinct().map {
-            CycleUi(it.entriesOf("predictions", "forecast", "windows"), it.entriesOf("history", "records"), it.entry())
-        }.toImmutableList(), desires = if (c.field("desires") != null || days.any { it.field("desires") != null })
-            collect("desires").filterNot { it.kind == "archived" || it.fields["archived"] == "true" }.toImmutableList() else old.desires)
+            CycleUi(it.entriesOf("predictions", "forecast", "windows"), it.entriesOf("history", "records"), it.entry(),
+                it.str("nextPredicted"), it.str("windowStart"), it.str("windowEnd"))
+        }.toImmutableList(), desires = if (explicitDesires || desires.isNotEmpty())
+            desires.filterNot { it.kind == "archived" || it.fields["archived"] == "true" }.toImmutableList() else old.desires)
 }
 
 internal fun AlmanacState.upcoming(approvals: List<StudioApprovalUi>, now: Long): ImmutableList<NextUpItem> {

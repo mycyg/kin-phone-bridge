@@ -85,7 +85,7 @@ data class AppStatusDto(
     @SerialName("vps_ok") val vpsOk: Boolean = true,
     @SerialName("mac_online") val macOnline: Boolean = false,
     @SerialName("mac_last_seen_sec") val macLastSeenSec: Double? = null,
-    @SerialName("snapshot_rev") val snapshotRev: Int = 0,
+    @SerialName("snapshot_rev") val snapshotRev: Long = 0L,
     @SerialName("latest_alert_id") val latestAlertId: String? = null,
 )
 

@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
@@ -37,10 +37,12 @@ sealed class RelayException(message: String) : IOException(message) {
     class HttpError(val code: Int, val body: String) : RelayException("HTTP $code")
 }
 
+internal fun JsonObject.hotScreenRev() = this["rev"]?.jsonPrimitive?.longOrNull
+
 sealed interface HotScreenFetchResult {
     data object NotModified : HotScreenFetchResult
     data object Empty : HotScreenFetchResult
-    data class Updated(val rev: Int, val etag: String?, val rawJson: String, val source: String) : HotScreenFetchResult
+    data class Updated(val rev: Long, val etag: String?, val rawJson: String, val source: String) : HotScreenFetchResult
 }
 
 data class DownloadResult(val file: File, val etag: String?, val bytesDownloaded: Long)
@@ -106,7 +108,7 @@ class KinRelayClient(
         }
     }
 
-    suspend fun fetchHotScreen(sinceRev: Int? = null, ifNoneMatch: String? = null): HotScreenFetchResult {
+    suspend fun fetchHotScreen(sinceRev: Long? = null, ifNoneMatch: String? = null): HotScreenFetchResult {
         val query = if (sinceRev == null) emptyMap() else mapOf("sinceRev" to sinceRev.toString())
         val builder = request("hot-screen", query)
         if (ifNoneMatch != null) builder.header("If-None-Match", ifNoneMatch)
@@ -118,7 +120,7 @@ class KinRelayClient(
                     response.checkSuccess()
                     val raw = response.body?.string().orEmpty()
                     val obj = Json.parseToJsonElement(raw).jsonObject
-                    val rev = obj["rev"]?.jsonPrimitive?.intOrNull ?: return@awaitBody HotScreenFetchResult.Empty
+                    val rev = obj.hotScreenRev() ?: return@awaitBody HotScreenFetchResult.Empty
                     val source = if (response.header("X-Kin-Source").equals("live", true)) "LIVE" else "VPS_EPHEMERAL"
                     HotScreenFetchResult.Updated(rev, response.header("ETag") ?: obj["etag"]?.jsonPrimitive?.contentOrNull, raw, source)
                 }
