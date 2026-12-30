@@ -228,7 +228,12 @@ class SameAsksTest {
             assertEquals("$name: the path", sent.getValue("path").jsonPrimitive.content, ask.route)
             assertEquals("$name: the query", sent.getValue("query").jsonObject.mapValues { it.value.jsonPrimitive.content }, ask.query)
             assertEquals("$name: the method", sent.getValue("method").jsonPrimitive.content, if (ask.body == null) "GET" else "POST")
-            assertEquals("$name: the body", sent.getValue("body").plainly(), (ask.body ?: JsonNull).plainly())
+            val wireBody: JsonElement = if (ask.body != null && ask.route in dev.kinbridge.network.longRoutes) {
+                JsonObject(ask.body + mapOf("async" to JsonPrimitive(true), "requestId" to JsonPrimitive("request-1")))
+            } else {
+                ask.body ?: JsonNull
+            }
+            assertEquals("$name: the body", sent.getValue("body").plainly(), wireBody.plainly())
         }
     }
     @Test fun noRequestIsLeftOutOnEitherSide() = assertEquals(web.keys, asks.keys)
