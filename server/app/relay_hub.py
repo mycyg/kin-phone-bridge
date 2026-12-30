@@ -389,6 +389,8 @@ class RelayHub:
             item = alert.model_dump()
             if alert.tainted:
                 item["title_hint"] = "私密任务已结束" if alert.kind == "task_completed" else "工作室有件私密的事等你点头"
+            elif alert.purpose == "period":
+                item["title_hint"] = "有一件私密的事"
             self._alerts.append({**item, "received_at": self._now()})
             self._alerts_changed.notify_all()
 
