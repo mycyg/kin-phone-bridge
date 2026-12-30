@@ -13,7 +13,7 @@ private const val KeptForMs = 60L * 86_400_000
 /** What one night put away, and when. Without its words it is from an earlier visit. */
 internal data class PutAway(val item: TidyItem, val at: Long)
 
-/** What the night put away can come back, also days later. The host has no list of it, so this phone keeps the numbers; the words only while the app is open. */
+/** What the night put away can come back, also days later. The phone keeps the numbers for offline use; the words only while the app is open. */
 @Stable
 internal object PutAwayShelf {
     private var isRead = false
@@ -27,6 +27,10 @@ internal object PutAwayShelf {
         isRead = true
         val old = kept(context).all.mapNotNull { (id, at) -> (at as? Long)?.takeIf { now - it < KeptForMs }?.let { PutAway(TidyItem(Ref(id), "", null, Ref(id)), it) } }
         items = items + old.filter { one -> items.none { it.item.back == one.item.back } }.sortedByDescending { it.at }
+    }
+
+    fun restoreList(rows: List<TidyItem>) {
+        items = rows.map { PutAway(it, System.currentTimeMillis()) }
     }
 
     fun put(context: Context, away: List<TidyItem>, now: Long) {

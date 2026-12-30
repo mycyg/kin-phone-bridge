@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from typing import Literal
+from datetime import date as Date
+from pydantic import AwareDatetime, NonNegativeInt, StrictInt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ChannelName = Literal["suck", "vibe", "ems"]
@@ -86,11 +88,14 @@ class PhoneTelemetryIn(BaseModel):
     usage: UsageSummary | None = None
     location: LocationState | None = None
     location_status: LocationStatus | None = None
+    context_tag: Literal["home", "office", "commute", "sleep-prep", "busy", "available"] | None = None
 
     @model_validator(mode="after")
     def _strip_revoked_location(self) -> "PhoneTelemetryIn":
         if self.location_status in ("off", "permission_denied"):
             self.location = None
+            if self.context_tag in ("home", "office", "commute"):
+                self.context_tag = None
         return self
 
 
@@ -133,12 +138,64 @@ class AppStatusOut(BaseModel):
     latest_alert_id: str | None = None
 
 
-class HealthSnapshotIn(BaseModel):
-    """Reserved extension slot for direct phone/watch health uploads."""
+class PairRequest(BaseModel):
+    code: str = Field(max_length=128)
 
-    captured_at: str = Field(..., min_length=10, max_length=64)
-    source: str = Field(default="unknown", max_length=64)
-    payload: dict = Field(default_factory=dict)
+
+class Metric(BaseModel, extra="forbid"):
+    value: float = Field(strict=True, ge=0, allow_inf_nan=False)
+    sampledAt: AwareDatetime
+
+
+class Oxygen(Metric):
+    value: float = Field(strict=True, ge=0, le=100)
+
+
+class Steps(Metric):
+    value: StrictInt = Field(ge=0)
+    date: Date
+
+
+class Interval(BaseModel, extra="forbid"):
+    start: AwareDatetime
+    end: AwareDatetime
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.end < self.start:
+            raise ValueError("end precedes start")
+        return self
+
+
+class Sleep(Interval):
+    durationMinutes: NonNegativeInt
+    sampledAt: AwareDatetime
+
+
+class Activity(Interval):
+    kind: str = Field(min_length=1, max_length=64)
+
+
+class HealthMetrics(BaseModel, extra="forbid"):
+    steps: Steps | StrictInt | None = None  # Earlier clients send a daily count.
+    sleep: Sleep | None = None
+    restingHeartRate: Metric | None = None
+    heartRate: Metric | None = None
+    oxygenSaturation: Oxygen | None = None
+    stress: Metric | None = None
+    activity: Activity | None = None
+
+    @model_validator(mode="after")
+    def check_metrics(self):
+        if (isinstance(self.steps, int) and self.steps < 0) or not self.model_dump(exclude_none=True):
+            raise ValueError("Expected at least one valid health metric")
+        return self
+
+
+class HealthSnapshotIn(BaseModel):
+    captured_at: AwareDatetime
+    source: str = Field(default="unknown", min_length=1, max_length=64)
+    payload: HealthMetrics
 
 
 class PatternSpec(BaseModel):

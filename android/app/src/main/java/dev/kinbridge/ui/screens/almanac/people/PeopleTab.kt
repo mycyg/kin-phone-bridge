@@ -65,6 +65,15 @@ internal fun PeopleTab(state: KinUiState, vm: KinViewModel, room: PeopleRoom) {
     val seesPeople = state.house.features[Feature.IMPRESSIONS] != false
     PageBody {
         Column(Modifier.arrives(0).fillMaxWidth().panel().padding(horizontal = 10.dp, vertical = 10.dp)) {
+            if (seesPeople) {
+                val progress = state.almanac.impressionRefresh[""]
+                dev.kinbridge.ui.glass.LivingGlassButton(when {
+                    progress?.running == true -> "正在整理"
+                    progress?.hasMore == true -> "接着整理"
+                    else -> "重新整理全部"
+                }, { vm.refreshImpressions("") }, enabled = progress?.running != true)
+                progress?.message?.let { Words(it, style = type.body) }
+            }
             if (people.people.isEmpty() && people.groups.isEmpty()) Unread(state.error, { vm.selectAlmanacTab(AlmanacTab.PEOPLE) }, Modifier.padding(10.dp))
             else PeopleList(people, seesPeople, rememberMinute(), room) { someoneLines(it, seesPeople, room, vm) }
         }

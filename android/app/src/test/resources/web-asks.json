@@ -133,7 +133,7 @@
   "unhush what was said": {"method":"POST","path":"chat/message-memory","query":{},"body":{"sessionId":"app","messageId":"msg_1","action":"unquiet"}},
   "forget what was said": {"method":"POST","path":"chat/message-memory","query":{},"body":{"sessionId":"app","messageId":"msg_1","action":"delete"}},
   "correct what was said": {"method":"POST","path":"chat/message-memory","query":{},"body":{"sessionId":"app","messageId":"msg_1","action":"correct","correction":"是周四"}},
-  "whisper": {"method":"POST","path":"chat/ephemeral","query":{},"body":{"text":"睡不着","history":[{"role":"user","text":"在吗"},{"role":"assistant","text":"在"}]}},
+  "whisper": {"method":"POST","path":"chat/ephemeral","query":{},"body":{"text":"睡不着","includeMood":true,"history":[{"role":"user","text":"在吗"},{"role":"assistant","text":"在"}]}},
   "read out": {"method":"POST","path":"speak","query":{},"body":{"text":"晚安"}},
   "try a voice": {"method":"POST","path":"speak","query":{},"body":{"text":"晚安","voiceId":"tide"}},
   "rhythm": {"method":"GET","path":"rhythm","query":{},"body":null},

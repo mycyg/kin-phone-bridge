@@ -31,7 +31,7 @@ class KinBridgeApp : Application(), DefaultLifecycleObserver {
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         val prefs = container.prefs
         dev.kinbridge.service.CompanionTileService.setEnabled(this, prefs.companionFeatureEnabled)
-        if (prefs.telemetryEnabled && prefs.isConfigured()) {
+        if (prefs.isConfigured()) {
             TelemetryWorker.schedule(this, prefs.telemetryIntervalMin)
         }
     }

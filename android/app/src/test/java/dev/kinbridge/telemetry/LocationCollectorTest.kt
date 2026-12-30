@@ -25,6 +25,21 @@ class LocationCollectorTest {
     private fun shape(fine: Boolean, provider: String? = "network", time: Long = now) =
         LocationCollector.shapeLocationDto(12.345678, -23.456789, provider, 20, time, now, fine, fields, "UTC")
 
+    @Test fun contextUsesLocalPlacesAndSendsOnlyTheTagAlongsideThePermittedSnapshot() {
+        val device = DeviceStateDto(80, false, "none", true, false, "normal", false, "wifi", false)
+        val fix = checkNotNull(shape(false))
+        val home = PlaceRadius(fix.lat, fix.lon, 500)
+        val tag = dailyContext(device, 9, fix, home, null, false)
+        assertEquals("home", tag)
+        assertEquals("available", dailyContext(device, 9, null, home, null, false))
+        assertEquals("busy", dailyContext(device.copy(dndActive = true), 9, fix, home, null, false))
+        val sent = phoneSnapshot(fix.updatedAt, device, null, LocationMode.COARSE, true, fix).copy(contextTag = tag)
+        val wire = Json.parseToJsonElement(BridgeClient.json.encodeToString(sent)).jsonObject
+        assertEquals("home", wire.getValue("context_tag").jsonPrimitive.content)
+        assertFalse(wire.toString().contains("ssid", ignoreCase = true))
+        assertFalse(wire.toString().contains("metres"))
+    }
+
     @Test fun uploadDistinguishesRevocationFromTemporaryMissingFix() {
         val device = DeviceStateDto(80, false, "none", true, false, "normal", false, "wifi", false)
         val fix = checkNotNull(shape(true))

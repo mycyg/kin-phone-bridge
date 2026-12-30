@@ -58,7 +58,13 @@
             android:exported="true"
             android:theme="@style/Theme.KinBridge.Splash"
             android:launchMode="singleTop"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
 
         <activity-alias
             android:name=".LauncherSummer"

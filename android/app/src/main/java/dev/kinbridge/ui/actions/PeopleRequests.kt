@@ -69,7 +69,7 @@ internal object PeopleRequests {
     }
     fun forget(person: Ref, impression: Impression) = impression("delete", person, impression.ref)
     fun suggestion(person: Ref, impression: Ref, accept: Boolean) = impression(if (accept) "accept_suggestion" else "dismiss_suggestion", person, impression)
-    fun refresh(person: Ref) = sends("impressions/refresh") { put("personId", person.raw) }
+    fun refresh(person: Ref? = null) = sends("impressions/refresh") { known("personId", person?.raw) }
 
     // People and groups go to the host all at once: what the phone knows nothing of has to come along unharmed.
 

@@ -193,7 +193,7 @@ class TelemetryStore:
         ts = time.time() if now is None else now
         await conn.execute(
             "INSERT INTO health_snapshots (received_at, captured_at, source, payload_json) VALUES (?, ?, ?, ?)",
-            (ts, data.captured_at, data.source, json.dumps(data.payload, ensure_ascii=False)),
+            (ts, data.model_dump(mode="json")["captured_at"], data.source, data.payload.model_dump_json(exclude_none=True)),
         )
         cutoff = ts - self.retention_days * 2 * 86400.0
         await conn.execute("DELETE FROM health_snapshots WHERE received_at < ?", (cutoff,))

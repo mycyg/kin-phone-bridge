@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +85,14 @@ internal fun TidyUp.changes(): ImmutableList<Change> {
 internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val away = PutAwayShelf.items
+    var previous by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(link, plan?.ran) {
+        if (link == LinkState.ONLINE) dev.kinbridge.network.networkResult { vm.sleepHistory() }
+            .onSuccess { (summary, items) ->
+                previous = summary
+                PutAwayShelf.restoreList(items)
+            }.onFailure { previous = "没读到上次的整理" }
+    }
     val reading = rememberReading(Unit, vm, isThere = plan != null) { vm.memories.previewTidyUp() }
     LaunchedEffect(plan) {
         val now = System.currentTimeMillis()
@@ -95,6 +103,7 @@ internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinVi
     val changes = remember(plan) { if (plan == null || plan.ran) persistentListOf() else plan.changes() }
     val says = plan?.let { if (it.ran) "${Words.nightSays(it)}。" else "今晚${Words.nightSays(it)}。" }
     MemorySheet("夜里整理", null, modifier) {
+        previous?.let { Words(it, Modifier.padding(6.dp, 2.dp), quiet, glassColors.ink2) }
         if (says != null) Words(says, Modifier.padding(6.dp, 2.dp).semantics { liveRegion = LiveRegionMode.Polite }, quiet, glassColors.ink2)
         else Missing(reading, link, 2) { }
         if (changes.isNotEmpty()) {

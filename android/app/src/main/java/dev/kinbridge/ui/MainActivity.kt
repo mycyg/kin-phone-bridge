@@ -41,6 +41,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        val screen = windowManager.defaultDisplay
+        val mode = screen.mode
+        screen.supportedModes.filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+            .maxByOrNull { it.refreshRate }?.let { fast ->
+                window.attributes = window.attributes.apply { preferredRefreshRate = fast.refreshRate }
+            }
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         if (savedInstanceState == null) kin.handleIntent(intent)

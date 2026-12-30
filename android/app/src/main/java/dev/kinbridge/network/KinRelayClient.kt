@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -66,6 +66,28 @@ internal suspend fun <T> Call.awaitBody(read: (Response) -> T): T = suspendCance
         }
     })
 }
+
+internal class UploadBody(private val file: File, private val mime: String, private val progress: (Int) -> Unit) : okhttp3.RequestBody() {
+    override fun contentLength() = file.length()
+    override fun contentType() = mime.toMediaType()
+    override fun writeTo(sink: okio.BufferedSink) {
+        file.inputStream().use { source ->
+            val buffer = ByteArray(64 * 1024)
+            var sent = 0L
+            while (true) {
+                val count = source.read(buffer)
+                if (count < 0) break
+                sink.write(buffer, 0, count)
+                sent += count
+                progress((sent * 100 / contentLength()).toInt())
+            }
+        }
+    }
+}
+
+internal fun attachmentQuery(name: String, mime: String, session: String) =
+    mapOf("sessionId" to session, "filename" to name, "mimeType" to mime,
+        "type" to if (mime.startsWith("image/")) "image" else "file")
 
 class KinRelayClient(
     private val prefs: AppPrefs,
@@ -173,11 +195,49 @@ class KinRelayClient(
     ): String {
         val path = relayPath(subpath)
         if (path == "kin/wechat-archive/purge") sensitiveRefResolver.clear()
+        if (path.removePrefix("kin/") in longRoutes) {
+            val body = Json.parseToJsonElement(bodyJson).jsonObject
+            val route = path.removePrefix("kin/")
+            val person = body["personId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val supplied = clientRequestId ?: body["requestId"]?.jsonPrimitive?.contentOrNull
+            prefs.operations.pendingFor(route, person, supplied)?.let { (key, operation) ->
+                return resumeOperation(key, operation).toString()
+            }
+            val id = supplied ?: java.util.UUID.randomUUID().toString()
+            val key = "$route|$id|$person"
+            val asyncBody = JsonObject(body + mapOf("async" to JsonPrimitive(true), "requestId" to JsonPrimitive(id)))
+            val req = request(path, requestId = id).post(asyncBody.toString().toRequestBody(jsonMedia)).build()
+            val (status, raw) = clientProvider.clientFor(prefs, 35, 35).newCall(req).awaitBody {
+                it.checkSuccess()
+                it.code to it.body?.string().orEmpty()
+            }
+            val operation = acceptedOperation(status, raw) ?: return raw
+            prefs.operation(key, operation)
+            return resumeOperation(key, operation).toString()
+        }
         return execute(
             request(path, requestId = clientRequestId, ephemeral = ephemeral)
                 .post(bodyJson.toRequestBody(jsonMedia)),
         )
     }
+
+    private val polling = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    internal suspend fun resumeOperation(key: String, operation: String): JsonObject {
+        if (!polling.add(key)) throw IOException("正在处理")
+        try {
+            val result = awaitOperation(operation) { Json.parseToJsonElement(getJson(it)).jsonObject }
+            prefs.operation(key, null)
+            return result
+        } catch (e: RelayException.HttpError) {
+            if (e.code in setOf(400, 404, 410)) prefs.operation(key, null)
+            throw e
+        } finally {
+            polling.remove(key)
+        }
+    }
+
+    internal fun pendingOperations() = prefs.operations.filterKeys { it !in polling }
 
     fun streamNdjson(
         subpath: String,
@@ -202,6 +262,10 @@ class KinRelayClient(
         }
         awaitClose { call.cancel() }
     }.flowOn(Dispatchers.IO)
+
+    suspend fun uploadAttachment(file: File, name: String, mime: String, session: String, id: String, progress: (Int) -> Unit): String =
+        execute(request("kin/app/chat/upload", attachmentQuery(name, mime, session), id)
+            .post(UploadBody(file, mime, progress)), timeout = 60)
 
     suspend fun uploadBinary(
         subpath: String,

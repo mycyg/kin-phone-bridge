@@ -5,6 +5,7 @@ import dev.kinbridge.ui.Memory
 import dev.kinbridge.ui.Ref
 import dev.kinbridge.ui.WeChatEvent
 import dev.kinbridge.ui.WeChatState
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.put
 
 internal object MemoryRequests {
@@ -54,6 +55,11 @@ internal object MemoryRequests {
     fun wechat(state: WeChatState? = null, query: String? = null, limit: Int? = null, everything: Boolean = false) =
         reads("wechat-archive/events", "status" to (state?.let(states::getValue) ?: "all".takeIf { everything }), "query" to query, "limit" to limit?.toString())
     fun wechatEvent(id: Ref) = reads("wechat-archive/event", "eventId" to id.raw)
+    fun progress(event: WeChatEvent, note: String) = sends("wechat-archive/event/update") {
+        put("eventId", event.ref.raw)
+        put("expectedRevision", requireNotNull(event.revision))
+        putJsonObject("addProgress") { put("note", note) }
+    }
     fun changeWeChat(event: WeChatEvent, title: String? = null, text: String? = null, state: WeChatState? = null) = sends("wechat-archive/event/update") {
         put("eventId", event.ref.raw)
         known("expectedRevision", event.revision)

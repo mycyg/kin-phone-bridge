@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import java.io.File
 import java.util.UUID
 
@@ -108,5 +109,41 @@ class VoiceSessionService : Service() {
         const val ACTION_STOP = "dev.kinbridge.voice.STOP"
         private val recording = MutableStateFlow(false)
         val isRecording: StateFlow<Boolean> = recording.asStateFlow()
+    }
+}
+
+/** Listen only during the foreground voice reply. Discard PCM locally, without making a pending recording. */
+@Suppress("MissingPermission")
+internal suspend fun listenForSpeech(onSpeech: () -> Unit) {
+    if (!android.media.audiofx.AcousticEchoCanceler.isAvailable()) return
+    kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val format = android.media.AudioFormat.CHANNEL_IN_MONO
+        val pcm = android.media.AudioFormat.ENCODING_PCM_16BIT
+        val size = android.media.AudioRecord.getMinBufferSize(16000, format, pcm)
+        if (size <= 0) return@withContext
+        val mic = android.media.AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, format, pcm, maxOf(4096, size))
+        try {
+            val echo = android.media.audiofx.AcousticEchoCanceler.create(mic.audioSessionId) ?: return@withContext
+            try {
+                echo.enabled = true
+                if (!echo.enabled) return@withContext
+                mic.startRecording()
+                val samples = ShortArray(320)
+                var speech = 0
+                while (isActive) {
+                    val n = mic.read(samples, 0, samples.size)
+                    if (n <= 0) break
+                    var power = 0L
+                    for (i in 0 until n) power += samples[i].toLong() * samples[i]
+                    speech = if (power / n > 900L * 900) speech + 1 else 0
+                    if (speech >= 6) {
+                        onSpeech()
+                        break
+                    }
+                }
+            } finally { echo.release() }
+        } catch (e: IllegalStateException) {
+            Log.w("VoiceSession", "暂时只能轻点打断", e)
+        } finally { mic.release() }
     }
 }

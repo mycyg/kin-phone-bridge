@@ -95,6 +95,8 @@ internal class TaskDeeds(private val vm: KinViewModel, private val notices: Toas
     /** The lines for [task]. What only the room can do comes first, as [more]; put away, the room closes by [onAway]. */
     fun of(task: WorkTask, more: List<MenuItem> = emptyList(), onAway: () -> Unit = {}): List<MenuItem> = buildList {
         addAll(more)
+        if (!task.away && !task.confidential && task.state in setOf(dev.kinbridge.ui.TaskState.STOPPED, dev.kinbridge.ui.TaskState.CUT_OFF))
+            add(MenuItem("接着做", GlassIcons.Refresh) { vm.resumeWork(task) })
         val hasMore = more.isNotEmpty()
         if (!task.confidential) add(MenuItem("改名", GlassIcons.Pencil, opensGroup = hasMore) { renaming = task.ref })
         if (task.away) add(MenuItem("拿出来", GlassIcons.Undo, "回到列表里") { putAway(task, false) })

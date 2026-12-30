@@ -148,7 +148,8 @@ internal fun parseTurns(value: JsonElement?, fallbackSession: String? = null): L
             at?.toLongOrNull() ?: at?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() },
             item.field("messageId")?.takeIf { it.isNotBlank() }, item.field("sessionId") ?: session,
             tools = (item["tools"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.field("name") },
-            kind = item.field("kind"), blocksJson = (item["blocks"] as? JsonArray)?.toString(),
+            kind = if (listOf("withdrawn", "interrupted", "erased").any { item.field(it) == "true" } ||
+                item.field("status") in setOf("interrupted", "withdrawn", "erased")) "unavailable" else item.field("kind"), blocksJson = (item["blocks"] as? JsonArray)?.toString(),
             attachmentsJson = (item["attachments"] as? JsonArray)?.toString(),
         )
     }

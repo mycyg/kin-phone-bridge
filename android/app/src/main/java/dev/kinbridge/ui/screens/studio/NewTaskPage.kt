@@ -96,7 +96,7 @@ internal fun NewTaskPage(work: WorkState, plan: Plan, desk: RoomDesk, onKeep: (S
     }
     fun start() {
         if (plan.text.isBlank()) return field.requestFocus()
-        if (isGoing) return
+        if (isGoing || desk.files.blocked) return
         isGoing = true
         focus.clearFocus()
         val job = desk.launch(plan.taskOf(plan.text, work.crew), plan.tier) {
@@ -128,6 +128,10 @@ internal fun NewTaskPage(work: WorkState, plan: Plan, desk: RoomDesk, onKeep: (S
             }
         }
         val what: @Composable () -> Unit = {
+            val choices = dev.kinbridge.ui.attachmentMenu(desk.files)
+            val menus = LocalMenus.current
+            dev.kinbridge.ui.AttachmentStrip(desk.files)
+            dev.kinbridge.ui.glass.LivingGlassButton("带上材料", { menus.open("带上材料", choices) }, enabled = !isGoing && !desk.files.uploading)
             Where(plan, work, isGoing)
             Say(plan, work, field, isGoing, ::write, ::start, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp))
         }

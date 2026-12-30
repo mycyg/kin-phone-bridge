@@ -29,6 +29,11 @@ class HeartRateBroadcastClient(
     private val adapter: BluetoothAdapter?,
     private val onDiag: (String, String) -> Unit = { _, _ -> },
 ) {
+    private fun sampled(bpm: Int) {
+        latest = bpm to java.time.Instant.now()
+        _liveHrBpm.value = bpm
+    }
+
     private val _liveHrBpm = MutableStateFlow<Int?>(null)
     val liveHrBpm: StateFlow<Int?> = _liveHrBpm.asStateFlow()
 
@@ -91,7 +96,7 @@ class HeartRateBroadcastClient(
             value: ByteArray,
         ) {
             if (characteristic.uuid == HR_MEASUREMENT_UUID) {
-                parseHeartRateMeasurement(value)?.let { _liveHrBpm.value = it }
+                parseHeartRateMeasurement(value)?.let(::sampled)
             }
         }
 
@@ -103,7 +108,7 @@ class HeartRateBroadcastClient(
             if (characteristic.uuid == HR_MEASUREMENT_UUID) {
                 @Suppress("DEPRECATION")
                 val bytes = characteristic.value ?: return
-                parseHeartRateMeasurement(bytes)?.let { _liveHrBpm.value = it }
+                parseHeartRateMeasurement(bytes)?.let(::sampled)
             }
         }
     }
@@ -159,6 +164,7 @@ class HeartRateBroadcastClient(
     }
 
     companion object {
+        @Volatile internal var latest: Pair<Int, java.time.Instant>? = null
         val HR_SERVICE_UUID: UUID = UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb")
         val HR_MEASUREMENT_UUID: UUID = UUID.fromString("00002a37-0000-1000-8000-00805f9b34fb")
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")

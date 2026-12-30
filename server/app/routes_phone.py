@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from starlette.requests import HTTPConnection
+from fastapi.responses import JSONResponse
 
 from .config import verify_bearer
 from .security import client_ip_of, ip_allowed
 from .models import (
+    PairRequest,
     DiagEventIn,
     HealthSnapshotIn,
     PhoneTelemetryIn,
@@ -76,6 +78,23 @@ def require_kin_auth(
 router = APIRouter()
 
 
+@router.post("/api/v1/app/pair")
+async def redeem_pair(payload: PairRequest, request: Request) -> JSONResponse:
+    state = request.app.state
+    cfg = state.settings
+    ip = client_ip_of(request, trust_proxy_headers=cfg.trust_proxy_headers)
+    if cfg.phone_allow_cidrs and not ip_allowed(ip, cfg.phone_allow_cidrs):
+        raise HTTPException(403, "Client IP not allowed")
+    key = f"pair:{ip}"
+    if state.auth_limiter.is_locked(key) > 0:
+        raise HTTPException(429, "Too many attempts")
+    if cfg.phone_token == cfg.kin_token or not state.relay_hub.consume_pair(payload.code):
+        state.auth_limiter.record_failure(key)
+        raise HTTPException(401, "Invalid or expired code")
+    state.auth_limiter.record_success(key)
+    return JSONResponse({"phoneToken": cfg.phone_token}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/healthz")
 async def healthz() -> dict:
     return {"ok": True}
@@ -98,7 +117,7 @@ async def upload_phone_telemetry(payload: PhoneTelemetryIn, request: Request) ->
 async def upload_health_snapshot(payload: HealthSnapshotIn, request: Request) -> dict:
     store = request.app.state.store
     hub = request.app.state.hub
-    res = await store.save_health_snapshot(payload)
+    res = await store.save_health_snapshot(payload, now=hub._now())
     hub.add_diag("telemetry_health", f"src={payload.source}")
     return res
 

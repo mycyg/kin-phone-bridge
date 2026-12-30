@@ -63,7 +63,8 @@ internal class ReplyStream(initial: String = "", afterSeq: Long? = null) {
         val role = value("role")
         if (role == "assistant") assistantSeq = seq ?: assistantSeq
         else userSeq = userSeq ?: value("userSeq")?.toLongOrNull() ?: seq
-        if (role == "user") return wire.toString()
+        if (role in setOf("user", "system", "tool") || type in setOf("reasoning", "hidden", "internal", "analysis", "tool_result") ||
+            value("hidden") == "true" || value("public") == "false") return wire.toString()
         if (type == "tool") {
             // The host puts the name where the words of an answer stand.
             (value("name") ?: value("tool") ?: value("text"))?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->

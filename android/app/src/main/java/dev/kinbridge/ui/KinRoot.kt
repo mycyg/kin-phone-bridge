@@ -226,7 +226,12 @@ private fun Foot(
 ) {
     val space = LocalShellSpace.current
     val isBeside by remember { derivedStateOf { trip.share > 0.02f } }
-    val signs = KinTab.entries.map { DockItem(it.title, signOf(it), if (it == KinTab.STUDIO) state.work.waiting else 0) }
+    val unread by dev.kinbridge.service.AlertNotifications.unread.collectAsStateWithLifecycle()
+    val signs = KinTab.entries.map { DockItem(it.title, signOf(it), when (it) {
+        KinTab.STUDIO -> max(state.work.waiting, unread.count { key -> key != "dialogue" && key != "presence" })
+        KinTab.PRESENCE -> if ("dialogue" in unread || "presence" in unread) 1 else 0
+        else -> 0
+    }) }
     Box(Modifier.padding(start = space.edge, end = space.edge, bottom = space.dockFoot).widthIn(max = ShellSpace.WidestDock).fillMaxWidth()) {
         LivingGlassDock(
             signs, state.selectedTab.ordinal, { onSelect(KinTab.entries[it]) }, { onHold(KinTab.entries[it]) },

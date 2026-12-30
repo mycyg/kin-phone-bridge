@@ -173,6 +173,36 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         }
         set(value) = prefs.edit().putStringSet("blacklisted_packages", value.toSet()).apply()
 
+    internal val operations: Map<String, String>
+        get() = prefs.all.filterKeys { it.startsWith("operation:") }.mapKeys { it.key.removePrefix("operation:") }.mapValues { it.value.toString() }
+
+    internal fun operation(key: String, id: String?) {
+        prefs.edit().putString("operation:$key", id).apply()
+    }
+
+    var unreadTargets: Set<String>
+        get() = prefs.getStringSet("unreadTargets", emptySet()).orEmpty()
+        set(value) = prefs.edit().putStringSet("unreadTargets", value).apply()
+
+    var shareHeartRate: Boolean
+        get() = prefs.getBoolean("shareHeartRate", false)
+        set(value) = prefs.edit().putBoolean("shareHeartRate", value).apply()
+
+    fun forgetPlace(tag: String) = prefs.edit().remove("place:$tag").apply()
+
+    fun savePlace(tag: String, lat: Double, lon: Double, metres: Int) {
+        prefs.edit().putString("place:$tag", "$lat,$lon,$metres").apply()
+    }
+
+    internal fun place(tag: String): dev.kinbridge.telemetry.PlaceRadius? {
+        val parts = prefs.getString("place:$tag", null)?.split(',') ?: return null
+        return dev.kinbridge.telemetry.PlaceRadius(parts[0].toDouble(), parts[1].toDouble(), parts[2].toInt())
+    }
+
+    var lastBackgroundSyncMs: Long
+        get() = prefs.getLong("backgroundSyncMs", 0)
+        set(value) = prefs.edit().putLong("backgroundSyncMs", value).apply()
+
     var lastTelemetrySyncMs: Long
         get() = prefs.getLong("last_telemetry_sync_ms", 0L)
         set(value) = prefs.edit().putLong("last_telemetry_sync_ms", value).apply()
