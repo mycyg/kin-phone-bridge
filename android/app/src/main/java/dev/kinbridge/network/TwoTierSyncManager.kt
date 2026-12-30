@@ -70,35 +70,13 @@ class TwoTierSyncManager(
     suspend fun reconcileChatSince(): Result<Int> = networkResult {
         syncing.withLock {
             val dao = database.chatMessageDao()
-            var session = dao.activeSession()
-            var since = session?.let { dao.cursor(it) } ?: 0L
-            var count = 0
-            while (true) {
-                val raw = relayClient.getJson("app/chat/history", mapOf("sinceSeq" to since.toString(), "limit" to "200"))
-                val page = Json.parseToJsonElement(raw)
-                val meta = page as? JsonObject
-                val turns = parseTurns(page)
-                val current = meta?.field("sessionId") ?: turns.firstOrNull()?.sessionId ?: session
-                if (current != session) {
-                    session = current
-                    val cursor = current?.let { dao.cursor(it) } ?: 0L
-                    if (cursor != since) {
-                        since = cursor
-                        continue
-                    }
-                }
-                val next = meta?.field("newestSeq")?.toLongOrNull() ?: turns.mapNotNull { it.sessionSeq }.maxOrNull() ?: since
-                val more = meta?.field("hasMore") == "true"
-                if (more && next <= since) throw IOException("聊天记录没有翻到下一页")
-                count += database.withTransaction {
+            syncHistory(dao.activeSession(), dao::cursor, relayClient) { turns, state ->
+                database.withTransaction {
                     val written = merge(turns, protectDrafts = false)
-                    if (current != null) dao.advance(ChatSyncState(current, maxOf(next, since)))
+                    if (state != null) dao.advance(state)
                     written
                 }
-                if (!more) break
-                since = next
             }
-            count
         }
     }
 
@@ -116,6 +94,38 @@ class TwoTierSyncManager(
             "work/room",
             mapOf("id" to taskId, "beforeSeq" to beforeSeq.toString(), "limit" to limit.toString()),
         )
+    }
+}
+
+internal suspend fun syncHistory(
+    active: String?,
+    cursor: suspend (String) -> Long?,
+    relay: KinRelayClient,
+    commit: suspend (List<ReconcileTurn>, ChatSyncState?) -> Int,
+): Int {
+    var session = active
+    var since = session?.let { cursor(it) } ?: 0L
+    var count = 0
+    while (true) {
+        val raw = relay.getJson("app/chat/history", mapOf("sinceSeq" to since.toString(), "limit" to "200"))
+        val page = Json.parseToJsonElement(raw)
+        val meta = page as? JsonObject
+        val turns = parseTurns(page)
+        val current = meta?.field("sessionId") ?: turns.firstOrNull()?.sessionId ?: session
+        if (current != session) {
+            session = current
+            val resumed = current?.let { cursor(it) } ?: 0L
+            if (resumed != since) {
+                since = resumed
+                continue
+            }
+        }
+        val next = meta?.field("newestSeq")?.toLongOrNull() ?: turns.mapNotNull { it.sessionSeq }.maxOrNull() ?: since
+        val more = meta?.field("hasMore") == "true"
+        if (more && next <= since) throw IOException("聊天记录没有翻到下一页")
+        count += commit(turns, current?.let { ChatSyncState(it, maxOf(next, since)) })
+        if (!more) return count
+        since = next
     }
 }
 

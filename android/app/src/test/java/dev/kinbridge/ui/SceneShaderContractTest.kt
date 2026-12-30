@@ -76,6 +76,20 @@ class SceneShaderContractTest {
         for (feature in features) assertTrue("Missing $feature", feature in clean)
     }
 
+    @Test fun sceneSelectionAndSpecialization() {
+        val plates = SceneId.entries.associateWith(Gl::plate)
+        assertEquals(plates.size, plates.values.distinct().size)
+        assertEquals(listOf(SceneId.SUMMER_1), plates.filterValues { "#define STREAM" in it }.keys.toList())
+        assertEquals(listOf(SceneId.WINTER_1), plates.filterValues { "#define ICE" in it }.keys.toList())
+        assertEquals(listOf(Gl.SEED_VS, Gl.MOTE_VS, Gl.FALL_VS, Gl.DUST_VS),
+            listOf(Season.SPRING, Season.SUMMER, Season.AUTUMN, Season.WINTER).map(Gl::vertex))
+        assertEquals(listOf(Gl.SEED_FS, Gl.MOTE_FS, Gl.FALL_FS, Gl.DUST_FS),
+            listOf(Season.SPRING, Season.SUMMER, Season.AUTUMN, Season.WINTER).map(Gl::fragment))
+        val specialized = Gl.comp(listOf("uRain 0."))
+        assertNotEquals(Gl.comp(), specialized)
+        assertTrue("#define uRain 0." in specialized.lines())
+    }
+
     @Test fun glslInterfacesAndOptics() {
         val programs = mutableListOf(Gl.FULL, Gl.DOWN, Gl.UP, Gl.RAYS, Gl.comp(), Gl.comp(listOf("uN 0", "uBeadOn 0.", "uRain 0.")))
         for (scene in SceneId.entries) {
@@ -111,7 +125,7 @@ class SceneShaderContractTest {
             "uBeadOpen", "uLeaf", "uPane", "24.*uPx", "36.*uScale", ".132")
     }
 
-    @Test fun runtimeEffects() {
+    @Test fun agslSourceContract() {
         for (shader in listOf(ScenePlateAgsl.SOURCE, GlassCompositeAgsl.SOURCE)) {
             source(shader, "half4main(float2fragCoord)")
             assertFalse(Regex("#version|\\bvec[234]\\b|gl_FragCoord").containsMatchIn(shader))

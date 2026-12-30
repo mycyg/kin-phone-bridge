@@ -1,10 +1,10 @@
 package dev.kinbridge.network
 
-import dev.kinbridge.data.local.OutboxDao
 import dev.kinbridge.data.local.ChatMessageEntity
 import dev.kinbridge.data.local.OutboxItemEntity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -16,7 +16,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.DataInputStream
 import java.io.IOException
 import java.util.UUID
 
@@ -167,74 +166,8 @@ class OutboxProcessorTest {
         assertEquals("5", body.getValue("expectedSeatRev").jsonPrimitive.content)
     }
 
-    // Room's Query has binary retention. Only inspect the annotation on the pending method.
-    private fun pendingQuery(): String {
-        val bytes = checkNotNull(OutboxDao::class.java.getResourceAsStream("OutboxDao.class"))
-        DataInputStream(bytes.buffered()).use { input ->
-            fun u2() = input.readUnsignedShort()
-            fun skip(n: Int) = check(input.skipBytes(n) == n)
-            check(input.readInt() == 0xCAFEBABE.toInt())
-            skip(4) // version
-            val utf = arrayOfNulls<String>(u2())
-            var index = 1
-            while (index < utf.size) {
-                when (val tag = input.readUnsignedByte()) {
-                    1 -> utf[index] = input.readUTF()
-                    3, 4, 9, 10, 11, 12, 17, 18 -> skip(4)
-                    5, 6 -> { skip(8); index++ }
-                    7, 8, 16, 19, 20 -> skip(2)
-                    15 -> skip(3)
-                    else -> error("Unknown constant tag $tag")
-                }
-                index++
-            }
-            skip(6) // flags, class, superclass
-            skip(2 * u2()) // interfaces
-            repeat(u2()) { // fields
-                skip(6)
-                repeat(u2()) { skip(2); skip(input.readInt()) }
-            }
-            repeat(u2()) {
-                skip(2)
-                val method = utf[u2()]
-                skip(2)
-                repeat(u2()) {
-                    val attribute = utf[u2()]
-                    val length = input.readInt()
-                    if (method != "pending" || attribute != "RuntimeInvisibleAnnotations") {
-                        skip(length)
-                    } else {
-                        repeat(u2()) {
-                            val annotation = utf[u2()]
-                            repeat(u2()) {
-                                val key = utf[u2()]
-                                check(input.readUnsignedByte() == 's'.code)
-                                val value = utf[u2()]
-                                if (annotation == "Landroidx/room/Query;" && key == "value") {
-                                    return checkNotNull(value)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        error("Missing @Query on OutboxDao.pending")
-    }
-
     @Test
     fun interruptedSendsResumeInOrderAndRespectThePassLimit() = runTest {
-        val sql = pendingQuery().replace(Regex("""\s+"""), " ").trim()
-        assertTrue(sql, sql.contains("status IN ('QUEUED', 'SENDING')"))
-        assertTrue(sql, sql.contains("nextRetryAtMs <= :now"))
-        assertTrue(sql, sql.contains("ORDER BY createdAtMs"))
-
-        val filtered = MemoryStore()
-        for (status in listOf("SENDING", "QUEUED", "FAILED", "CONFLICT")) {
-            filtered.save(OutboxItemEntity(status, "CHAT_SEND", "app/chat/send", draft, null, null, 0, null, status, 1, 50))
-        }
-        filtered.save(filtered.queue.getValue("QUEUED").copy(clientRequestId = "future", nextRetryAtMs = 51))
-        assertEquals(listOf("SENDING", "QUEUED"), filtered.pending(50).map { it.clientRequestId })
         for (time in listOf(20L, 10L)) {
             store.save(
                 OutboxItemEntity(
@@ -507,12 +440,84 @@ class OutboxProcessorTest {
         processor.keep("once", "calendar", "{}", 0)
         val front = async { processor.deliver("once", null) }
         entered.await()
-        val worker = async { processor.flushKept() }
+        val worker = async { OutboxProcessor(store) { calls++; null }.flushKept() }
+        kotlinx.coroutines.yield()
+        assertFalse(worker.isCompleted)
         assertFalse(processor.take("once"))
         release.complete(Unit)
         front.await()
         assertTrue(worker.await())
         assertEquals(1, calls)
+    }
+
+    @Test fun relaunchReconcilesAnInterruptedSendBeforePostingAgain() = runTest {
+        val entered = CompletableDeferred<String>()
+        val original = OutboxProcessor(store) { item ->
+            entered.complete(item.clientRequestId)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val send = async { original.enqueueAndSend("CHAT_SEND", "app/chat/send", draft) }
+        val id = entered.await()
+        send.cancelAndJoin()
+        assertEquals("SENDING", store.get(id)?.status)
+        val posts = mutableListOf<String>()
+        val relay = relayFixture { req -> posts += req.method; 200 to """{"type":"done"}""" }
+        val resumed = RelayOutboxTransport(relay, store) {
+            reconcileChatTurns(store, listOf(
+                ReconcileTurn(1, id, "user", "示例草稿", sessionId = "a"),
+                ReconcileTurn(2, "e2", "assistant", "已收到", sessionId = "a"),
+            ), protectDrafts = false)
+        }
+        repeat(2) { OutboxProcessor(store, resumed).flushPending() }
+        assertEquals(listOf("示例草稿", "已收到"), store.messages.values.map { it.text })
+        assertTrue(posts.isEmpty())
+        assertNull(store.get(id))
+    }
+
+    @Test fun heldCommandSurvivesRelaunchWithTheSameRequestId() = runTest {
+        val first = OutboxProcessor(store) { error("not due") }
+        first.keep("same-id", "calendar", """{"removeDaily":"d"}""", Long.MAX_VALUE)
+        first.flushPending()
+        first.retryItem("same-id")
+        val row = requireNotNull(store.get("same-id"))
+        assertEquals(Long.MAX_VALUE, row.undoUntilMs)
+        store.save(row.copy(nextRetryAtMs = 0, undoUntilMs = 0, status = "SENDING"))
+        val headers = mutableListOf<String?>()
+        val relay = relayFixture { req -> headers += req.header("X-Client-Request-Id"); 200 to """{"ok":true}""" }
+        repeat(2) { assertTrue(OutboxProcessor(store, RelayOutboxTransport(relay, store)).flushKept()) }
+        assertEquals(listOf("same-id"), headers)
+        assertTrue(store.queue.isEmpty())
+    }
+
+    @Test fun historyRefetchesWithEachSessionsCursorAndCommitsEveryPage() = runTest {
+        val cursors = mutableMapOf("a" to 99L, "b" to 3L)
+        val requests = mutableListOf<String>()
+        val relay = relayFixture { req ->
+            requests += req.url.encodedPath + "?" + req.url.queryParameter("sinceSeq")
+            val seq = when (requests.size) { 1 -> 100; 2 -> 4; 3 -> 5; else -> throw IOException("extra page") }
+            200 to """{"sessionId":"b","hasMore":${seq == 4},"newestSeq":$seq,
+                "turns":[{"sessionSeq":$seq,"role":"user","text":"第$seq 条"}]}"""
+        }
+        val written = syncHistory("a", cursors::get, relay) { turns, state ->
+            requireNotNull(state)
+            cursors[state.sessionId] = state.newestSeq
+            reconcileChatTurns(store, turns, protectDrafts = false)
+        }
+        assertEquals(listOf(99, 3, 4).map { "/api/v1/app/kin/app/chat/history?$it" }, requests)
+        assertEquals(2, written)
+        assertEquals(listOf("b" to 4L, "b" to 5L), store.messages.values.map { it.sessionId to it.sessionSeq })
+        assertEquals(mapOf("a" to 99L, "b" to 5L), cursors)
+    }
+
+    @Test fun stalledHistoryDoesNotCommitOrLoop() = runTest {
+        var reads = 0
+        val relay = relayFixture {
+            if (++reads > 1) throw IOException("loop")
+            200 to """{"sessionId":"a","hasMore":true,"newestSeq":7,"turns":[]}"""
+        }
+        val result = runCatching { syncHistory("a", { 7L }, relay) { _, _ -> error("stalled page committed") } }
+        assertTrue(result.exceptionOrNull() is IOException)
+        assertEquals(1, reads)
     }
 
     @Test fun separateSessionsAndAssistantMessagesKeepTheirOwnRows() = runTest {

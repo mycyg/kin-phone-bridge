@@ -4,7 +4,9 @@ import dev.kinbridge.data.AppPrefs
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-class PinnedHttpClientProvider {
+class PinnedHttpClientProvider internal constructor(private val newBuilder: () -> OkHttpClient.Builder) {
+    constructor() : this({ OkHttpClient.Builder() })
+
     private var config: Pair<String, String>? = null
     private var baseClient: OkHttpClient? = null
 
@@ -15,7 +17,7 @@ class PinnedHttpClientProvider {
     fun clientFor(url: String, pin: String, readTimeoutSec: Long = 10L, writeTimeoutSec: Long = 10L): OkHttpClient {
         val key = url to pin
         if (key != config) {
-            val builder = OkHttpClient.Builder()
+            val builder = newBuilder()
             if (key.second.isNotBlank()) {
                 val tls = PinnedTlsFactory.create(key.second)
                 builder.sslSocketFactory(tls.socketFactory, tls.trustManager)

@@ -14,12 +14,14 @@ PHONE_TOKEN = token_hex(16)
 KIN_TOKEN = token_hex(16)
 
 
-def _rpc(response, req_id, error=None, status=200):
+def _rpc(response, req_id, error=None, status=200, *, tool_error=False):
     assert response.status_code == status
     body = response.json()
     assert body["jsonrpc"] == "2.0" and body["id"] == req_id
     if error is None:
         assert "result" in body and "error" not in body
+        if "content" in body["result"]:
+            assert body["result"]["isError"] is tool_error
         return body["result"]
     assert "result" not in body and body["error"]["code"] == error
     return body["error"]
@@ -195,8 +197,8 @@ async def test_invalid_online_pattern_channel(online, kind):
     client, hub = online
     before = await hub.status()
     response = await client.post("/mcp/control", json=_call("toy_pattern", {"type": kind, "channel": "invalid"}))
-    result = _rpc(response, 82)
-    assert result["isError"] is True and "channel" in result["content"][0]["text"]
+    result = _rpc(response, 82, tool_error=True)
+    assert "channel" in result["content"][0]["text"]
     after = await hub.status()
     assert (after["rev"], after["state"]) == (before["rev"], before["state"])
 
@@ -268,6 +270,7 @@ async def test_phone_status_and_usage_json_format_and_location_revocation(tmp_pa
             assert st_json["telemetry_age_sec"] == 120.0
             assert st_json["received_at"] == "2023-11-14T23:13:20+00:00"
             assert "location" not in st_json and "usage" not in st_json
+            assert set(st_json["status"]) == {"device"}
             assert st_json["status"]["device"]["battery_pct"] == 82
             assert st_json["status"]["device"]["charging"] is True
 

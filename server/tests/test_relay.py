@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import sqlite3
 from secrets import token_hex
-from threading import Event
+from threading import Barrier, Event
 import time
 from uuid import UUID
 
@@ -658,35 +658,94 @@ def test_private_completion_alert_does_not_request_approval(client):
     assert "private-title" not in json.dumps(alert)
 
 
+def test_period_redaction_survives_both_alert_feeds(client):
+    sensitive, ordinary = _alert("cycle"), _alert("other")
+    sensitive["alert"].update(kind="proactive", purpose="period", titleHint="private-cycle", cycleId="c")
+    ordinary["alert"].update(kind="proactive", purpose="other")
+    assert client.post(MAC + "/respond", headers=KIN, json={"frames": [sensitive, ordinary]}).is_success
+    for path in ("/alerts", "/alerts/poll?wait=0"):
+        response = client.get(APP + path)
+        assert "private-cycle" not in response.text
+        period, other = response.json()["alerts"]
+        assert (period["title_hint"], period["purpose"], period["cycle_id"]) == ("有一件私密的事", "period", "c")
+        assert other["title_hint"] == "示例提醒"
+
+
+def _pair(client, path, expected, **kwargs):
+    response = client.post(path + "/pair", **kwargs)
+    assert response.status_code == expected
+    assert KIN_TOKEN not in response.text and KIN_TOKEN not in str(response.headers)
+    assert response.headers["cache-control"] == "no-store"
+    return response.json()
+
+
 def test_pair_once(client, clock):
     client.headers.pop("Authorization")
-    assert client.post(MAC + "/pair").status_code == 401
-    def issue():
-        return {"code": client.post(MAC + "/pair", headers=KIN).json()["code"]}
+    _pair(client, MAC, 401)
+    _pair(client, MAC, 401, headers=PHONE)
+    issued = _pair(client, MAC, 200, headers=KIN)
+    assert issued == {"code": issued["code"], "expiresIn": 300}
+    assert issued["code"] and PHONE_TOKEN not in issued["code"]
+    body = {"code": issued["code"]}
+    clock.now += 299
+    assert _pair(client, APP, 200, json=body) == {"phoneToken": PHONE_TOKEN}
+    _pair(client, APP, 401, json=body)
+    expired = _pair(client, MAC, 200, headers=KIN)
+    clock.now += 300
+    _pair(client, APP, 401, json={"code": expired["code"]})
 
-    body = issue()
-    assert client.post(APP + "/pair", json=body).json() == {"phoneToken": PHONE_TOKEN}
-    assert client.post(APP + "/pair", json=body).status_code == 401
-    expired = issue()
-    clock.now += 301
-    assert client.post(APP + "/pair", json=expired).status_code == 401
-    for _ in range(20):
-        if client.post(APP + "/pair", json={"code": KIN_TOKEN}).status_code == 429:
-            break
-    else:
-        pytest.fail("No rate limit")
+
+def test_pair_fails_closed_if_both_roles_have_the_same_secret(tmp_path):
+    with TestClient(create_app(Settings(KIN_TOKEN, KIN_TOKEN, tmp_path / "bridge.db"))) as client:
+        issued = _pair(client, MAC, 200, headers=KIN)
+        _pair(client, APP, 401, json={"code": issued["code"]})
+
+
+def test_redemption_lockout_does_not_consume_valid_code(make_app, clock):
+    with TestClient(make_app(auth_max_failures=2, auth_lockout_sec=30)) as client:
+        body = {"code": _pair(client, MAC, 200, headers=KIN)["code"]}
+        for invalid in (KIN_TOKEN, "unknown"):
+            _pair(client, APP, 401, json={"code": invalid})
+        _pair(client, APP, 429, json=body)
+        clock.now += 30
+        assert _pair(client, APP, 200, json=body) == {"phoneToken": PHONE_TOKEN}
 
 
 def test_concurrent_redemption_and_issuer_limit(make_app):
     with TestClient(make_app(app_rate_limit_burst=1)) as client:
-        issued = client.post(MAC + "/pair", headers=KIN)
-        assert issued.status_code == 200 and KIN_TOKEN not in issued.text
-        assert client.post(MAC + "/pair", headers=KIN).status_code == 429
-        body = {"code": issued.json()["code"]}
+        issued = _pair(client, MAC, 200, headers=KIN)
+        _pair(client, MAC, 429, headers=KIN)
+        start = Barrier(2, timeout=3)
+
+        def redeem(_):
+            start.wait()
+            return client.post(APP + "/pair", json={"code": issued["code"]})
+
         with ThreadPoolExecutor(max_workers=2) as pool:
-            responses = list(pool.map(lambda _: client.post(APP + "/pair", json=body), range(2)))
-        assert sorted(r.status_code for r in responses) == [200, 401]
+            responses = list(pool.map(redeem, range(2)))
+        winner, loser = sorted(responses, key=lambda r: r.status_code)
+        assert (winner.status_code, loser.status_code) == (200, 401)
+        assert winner.json() == {"phoneToken": PHONE_TOKEN} and PHONE_TOKEN not in loser.text
         assert all(KIN_TOKEN not in r.text and r.headers["cache-control"] == "no-store" for r in responses)
+
+
+def test_hot_screen_utf8_limit_before_redaction(make_app):
+    # Let the entire envelope reach the snapshot validator.
+    with TestClient(make_app(max_body_bytes=256 * 1024), headers=PHONE) as client:
+        bundle = {"rev": 1, "text": ""}
+        limit = 128 * 1024
+        n, tail = divmod(limit - len(b'{"rev":1,"text":""}'), 3)
+        bundle["text"] = "界" * n + "a" * tail
+
+        def push(data):
+            return client.post(MAC + "/respond", headers=KIN, json={"type": "hot_screen_push", "bundle": data})
+
+        assert push(bundle).status_code == 200
+        saved = client.get(APP + "/hot-screen")
+        assert len(saved.content) == limit and saved.json() == bundle
+        assert push({"rev": 2, "text": bundle["text"] + "x"}).status_code == 422
+        assert push({"rev": 3, "studioActive": [{"tainted": True, "text": bundle["text"]}]}).status_code == 422
+        assert client.get(APP + "/hot-screen").content == saved.content
 
 
 def test_same_content_renews_snapshot(client, clock):
@@ -696,6 +755,9 @@ def test_same_content_renews_snapshot(client, clock):
     clock.now += 21000
     hub.update_hot_screen({"rev": 2, "capturedAt": CREATED, "etag": "new", "private": False})
     clock.now += 800
+    cached = client.get(APP + "/hot-screen", headers={"If-None-Match": tag})
+    assert cached.status_code == 304 and cached.headers["etag"] == tag
+    assert client.get(APP + "/hot-screen").json()["capturedAt"] == CREATED
     assert hub.get_hot_screen().etag == tag
     assert hub.get_hot_screen().rev == 2
     hub.update_hot_screen({"rev": 2, "etag": tag, "private": True})
@@ -708,6 +770,24 @@ def test_same_content_renews_snapshot(client, clock):
     assert client.get(path, headers={"If-None-Match": fresh.headers["etag"]}).status_code == 304
     hub.update_hot_screen({"rev": 2, "etag": tag, "private": True, "dialogueTail": []})
     assert client.get(path, headers={"If-None-Match": tag}).status_code == 200
+
+
+def test_reused_rev_after_an_intervening_snapshot_cannot_mask_redaction(client):
+    path = APP + "/hot-screen"
+    hub = client.app.state.relay_hub
+    hub.update_hot_screen({"rev": 7, "studioActive": [{"id": "r", "text": "old-title"}]})
+    old = client.get(path)
+    assert "old-title" in old.text
+    hub.update_hot_screen({"rev": 8, "studioActive": []})
+    for rev in (7, 7, 8):
+        hub.update_hot_screen({"rev": rev, "studioActive": [{"id": "r", "text": "old-title", "tainted": True}]})
+        fresh = client.get(path, params={"sinceRev": rev})
+        assert fresh.status_code == 200
+        assert fresh.json()["studioActive"] == [{"id": "r", "tainted": True}]
+        assert client.get(path, headers={"If-None-Match": old.headers["etag"]}).status_code == 200
+        assert client.get(path, headers={"If-None-Match": fresh.headers["etag"]}).status_code == 304
+    hub.update_hot_screen({"rev": 9, "studioActive": []})
+    assert client.get(path, params={"sinceRev": 9}).status_code == 304
 
 
 def test_chat_routes_stay_scoped_with_larger_media_limit(make_app):
@@ -724,6 +804,8 @@ def test_attachment_ceiling_and_operation_passthrough(client):
     upload = PROXY + "app/chat/upload"
     maximum = bytes(4 * 1024 * 1024)
     assert client.post(upload, content=maximum + b"x").status_code == 413
+    assert client.post(upload, content=iter([maximum, b"x"])).status_code == 413
+    assert client.post(upload, content=maximum + b"x", headers={"Content-Length": "1"}).status_code == 413
     with client.websocket_connect(MAC, headers=KIN) as ws, ThreadPoolExecutor() as pool:
         request = pool.submit(client.post, upload + "?sessionId=s&filename=x.pdf", content=maximum,
                               headers={"Content-Type": "application/pdf"})

@@ -19,6 +19,7 @@ class DeedsTest {
     private class House(scope: TestScope) : Host, Keep {
         val sent = mutableListOf<String>()
         val read = mutableListOf<String>()
+        var savedUntil: Long? = null
         val kept = mutableMapOf<String, Ask>()
         var said = listOf<String>()
         var trouble: Throwable? = null
@@ -33,7 +34,7 @@ class DeedsTest {
             return payload("""{"ok":true}""")
         }
         override suspend fun read(ask: Ask): (KinUiState) -> KinUiState { read += ask.route; return known }
-        override suspend fun put(id: String, ask: Ask, until: Long) { kept[id] = ask }
+        override suspend fun put(id: String, ask: Ask, until: Long) { kept[id] = ask; savedUntil = until }
         override suspend fun deliver(id: String, anew: (suspend () -> Ask)?): JsonObject? {
             val ask = kept[id] ?: return null
             return send(anew?.invoke() ?: ask).also { kept.remove(id) }
@@ -54,8 +55,13 @@ class DeedsTest {
         assertEquals(listOf("b"), house.wishes)
         assertEquals("收起来了" to 6_000L, house.state.value.offers.single().let { it.text to it.until })
         assertEquals("in safety from the first moment", listOf("a"), house.kept.values.map { it.body!!.str("id") })
+        assertEquals(6_000L, house.savedUntil)
         advanceTimeBy(5_999)
+        runCurrent()
         assertEquals(emptyList<String>(), house.sent)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf("a"), house.sent)
         advanceTimeBy(60_000)
         assertEquals(listOf("a"), house.sent)
         assertEquals(listOf("home"), house.read)
@@ -66,7 +72,7 @@ class DeedsTest {
 
     @Test fun takenBackItNeverLeaves() = house { house ->
         val offer = house.remove("a")
-        advanceTimeBy(3_000)
+        advanceTimeBy(5_999)
         assertTrue(house.deeds.takeBack(offer))
         assertTrue("nor from where it lay", house.kept.isEmpty())
         assertEquals(listOf("a", "b"), house.wishes)
@@ -74,8 +80,9 @@ class DeedsTest {
         assertEquals(emptyList<String>(), house.sent)
         assertFalse("only once", house.deeds.takeBack(offer))
         val late = house.remove("b")
-        advanceTimeBy(6_001)
+        advanceTimeBy(6_000)
         assertFalse("too late", house.deeds.takeBack(late))
+        runCurrent()
         assertEquals(listOf("a"), house.wishes)
     }
 

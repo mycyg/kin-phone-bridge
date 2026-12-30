@@ -65,18 +65,18 @@ class CalendarTest {
         val notes = notesOf(days.items, days.cycles, today, zone)
         assertTrue(days.items.isNotEmpty())
         for (item in days.items) {
-            val day = item.firstDay(zone) ?: continue
+            val day = requireNotNull(item.firstDay(zone)) { item.title }
             assertTrue("${item.kind}", item in days.on(day, zone))
             assertTrue("${item.kind}", (notes.counts[day] ?: 0) > 0)
         }
         assertTrue(notes.marks.values.flatten().toSet().containsAll(setOf(Mark.YOURS, Mark.HERS)))
         // Several days have a ribbon and no dot.
-        assertTrue(notes.stretches.all { it.from < it.last })
+        assertTrue(notes.stretches.isNotEmpty() && notes.stretches.all { it.from < it.last })
     }
 
     @Test fun aPeriodThatIsStillToComeIsOnlyLikely() {
         val tides = tidesOf(days.cycles, today)
-        assertTrue(tides.isNotEmpty())
+        assertTrue(tides.any { it.isLikely } && tides.any { !it.isLikely })
         assertTrue(tides.filter { it.isLikely }.all { it.last >= today })
         assertTrue(tides.filterNot { it.isLikely }.all { it.from <= today })
         assertTrue(tidesOf(days.cycles.map { it.copy(resting = true) }, today).none { it.isLikely })

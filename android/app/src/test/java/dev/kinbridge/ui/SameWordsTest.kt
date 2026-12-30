@@ -7,7 +7,6 @@ import dev.kinbridge.ui.Fixtures.zone
 import dev.kinbridge.ui.scene.MoonPhaseSlug
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -139,7 +138,7 @@ class SameWordsTest {
             count++
             if (mine != theirs) apart += "$what ${one.given.toString().take(260)}\n    web:   $theirs\n    phone: $mine"
         }
-        assertTrue("the table is there", count > 1500)
+        assertEquals("Web sentence count", 5_330, count)
         assertEquals("${apart.size} of $count sentences differ:\n${apart.joinToString("\n")}", 0, apart.size)
     }
 

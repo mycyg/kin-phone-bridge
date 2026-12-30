@@ -5,8 +5,11 @@ import dev.kinbridge.ui.*
 import dev.kinbridge.ui.actions.NewTask
 import dev.kinbridge.ui.actions.StudioRequests
 import dev.kinbridge.ui.actions.TalkRequests
+import java.io.IOException
 import java.time.ZoneOffset
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okio.Buffer
@@ -22,14 +25,15 @@ class BridgeFlowsTest {
         val buffer = Buffer()
         req.body!!.writeTo(buffer)
         assertEquals("""{"code":"one-use"}""", buffer.readUtf8())
-        assertTrue(runCatching { pairRequest("http://example.org", "one-use") }.isFailure)
+        assertThrows(IllegalArgumentException::class.java) { pairRequest("http://example.org", "one-use") }
     }
 
     @Test fun acceptedResumesByGetAndReturnsActualResult() = runTest {
         val states = ArrayDeque(listOf("queued", "running", "completed"))
         val accepted = """{"accepted":true,"operationId":"op-3","state":"queued"}"""
         assertNull(acceptedOperation(200, accepted))
-        assertTrue(runCatching { acceptedOperation(202, "{}") }.isFailure)
+        assertThrows(IOException::class.java) { acceptedOperation(202, "{}") }
+        assertThrows(IOException::class.java) { acceptedOperation(202, """{"accepted":false,"operationId":"valid"}""") }
         val result = awaitOperation(requireNotNull(acceptedOperation(202, accepted))) { route ->
             assertEquals("operations/op-3", route)
             buildJsonObject {
@@ -40,7 +44,16 @@ class BridgeFlowsTest {
         assertTrue(states.isEmpty())
         assertTrue(result.parseImpressionRefresh().hasMore)
         assertFalse(result.parseImpressionRefresh().done)
-        assertTrue(runCatching { awaitOperation("op-4") { payload("""{"state":"failed"}""") } }.isFailure)
+        for (state in listOf("failed", "cancelled")) {
+            val failure = runCatching { awaitOperation("op-4") { payload("""{"state":"$state"}""") } }.exceptionOrNull()
+            assertEquals(400, (failure as RelayException.HttpError).code)
+        }
+        val mismatch = runCatching {
+            awaitOperation("op-4") { payload("""{"operationId":"other","state":"completed"}""") }
+        }
+        assertTrue(mismatch.exceptionOrNull() is IOException)
+        val partial = awaitOperation("op-5") { payload("""{"state":"partial","result":{"ok":true}}""") }
+        assertTrue(partial.parseImpressionRefresh().hasMore)
     }
 
     @Test fun reconnectResumesOnlyTheMatchingOperation() {
@@ -49,7 +62,52 @@ class BridgeFlowsTest {
         assertEquals("bulk", pending.pendingFor("impressions/refresh", "", null)?.value)
         assertEquals("check", pending.pendingFor("health/check", "", null)?.value)
         assertNull(pending.pendingFor("health/check", "", "other"))
-        assertTrue(runCatching { acceptedOperation(202, """{"accepted":true,"operationId":"bad/path"}""") }.isFailure)
+        assertThrows(IOException::class.java) { acceptedOperation(202, """{"accepted":true,"operationId":"bad/path"}""") }
+    }
+
+    @Test fun interruptedPollingResumesWithGetWithoutSubmittingAgain() = runTest {
+        val storage = inMemoryPreferences()
+        val requests = mutableListOf<okhttp3.Request>()
+        fun client() = relayFixture(storage) { req ->
+            requests += req
+            when (requests.size) {
+                1 -> 202 to """{"accepted":true,"operationId":"op-3"}"""
+                2 -> 503 to "{}"
+                3 -> 200 to """{"state":"running"}"""
+                else -> 200 to """{"state":"completed","result":{"count":7}}"""
+            }
+        }
+        val route = "impressions/refresh"
+        val body = """{"personId":"p"}"""
+        val first = client()
+        val interrupted = runCatching { first.postJson(route, body) }.exceptionOrNull()
+        assertEquals(503, (interrupted as RelayException.HttpError).code)
+        val id = requireNotNull(requests.first().header("X-Client-Request-Id"))
+        val sent = Buffer().also { requests.first().body!!.writeTo(it) }.readUtf8()
+        assertEquals(id, payload(sent).str("requestId"))
+        assertEquals(mapOf("$route|$id|p" to "op-3"), first.pendingOperations())
+        val restarted = client()
+        assertEquals(payload("""{"count":7}"""), payload(restarted.postJson(route, body)))
+        assertTrue(restarted.pendingOperations().isEmpty())
+        assertEquals(listOf("POST $route") + List(3) { "GET operations/op-3" },
+            requests.map { it.method + " " + it.url.encodedPath.removePrefix("/api/v1/app/kin/") })
+    }
+
+    @Test fun activeOperationCannotBePolledTwice() = runTest {
+        val key = "health/check|req|"
+        val storage = inMemoryPreferences()
+        dev.kinbridge.data.AppPrefs(storage).operation(key, "op")
+        var calls = 0
+        val relay = relayFixture(storage) {
+            if (++calls == 1) 200 to """{"state":"running"}"""
+            else 200 to """{"state":"completed","result":{"ok":true}}"""
+        }
+        val active = async(start = CoroutineStart.UNDISPATCHED) { relay.resumeOperation(key, "op") }
+        assertTrue(relay.pendingOperations().isEmpty())
+        val duplicate = runCatching { relay.postJson("health/check", "{}", "req") }
+        assertTrue(duplicate.exceptionOrNull() is IOException)
+        assertEquals(payload("""{"ok":true}"""), active.await())
+        assertEquals(2, calls)
     }
 
     @Test fun receiptsTravelWithoutLocalPaths() {

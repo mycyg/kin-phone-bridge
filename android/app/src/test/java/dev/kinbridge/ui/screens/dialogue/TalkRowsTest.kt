@@ -54,6 +54,8 @@ class TalkRowsTest {
 
     @Test fun whispersStandApartAndLeaveOneLine() {
         val whispers = whispersOf(listOf(ShutterTurnUi("user", "睡不着")), "", isAnswering = true)
+        assertEquals(2, whispers.size)
+        assertTrue((whispers.last() as TalkRow.Hers).isLive)
         assertTrue(whispers.all { (it as TalkRow.Said).isWhisper && it.turn == null })
         val rows = rows(mine("a", "晚安"), hers("b", "晚安"), mine("c", "早"))
         val traced = rows.withTraces(listOf(LetGo(5, 3, rows[2].key), LetGo(9, 0, "somewhere else")))

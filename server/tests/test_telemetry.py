@@ -338,6 +338,8 @@ async def test_revocation_overrides_fix_until_a_new_location_arrives(phone, stat
         **SNAPSHOT, "location": {**LOCATION, "precision_mode": "fine"}, "location_status": status, "context_tag": "home",
     })
     assert resp.status_code == 200
+    assert await _status(client, "phone_location") == {"ok": False, "reason": "no_location"}
+    assert "位置" not in await _status(client)
     assert "context_tag" not in json.loads(await _status(client, format="json"))
     await _upload(client, None)
     assert await _status(client, "phone_location") == {"ok": False, "reason": "no_location"}

@@ -2,6 +2,10 @@ package dev.kinbridge.ui.actions
 
 import dev.kinbridge.data.local.OutboxItemEntity
 import dev.kinbridge.network.requestBody
+import dev.kinbridge.network.relayFixture
+import kotlinx.coroutines.test.runTest
+import okhttp3.Request
+import okio.Buffer
 import dev.kinbridge.ui.*
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
@@ -221,21 +225,26 @@ class SameAsksTest {
         is JsonPrimitive -> if (isString) this else doubleOrNull?.let(::JsonPrimitive) ?: this
     }
 
-    @Test fun thePhoneSendsWhatTheWebSends() {
+    @Test fun thePhoneSendsWhatTheWebSends() = runTest {
+        assertEquals(160, web.size)
+        val requests = mutableListOf<Request>()
+        val relay = relayFixture { requests += it; 200 to "{}" }
         for ((name, row) in web) {
             val sent = row.jsonObject
-            val ask = asks[name] ?: continue
-            assertEquals("$name: the path", sent.getValue("path").jsonPrimitive.content, ask.route)
-            assertEquals("$name: the query", sent.getValue("query").jsonObject.mapValues { it.value.jsonPrimitive.content }, ask.query)
-            assertEquals("$name: the method", sent.getValue("method").jsonPrimitive.content, if (ask.body == null) "GET" else "POST")
-            val wireBody: JsonElement = if (ask.body != null && ask.route in dev.kinbridge.network.longRoutes) {
-                JsonObject(ask.body + mapOf("async" to JsonPrimitive(true), "requestId" to JsonPrimitive("request-1")))
-            } else {
-                ask.body ?: JsonNull
-            }
-            assertEquals("$name: the body", sent.getValue("body").plainly(), wireBody.plainly())
+            val ask = asks.getValue(name)
+            if (ask.body == null) relay.getJson(ask.route, ask.query)
+            else relay.postJson(ask.route, ask.body.toString(), request)
+            val actual = requests.single()
+            requests.clear()
+            assertEquals("$name: the path", "/api/v1/app/kin/" + sent.getValue("path").jsonPrimitive.content, actual.url.encodedPath)
+            assertEquals("$name: the query", sent.getValue("query").jsonObject.mapValues { it.value.jsonPrimitive.content },
+                actual.url.queryParameterNames.associateWith { actual.url.queryParameterValues(it).single() })
+            assertEquals("$name: the method", sent.getValue("method").jsonPrimitive.content, actual.method)
+            val body = actual.body?.let { Json.parseToJsonElement(Buffer().apply { it.writeTo(this) }.readUtf8()) } ?: JsonNull
+            assertEquals("$name: the body", sent.getValue("body").plainly(), body.plainly())
         }
     }
+
     @Test fun noRequestIsLeftOutOnEitherSide() = assertEquals(web.keys, asks.keys)
 
     @Test fun whatIsOnlyForThePhoneStaysHere() {

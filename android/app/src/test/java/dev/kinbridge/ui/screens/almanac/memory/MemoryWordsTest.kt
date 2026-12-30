@@ -26,7 +26,7 @@ class MemoryWordsTest {
         assertEquals("words that say nothing stay dark", emptyList<String>(), lit("这个没有什么", "那个什么时候"))
         assertEquals(emptyList<String>(), lit("别的事", ""))
         val ranges = litRanges("雨雨雨雨", "雨雨")
-        assertTrue(ranges.zipWithNext().all { (a, b) -> a.last < b.first })
+        assertEquals(listOf(0..1, 2..3), ranges)
     }
 
     @Test fun theLightKeepsItsPlaceWhereTheEndIsHeldTogether() {
@@ -81,7 +81,11 @@ class MemoryWordsTest {
         assertNull(knots.filter { it.kind == KnotKind.STEP }.drop(1).firstOrNull()?.lead)
         val event = memory.wechat.first { it.notes.isNotEmpty() }
         assertEquals(1, event.knots(now).count { it.lead == "说定了" })
-        assertTrue(event.fits(null) || event.state == WeChatState.AWAY)
+        for (state in WeChatState.entries) {
+            val row = event.copy(state = state)
+            assertEquals(state != WeChatState.AWAY, row.fits(null))
+            assertTrue(row.fits(state))
+        }
     }
 
     @Test fun aProgramsWordsAreToldToAPerson() {

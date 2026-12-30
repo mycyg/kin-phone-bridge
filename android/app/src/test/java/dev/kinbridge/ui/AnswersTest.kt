@@ -495,12 +495,15 @@ class AnswersTest {
         val shut = listed.withSection("work/room", Fixtures.raw("work-room-sealed"), now, query, zone)
         val answers = shut.openRoom()!!.feed().single() as RoomItem.Answers
         assertTrue(answers.sealed && answers.complete)
+        assertEquals(3, answers.answers.size)
         assertTrue(answers.answers.all { it.text == null && it.files.isEmpty() })
         assertFalse(shut.work.room.toString().contains("物业费"))
         val opened = shut.copy(work = shut.work.withOpened("work_lease_review", "batch_lease_sealed"))
         assertFalse((opened.openRoom()!!.feed().single() as RoomItem.Answers).sealed)
         val read = opened.withSection("work/room", Fixtures.raw("work-room-sealed"), now, query, zone)
-        assertTrue((read.openRoom()!!.feed().single() as RoomItem.Answers).answers.all { it.text != null })
+        val revealed = (read.openRoom()!!.feed().single() as RoomItem.Answers).answers
+        assertEquals(3, revealed.size)
+        assertTrue(revealed.all { !it.text.isNullOrBlank() })
     }
 
     @Test fun theRoomGrowsUpwardsAndStartsAfreshWithANewRound() {

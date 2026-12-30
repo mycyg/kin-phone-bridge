@@ -1,8 +1,12 @@
 package dev.kinbridge.ui
 
-import android.content.SharedPreferences
+import dev.kinbridge.network.inMemoryPreferences
 import dev.kinbridge.data.AppPrefs
-import java.lang.reflect.Proxy
+import dev.kinbridge.service.CompanionTileService
+import java.io.File
+import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,25 +51,16 @@ class CompanionFeatureTest {
         assertTrue(prefs.blacklistedPackages.isEmpty())
     }
 
-    private fun inMemoryPreferences(): SharedPreferences {
-        val values = mutableMapOf<String, Any>()
-        val pending = mutableMapOf<String, Any>()
-        val interfaces = arrayOf(SharedPreferences::class.java, SharedPreferences.Editor::class.java)
-        return Proxy.newProxyInstance(javaClass.classLoader, interfaces) { proxy, method, args ->
-            when (method.name) {
-                "getBoolean", "getStringSet" -> values[args[0] as String] ?: args[1]
-                "edit" -> proxy
-                "putBoolean", "putStringSet" -> {
-                    pending[args[0] as String] = args[1]!!
-                    proxy
-                }
-                "apply" -> {
-                    values.putAll(pending)
-                    pending.clear()
-                    null
-                }
-                else -> error("Unexpected preferences call: ${method.name}")
-            }
-        } as SharedPreferences
+    @Test fun installedTileStartsDisabledBeforeTheAppRuns() {
+        val config = Properties()
+        requireNotNull(javaClass.getResourceAsStream("/com/android/tools/test_config.properties")).use { config.load(it) }
+        val manifest = File(requireNotNull(config.getProperty("android_merged_manifest")))
+        val services = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(manifest).getElementsByTagName("service")
+        val android = "http://schemas.android.com/apk/res/android"
+        val tile = (0 until services.length).map { services.item(it) as Element }.single {
+            it.getAttributeNS(android, "name") == CompanionTileService::class.java.name
+        }
+        assertEquals("false", tile.getAttributeNS(android, "enabled"))
     }
 }

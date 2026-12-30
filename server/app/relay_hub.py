@@ -83,7 +83,12 @@ class HotScreenBundle:
     etag: str
     stored_at: float
     data: bytes
-    rev_reused: bool = False
+    highest_rev: int
+    unsafe_through: int
+
+    @property
+    def rev_reused(self) -> bool:
+        return self.rev <= self.unsafe_through
 
 
 def _redact_rooms(bundle: dict) -> None:
@@ -397,8 +402,13 @@ class RelayHub:
         if len(data) > self.settings.hot_screen_max_bytes:
             raise ValueError("Hot screen too large")
         previous = self.get_hot_screen()
-        reused = previous is not None and previous.rev == model.rev and (previous.rev_reused or previous.etag != etag)
-        self._snapshot = HotScreenBundle(model.rev, etag, self._now(), data, reused)
+        # After a host rewind, a revision may refer to older, unredacted content.
+        # Keep only the revision bounds. A matching ETag is still authoritative.
+        highest, unsafe = model.rev, 0
+        if previous is not None:
+            highest = max(highest, previous.highest_rev)
+            unsafe = previous.highest_rev if etag != previous.etag else previous.unsafe_through
+        self._snapshot = HotScreenBundle(model.rev, etag, self._now(), data, highest, unsafe)
 
     def get_hot_screen(self) -> HotScreenBundle | None:
         if self._snapshot and self._now() - self._snapshot.stored_at > self.settings.hot_screen_ttl_sec:
