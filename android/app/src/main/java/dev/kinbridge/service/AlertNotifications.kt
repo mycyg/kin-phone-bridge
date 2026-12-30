@@ -22,7 +22,7 @@ object AlertNotifications {
     @Synchronized
     fun viewing(prefs: AppPrefs, target: String?) {
         viewing = target
-        if (target != null) prefs.unreadTargets = prefs.unreadTargets - target
+        if (target != null && target in prefs.unreadTargets) prefs.unreadTargets = prefs.unreadTargets - target
         unread.value = prefs.unreadTargets
     }
 
@@ -65,7 +65,11 @@ object AlertNotifications {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         for (alert in alerts.drop(index + 1)) {
             val studio = alert.kind in setOf("approval", "question", "task_completed", "task_done")
-            val target = if (studio) alert.targetId ?: "studio" else "dialogue"
+            val target = when {
+                studio -> alert.targetId ?: "studio"
+                alert.kind == "weather_warn" -> "presence"
+                else -> "dialogue"
+            }
             if (target != viewing) {
                 prefs.unreadTargets = prefs.unreadTargets + target
                 unread.value = prefs.unreadTargets
@@ -77,11 +81,7 @@ object AlertNotifications {
                 val hint = hint(alert)
                 val open = PendingIntent.getActivity(
                     context, alert.alertId.hashCode(),
-                    openKinIntent(context, when {
-                        studio -> "studio"
-                        alert.kind == "weather_warn" -> "presence"
-                        else -> "dialogue"
-                    }, alert.targetId.takeIf { studio }).setIdentifier(alert.alertId),
+                    openKinIntent(context, if (studio) "studio" else target, alert.targetId.takeIf { studio }).setIdentifier(alert.alertId),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 fun notification(text: String) = Notification.Builder(context, channel)

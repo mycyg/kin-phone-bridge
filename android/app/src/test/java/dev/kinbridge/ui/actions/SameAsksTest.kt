@@ -239,6 +239,13 @@ class SameAsksTest {
         assertEquals("42", ask.told["sessionSeq"])
         assertEquals("温室", MemoryRequests.search("温室").told["query"])
     }
+    @Test fun addingProgressKeepsTheRevisionAndBulkRefreshOmitsPersonId() {
+        val change = MemoryRequests.progress(wechat("e", 7), "已签好")
+        assertEquals("wechat-archive/event/update", change.route)
+        assertEquals(payload("""{"eventId":"e","expectedRevision":7,"addProgress":{"note":"已签好"}}"""), change.body)
+        assertEquals(emptyObject, PeopleRequests.refresh().body)
+    }
+
     @Test fun talkingIsThePhonesOwnWay() {
         assertEquals(payload("""{"text":"在吗"}"""), TalkRequests.say("在吗", null).body)
         assertEquals(payload("""{"text":"好","replyToSeq":42}"""), TalkRequests.say("好", 42).body)

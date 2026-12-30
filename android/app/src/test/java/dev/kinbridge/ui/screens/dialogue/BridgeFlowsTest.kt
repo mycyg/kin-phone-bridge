@@ -43,6 +43,15 @@ class BridgeFlowsTest {
         assertTrue(runCatching { awaitOperation("op-4") { payload("""{"state":"failed"}""") } }.isFailure)
     }
 
+    @Test fun reconnectResumesOnlyTheMatchingOperation() {
+        val pending = mapOf("impressions/refresh|a|p" to "one", "impressions/refresh|b|" to "bulk", "health/check|c|" to "check")
+        assertEquals("one", pending.pendingFor("impressions/refresh", "p", null)?.value)
+        assertEquals("bulk", pending.pendingFor("impressions/refresh", "", null)?.value)
+        assertEquals("check", pending.pendingFor("health/check", "", null)?.value)
+        assertNull(pending.pendingFor("health/check", "", "other"))
+        assertTrue(runCatching { acceptedOperation(202, """{"accepted":true,"operationId":"bad/path"}""") }.isFailure)
+    }
+
     @Test fun receiptsTravelWithoutLocalPaths() {
         val file = Receipt("r", "image", "相片.jpg", "s")
         val temp = java.io.File.createTempFile("upload", ".jpg")
@@ -74,6 +83,8 @@ class BridgeFlowsTest {
         assertEquals(1, choice.int("blockIndex"))
         val projected = turn.copy(blocksJson = """[{"blockIndex":7,"type":"text","text":"好"}]""")
         assertEquals(7, projected.selections("s").single().int("blockIndex"))
+        val hidden = turn.copy(blocksJson = """[{"blockIndex":3,"type":"text","text":"不可见","public":false}]""")
+        assertTrue(hidden.selections("s").isEmpty())
         assertTrue(turn.copy(kind = "kin-said", text = "（内容已撤回）").selections("s").isEmpty())
         assertEquals(42, choice.int("seq"))
         assertEquals("m", choice.str("messageId"))
@@ -96,6 +107,19 @@ class BridgeFlowsTest {
         assertEquals("今天", live.withReply(reply).words)
         assertEquals(live.key, live.withReply(reply).key)
         assertEquals("", live.words)
+    }
+
+    @Test fun retryStreamsUnderTheOriginalQuestionEvenWhenOfflineStatusLags() {
+        val first = ChatTurnUi("q1", "user", "早", "PENDING", requestId = "old")
+        val second = first.copy(id = "q2", requestId = "new")
+        val live = listOf(first, second).withLiveReply("old")
+        val rows = rowsOf(DialogueState(messages = persistentListOf(*live.toTypedArray()), sending = true), false, ZoneOffset.UTC)
+        assertEquals(listOf("q1", "q1/0", "q2"), rows.map { it.key })
+        val bubble = rows[1] as TalkRow.Hers
+        assertSame(bubble, bubble.withReply(Writing("new", "另一条", emptyList())))
+        assertEquals("早啊", bubble.withReply(Writing("old", "早啊", emptyList())).words)
+        val done = listOf(first, ChatTurnUi("a", "assistant", "早啊", "CONFIRMED", requestId = "old"))
+        assertSame(done, done.withLiveReply("old"))
     }
 
     @Test fun completedSentencesExcludeCodeAndPrivateThoughts() {

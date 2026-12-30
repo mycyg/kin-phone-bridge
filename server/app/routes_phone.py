@@ -117,7 +117,7 @@ async def upload_phone_telemetry(payload: PhoneTelemetryIn, request: Request) ->
 async def upload_health_snapshot(payload: HealthSnapshotIn, request: Request) -> dict:
     store = request.app.state.store
     hub = request.app.state.hub
-    res = await store.save_health_snapshot(payload)
+    res = await store.save_health_snapshot(payload, now=hub._now())
     hub.add_diag("telemetry_health", f"src={payload.source}")
     return res
 

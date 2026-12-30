@@ -31,9 +31,10 @@ internal fun ChatTurnUi.selections(active: String?): List<JsonObject> {
     val rawContent = blocks.any { (it as? JsonObject)?.str("type") != "text" }
     return blocks.mapIndexedNotNull { index, entry ->
         val block = entry as? JsonObject ?: return@mapIndexedNotNull null
-        if (block.str("type") != "text" || block.str("text") == null || block.flag("hidden") || block.flag("interrupted")) null
+        if (block.str("type") != "text" || block.str("text") == null || block.str("text") == "（内容已撤回）" ||
+            block.str("public") == "false" || listOf("hidden", "interrupted", "withdrawn", "erased").any { block.flag(it) }) null
         else {
-            val original = block.int("blockIndex") ?: index.takeIf { rawContent }
+            val original = if ("blockIndex" in block) (block["blockIndex"] as? JsonPrimitive)?.intOrNull else index.takeIf { rawContent }
             original?.takeIf { it >= 0 }?.let(::select)
         }
     }
@@ -56,13 +57,14 @@ internal fun Opinions(vm: KinViewModel, selection: JsonObject, crew: Crew?, clos
             problem = networkResult {
                 val id = expert?.let { ids.getOrPut(it) { UUID.randomUUID().toString() } } ?: row.str("requestId")
                 if (action != "list") {
-                    val offset = row.int("nextOffset") ?: row.str("summary")?.let { it.codePointCount(0, it.length) }
+                    val summary = (row["summary"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    val offset = row.int("nextOffset") ?: summary.codePointCount(0, summary.length)
                     val answer = vm.opinion(TalkRequests.opinion(action, selection, id, expert,
                         row.obj("approval").str("approvalId"), allow, offset))
                     if (action == "output") {
                         rows = rows.map {
                             if (it != row) it else row + buildJsonObject {
-                                put("summary", row.str("summary").orEmpty() + answer.str("text").orEmpty())
+                                put("summary", summary + (answer["text"] as? JsonPrimitive)?.contentOrNull.orEmpty())
                                 put("nextOffset", answer.int("nextOffset"))
                                 put("truncated", answer.int("nextOffset") != null)
                             }

@@ -206,6 +206,7 @@ private fun KeepsUp(state: KinUiState, vm: KinViewModel, stage: Stage, aloud: St
     LifecycleStartEffect(stage) {
         onStopOrDispose {
             // Without somebody looking there are no pictures to fade in: it goes at once.
+            if (stage.ear.phase != null) stage.ear.end()
             stage.letter.forgetWhisper()
             stage.whispers.vanish(System.currentTimeMillis())
             stage.sayings.forget()

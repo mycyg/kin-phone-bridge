@@ -145,14 +145,14 @@ internal fun Transcript(
                     is TalkRow.Did -> DidLine(row.says, isNew)
                     is TalkRow.Cleared -> ClearedLine(row.minutes)
                     is TalkRow.Mine -> MyTurn(row, isNew, sideOf(row).isKept, flight, deeds)
-                    is TalkRow.Hers -> if (row.isLive && !row.isWhisper) {
-                        val writing by live.collectAsState()
+                    is TalkRow.Hers -> androidx.compose.foundation.layout.Column {
+                        val writing = if (row.isLive && !row.isWhisper) live.collectAsState().value
+                            ?.takeIf { it.requestId == row.turn?.requestId } else null
                         val current = row.withReply(writing)
-                        androidx.compose.foundation.layout.Column {
-                            writing?.let { dev.kinbridge.ui.Words.toolsSay(it.tools) }?.let { DidLine(it, isNew) }
-                            HerTurn(current, isNew, isOpen, sideOf(current), isElsewhere, deeds)
-                        }
-                    } else HerTurn(row, isNew, isOpen, sideOf(row), isElsewhere, deeds)
+                        writing?.let { dev.kinbridge.ui.Words.toolsSay(it.tools) }?.let { DidLine(it, isNew) }
+                        // Keep the handwriting animation mounted when Room confirms the reply.
+                        HerTurn(current, isNew, isOpen, sideOf(current), isElsewhere, deeds)
+                    }
                 }
             }
         }

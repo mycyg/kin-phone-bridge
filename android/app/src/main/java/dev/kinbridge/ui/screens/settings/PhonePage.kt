@@ -120,7 +120,7 @@ internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, b
     var late by remember { mutableStateOf(false) }
     var heart by remember { mutableStateOf(prefs.shareHeartRate) }
     androidx.lifecycle.compose.LifecycleResumeEffect(s.telemetryIntervalMin, s.telemetryEnabled, current.connectivity.linkState) {
-        val last = if (s.telemetryEnabled) prefs.lastTelemetrySyncMs else prefs.lastSnapshotMs
+        val last = prefs.lastBackgroundSyncMs
         late = OemIntents.detect() == OemIntents.Oem.XIAOMI && current.connectivity.linkState == dev.kinbridge.network.LinkState.ONLINE &&
             last > 0 && System.currentTimeMillis() - last > 2 * s.telemetryIntervalMin * 60_000
         onPauseOrDispose { }

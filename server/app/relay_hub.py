@@ -83,6 +83,7 @@ class HotScreenBundle:
     etag: str
     stored_at: float
     data: bytes
+    rev_reused: bool = False
 
 
 def _redact_rooms(bundle: dict) -> None:
@@ -379,29 +380,25 @@ class RelayHub:
         data = model.model_dump_json(by_alias=True, exclude_unset=True).encode("utf-8")
         if len(data) > self.settings.hot_screen_max_bytes:
             raise ValueError("Hot screen too large")
-        if "studio_active" in model.model_fields_set or "studio_room_tails" in model.model_fields_set:
-            cleaned = model.model_dump(by_alias=True, exclude_unset=True)
-            _redact_rooms(cleaned)
-            data = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            if len(data) > self.settings.hot_screen_max_bytes:
-                raise ValueError("Hot screen too large")
-        etag = model.etag or '"' + hashlib.sha256(data).hexdigest() + '"'
-        if any(ord(c) < 32 or ord(c) > 126 for c in etag):
+        if any(ord(c) < 32 or ord(c) > 126 for c in model.etag or ""):
             raise ValueError("Invalid ETag")
+        cleaned = model.model_dump(by_alias=True, exclude_unset=True)
+        _redact_rooms(cleaned)
+        # Host tags can repeat after a restart. Validate the content the phone can actually see.
+        visible = {k: v for k, v in cleaned.items() if k not in ("rev", "etag", "capturedAt")}
+        canonical = json.dumps(visible, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        etag = '"' + hashlib.sha256(canonical).hexdigest() + '"'
+        if model.etag:
+            cleaned["etag"] = etag
+        data = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(data) > self.settings.hot_screen_max_bytes and model.etag:
+            del cleaned["etag"]  # The HTTP header still carries it.
+            data = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(data) > self.settings.hot_screen_max_bytes:
+            raise ValueError("Hot screen too large")
         previous = self.get_hot_screen()
-        if previous:
-            def business(raw):
-                return {k: v for k, v in json.loads(raw).items() if k not in ("rev", "etag", "capturedAt")}
-
-            if business(data) == business(previous.data):
-                etag = previous.etag
-            elif etag == previous.etag:
-                etag = '"' + hashlib.sha256(data).hexdigest() + '"'
-            if model.etag and model.etag != etag:
-                data = json.dumps({**json.loads(data), "etag": etag}, ensure_ascii=False, separators=(",", ":")).encode()
-                if len(data) > self.settings.hot_screen_max_bytes:
-                    raise ValueError("Hot screen too large")
-        self._snapshot = HotScreenBundle(model.rev, etag, self._now(), data)
+        reused = previous is not None and previous.rev == model.rev and (previous.rev_reused or previous.etag != etag)
+        self._snapshot = HotScreenBundle(model.rev, etag, self._now(), data, reused)
 
     def get_hot_screen(self) -> HotScreenBundle | None:
         if self._snapshot and self._now() - self._snapshot.stored_at > self.settings.hot_screen_ttl_sec:

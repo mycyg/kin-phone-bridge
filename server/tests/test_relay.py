@@ -677,6 +677,18 @@ def test_pair_once(client, clock):
         pytest.fail("No rate limit")
 
 
+def test_concurrent_redemption_and_issuer_limit(make_app):
+    with TestClient(make_app(app_rate_limit_burst=1)) as client:
+        issued = client.post(MAC + "/pair", headers=KIN)
+        assert issued.status_code == 200 and KIN_TOKEN not in issued.text
+        assert client.post(MAC + "/pair", headers=KIN).status_code == 429
+        body = {"code": issued.json()["code"]}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(lambda _: client.post(APP + "/pair", json=body), range(2)))
+        assert sorted(r.status_code for r in responses) == [200, 401]
+        assert all(KIN_TOKEN not in r.text and r.headers["cache-control"] == "no-store" for r in responses)
+
+
 def test_same_content_renews_snapshot(client, clock):
     hub = client.app.state.relay_hub
     hub.update_hot_screen({"rev": 1, "private": False})
@@ -687,7 +699,25 @@ def test_same_content_renews_snapshot(client, clock):
     assert hub.get_hot_screen().etag == tag
     assert hub.get_hot_screen().rev == 2
     hub.update_hot_screen({"rev": 2, "etag": tag, "private": True})
-    assert client.get(APP + "/hot-screen?sinceRev=2", headers={"If-None-Match": tag}).status_code == 200
+    path = APP + "/hot-screen?sinceRev=2"
+    fresh = client.get(path, headers={"If-None-Match": tag})
+    assert fresh.status_code == 200 and fresh.json()["private"]
+    assert client.get(path).status_code == 200
+    hub.update_hot_screen({"rev": 2, "etag": tag, "private": True})
+    assert client.get(path).status_code == 200
+    assert client.get(path, headers={"If-None-Match": fresh.headers["etag"]}).status_code == 304
+    hub.update_hot_screen({"rev": 2, "etag": tag, "private": True, "dialogueTail": []})
+    assert client.get(path, headers={"If-None-Match": tag}).status_code == 200
+
+
+def test_chat_routes_stay_scoped_with_larger_media_limit(make_app):
+    with TestClient(make_app(upload_max_bytes=8 * 1024 * 1024), headers=PHONE) as client:
+        upload = PROXY + "app/chat/upload"
+        assert client.post(upload, content=bytes(4 * 1024 * 1024 + 1)).status_code == 413
+        assert client.get(upload).status_code == 403
+        assert client.post(upload + "/other").status_code == 403
+        assert client.post(PROXY + "operations/job").status_code == 403
+        assert client.get(PROXY + "operations/job/other").status_code == 403
 
 
 def test_attachment_ceiling_and_operation_passthrough(client):

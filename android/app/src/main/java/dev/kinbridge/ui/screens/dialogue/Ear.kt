@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import dev.kinbridge.ui.ChatTurnUi
 import dev.kinbridge.ui.DialogueState
 import dev.kinbridge.ui.FilePreviewUi
 import dev.kinbridge.ui.KinUiState
@@ -34,6 +35,7 @@ internal enum class Aloud(val says: String) { ASKS("在听"), LISTENS("在听"),
 /** What it takes to talk aloud: the microphone, somebody who writes down, somebody who answers, and her voice. */
 internal interface Voice {
     val state: StateFlow<KinUiState>
+    val requestId: String? get() = null
     val words: Flow<String> get() = state.map { it.dialogue.streamingText }
     suspend fun listenForInterruption(onSpeech: () -> Unit) {}
     fun setVoiceActive(active: Boolean)
@@ -49,7 +51,10 @@ internal interface Voice {
 
 internal fun voiceOf(vm: KinViewModel) = object : Voice {
     override val state = vm.state
-    override val words = vm.liveReply.map { dev.kinbridge.ui.displayText(it?.wire.orEmpty(), emptyMap()) }
+    override val requestId get() = vm.chatId
+    override val words = vm.liveReply.map { reply ->
+        if (reply == null || reply.requestId != requestId) "" else dev.kinbridge.ui.displayText(reply.wire, emptyMap())
+    }
     override suspend fun listenForInterruption(onSpeech: () -> Unit) =
         dev.kinbridge.service.listenForSpeech(onSpeech)
     override fun setVoiceActive(active: Boolean) = vm.setVoiceActive(active)
@@ -209,7 +214,7 @@ internal class Ear(private val vm: Voice, private val scope: CoroutineScope, pri
     }
 
     private suspend fun answer(words: String): Boolean = coroutineScope {
-        val before = talk.messages.lastOrNull { it.role != "user" }?.id
+        val before = talk.messages.lastOrNull { it.role == "assistant" && it.status == "CONFIRMED" }?.id
         tapped = CompletableDeferred()
         val interrupt = tapped
         val queue = Channel<String>(Channel.UNLIMITED)
@@ -241,6 +246,14 @@ internal class Ear(private val vm: Voice, private val scope: CoroutineScope, pri
             if (talk.sending) vm.abortChat()
         }
         vm.sendMessage(words)
+        val requestId = vm.requestId
+        fun confirmed(state: DialogueState): ChatTurnUi? {
+            val answer = state.messages.lastOrNull { it.role == "assistant" && it.status == "CONFIRMED" } ?: return null
+            if (answer.id == before) return null
+            if (requestId == null || answer.requestId == requestId) return answer
+            // History may replace the streamed ID with the host's message ID.
+            return answer.takeIf { state.messages.takeWhile { it.id != answer.id }.lastOrNull { it.role == "user" }?.requestId == requestId }
+        }
         val mic = launch {
             try {
                 vm.listenForInterruption { interrupt.complete(Unit) }
@@ -252,13 +265,17 @@ internal class Ear(private val vm: Voice, private val scope: CoroutineScope, pri
         }
         try {
             until(1_000) { it.sending }
-            val finished = async { until(180_000) { !it.sending } }
+            val finished = async {
+                until(180_000) { !it.sending }
+                // Room publishes the confirmed message independently from the send job.
+                until(2_500) { confirmed(it) != null }
+            }
             kotlinx.coroutines.selects.select<Unit> {
                 stop.onJoin { finished.cancel() }
                 finished.onAwait { }
             }
             reader.cancelAndJoin()
-            val final = talk.messages.lastOrNull { it.role == "assistant" }?.takeIf { it.id != before && it.status == "CONFIRMED" }
+            val final = confirmed(talk)
             if (!interrupt.isCompleted && final != null) {
                 hers = spoken(final.text)
                 sentences.take(final.text, final = true).forEach { queue.trySend(it) }

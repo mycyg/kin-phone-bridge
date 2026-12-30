@@ -149,6 +149,19 @@ class EarTest {
         assertEquals(2, phone.spoken.size)
     }
 
+    @Test fun lastPhraseMayArriveAfterTheSendJobEnds() = with { phone, ear, _ ->
+        ear.begin()
+        ear.tap()
+        phone.writes("下雨了。带")
+        phone.clearSpeech()
+        phone.state.update { it.copy(dialogue = it.dialogue.copy(sending = false)) }
+        advanceTimeBy(100)
+        phone.answers("下雨了。带伞")
+        assertEquals(listOf("下雨了。", "带伞"), phone.spoken)
+        phone.clearSpeech()
+        assertEquals(Aloud.LISTENS, ear.phase)
+    }
+
     @Test fun oneMaySpeakUpOverHer() = with { phone, ear, _ ->
         ear.begin()
         ear.tap()

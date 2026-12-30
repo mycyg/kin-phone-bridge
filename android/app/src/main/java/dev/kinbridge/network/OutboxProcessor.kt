@@ -368,6 +368,7 @@ internal suspend fun reconcileChatTurns(
 
 private fun ReconcileTurn.confirmed(local: ChatMessageEntity?): ChatMessageEntity {
     val now = System.currentTimeMillis()
+    val withdrawn = text.trim() == "（内容已撤回）"
     return ChatMessageEntity(
         localId = local?.localId ?: "${sessionId.orEmpty()}:$role:${messageId ?: sessionSeq ?: clientRequestId}",
         sessionSeq = sessionSeq ?: local?.sessionSeq,
@@ -375,8 +376,10 @@ private fun ReconcileTurn.confirmed(local: ChatMessageEntity?): ChatMessageEntit
         role = role, text = text, status = "CONFIRMED",
         createdAtMs = createdAtMs ?: local?.createdAtMs ?: now, updatedAtMs = now,
         messageId = messageId ?: local?.messageId, sessionId = sessionId ?: local?.sessionId,
-        kind = kind ?: local?.kind, blocksJson = blocksJson ?: local?.blocksJson,
-        attachmentsJson = attachmentsJson ?: local?.attachmentsJson, lastFrameSeq = lastFrameSeq,
-        tools = tools.joinToString("\n").ifEmpty { local?.tools },
+        kind = kind ?: local?.kind,
+        blocksJson = if (withdrawn) null else blocksJson ?: local?.blocksJson,
+        attachmentsJson = if (withdrawn) null else attachmentsJson ?: local?.attachmentsJson,
+        lastFrameSeq = lastFrameSeq,
+        tools = if (withdrawn) null else tools.joinToString("\n").ifEmpty { local?.tools },
     )
 }

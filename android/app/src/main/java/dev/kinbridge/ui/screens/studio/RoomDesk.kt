@@ -111,7 +111,13 @@ internal class RoomDesk(private val vm: KinViewModel, private val notices: Toast
 
     /** Hands a new task over. */
     val files get() = vm.studioFiles
-    fun launch(new: NewTask, tier: Tier?, onDone: () -> Unit): Job? = vm.tasks.launch(new.copy(tier = tier, seedReceipts = files.ready.map { it.id })) { files.clear(); onDone() }
+    fun launch(new: NewTask, tier: Tier?, onDone: () -> Unit): Job? {
+        val attached = files.ready
+        return vm.tasks.launch(new.copy(tier = tier, seedReceipts = attached.map { it.id })) {
+            attached.forEach(files::remove)
+            onDone()
+        }
+    }
 }
 
 @Composable

@@ -53,6 +53,8 @@ class TelemetryWorker(
         val since = prefs.lastAlertId
         client.fetchAlerts(since).onSuccess { response ->
             AlertNotifications.deliver(applicationContext, prefs, since, response.alerts)
+            // A foreground cache hit must not hide missed background work on HyperOS.
+            prefs.lastBackgroundSyncMs = System.currentTimeMillis()
         }
         val app = KinBridgeApp.from(applicationContext)
         val changed = app.container.twoTierSyncManager.syncHotScreen().getOrDefault(false)
@@ -60,8 +62,9 @@ class TelemetryWorker(
         if (!prefs.telemetryEnabled) return Result.success()
         val snapshot = buildSnapshot(applicationContext, prefs)
         if (!prefs.telemetryEnabled) return Result.success()
-        client.uploadHealthIfAvailable().onFailure { android.util.Log.w("KinHealth", "健康数据没同步", it) }
-        return client.uploadPhoneTelemetry(snapshot).fold(
+        val upload = client.uploadPhoneTelemetry(snapshot)
+        if (prefs.telemetryEnabled) client.uploadHealthIfAvailable().onFailure { android.util.Log.w("KinHealth", "健康数据没同步", it) }
+        return upload.fold(
             onSuccess = {
                 prefs.lastTelemetrySyncMs = System.currentTimeMillis()
                 prefs.lastTelemetryResult = "同步好了，电量 ${snapshot.device.batteryPct}%"

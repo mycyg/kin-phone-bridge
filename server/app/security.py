@@ -114,12 +114,13 @@ class TokenBucketRateLimiter:
         return True
 
 
+CHAT_UPLOAD = "/api/v1/app/kin/app/chat/upload"
 UPLOAD_PATHS = {
     "/api/v1/app/kin/hear",
     "/api/v1/app/kin/memes",
     "/api/v1/app/kin/appearance/wallpaper",
     "/api/v1/app/kin/media",
-    "/api/v1/app/kin/app/chat/upload",
+    CHAT_UPLOAD,
     "/api/v1/app/kin/app/chat/media",
 }
 
@@ -155,6 +156,8 @@ class SecurityHeadersAndSizeLimitMiddleware:
 
         upload = scope["method"] == "POST" and scope["path"] in UPLOAD_PATHS
         limit = self.upload_max_bytes if upload else self.max_body_bytes
+        if scope["path"] == CHAT_UPLOAD:
+            limit = min(limit, 4 * 1024 * 1024)
         try:
             length = int(incoming.get("content-length", "0"))
         except ValueError:

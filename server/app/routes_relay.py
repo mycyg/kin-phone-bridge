@@ -15,6 +15,7 @@ from .security import client_ip_of
 _EXACT = {
     "home", "ambient", "day-timeline", "owner-state", "desires/archive",
     "hear", "speak", "media", "elsewhere", "world/summary",
+    "app/chat/history", "app/chat/send", "app/chat/abort", "app/chat/media",
     "dreams", "window-notes", "memes", "recall", "correct", "calendar", "steward/goal",
     "permission", "people", "settings", "persona", "features", "rhythm", "sensitive-ref",
     "wechat-archive/status", "wechat-archive/conversations", "wechat-archive/tier",
@@ -26,7 +27,7 @@ _TREES = {
     "steward/checkpoints", "contact", "channels", "wechat-archive/event", "models",
     "traits", "talk", "appearance", "health",
 }
-_PREFIXES = ("scene/", "app/chat/", "chat/", "memories/", "orchestrator/", "operations/") + tuple(
+_PREFIXES = ("scene/", "chat/", "memories/", "orchestrator/") + tuple(
     root + "/" for root in _TREES
 )
 _REQUEST_HEADERS = {
@@ -45,6 +46,11 @@ def is_kin_subpath_allowed(method: str, subpath: str) -> bool:
         return False
     if any(c in "\\%?#" or ord(c) < 32 or ord(c) == 127 for c in subpath) or "." in subpath.split("/"):
         return False
+    if subpath == "app/chat/upload":
+        return method.upper() == "POST"
+    if subpath.startswith("operations/"):
+        operation = subpath.removeprefix("operations/")
+        return method.upper() == "GET" and bool(operation) and all(c.isalnum() or c in "_-" for c in operation)
     return subpath in _EXACT or subpath in _TREES or subpath.startswith(_PREFIXES)
 
 
@@ -77,7 +83,11 @@ async def _heartbeat(ws: WebSocket, hub: RelayHub, conn_id: str, pong: asyncio.E
 
 @mac.post("/pair", dependencies=[Depends(require_kin_auth)])
 async def create_pair(request: Request) -> Response:
-    return JSONResponse(request.app.state.relay_hub.create_pair(), headers={"Cache-Control": "no-store"})
+    state = request.app.state
+    ip = client_ip_of(request, state.settings.trust_proxy_headers)
+    if not state.app_rate_limiter.allow(f"pair-issue:{ip}"):
+        raise HTTPException(429, "Too many pairing requests")
+    return JSONResponse(state.relay_hub.create_pair(), headers={"Cache-Control": "no-store"})
 
 
 @mac.websocket("")
@@ -169,7 +179,8 @@ async def hot_screen(request: Request, sinceRev: int | None = None) -> Response:
         raise HTTPException(404, "No hot screen snapshot available")
     headers = {"ETag": snapshot.etag, "X-Kin-Source": "vps-ephemeral-cache", "Cache-Control": "no-store"}
     tags = [s.strip().removeprefix("W/") for s in request.headers.get("if-none-match", "").split(",")]
-    if snapshot.etag in tags or "*" in tags or ("if-none-match" not in request.headers and sinceRev == snapshot.rev):
+    rev_matches = sinceRev == snapshot.rev and not snapshot.rev_reused and "if-none-match" not in request.headers
+    if snapshot.etag in tags or "*" in tags or rev_matches:
         return Response(status_code=304, headers=headers)
     return Response(snapshot.data, media_type="application/json", headers=headers)
 

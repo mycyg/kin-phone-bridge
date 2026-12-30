@@ -197,9 +197,14 @@ class KinRelayClient(
         if (path == "kin/wechat-archive/purge") sensitiveRefResolver.clear()
         if (path.removePrefix("kin/") in longRoutes) {
             val body = Json.parseToJsonElement(bodyJson).jsonObject
-            val id = clientRequestId ?: body["requestId"]?.jsonPrimitive?.content ?: java.util.UUID.randomUUID().toString()
-            val key = path.removePrefix("kin/") + "|" + id + "|" + body["personId"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            prefs.operations[key]?.let { return resumeOperation(key, it).toString() }
+            val route = path.removePrefix("kin/")
+            val person = body["personId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val supplied = clientRequestId ?: body["requestId"]?.jsonPrimitive?.contentOrNull
+            prefs.operations.pendingFor(route, person, supplied)?.let { (key, operation) ->
+                return resumeOperation(key, operation).toString()
+            }
+            val id = supplied ?: java.util.UUID.randomUUID().toString()
+            val key = "$route|$id|$person"
             val asyncBody = JsonObject(body + mapOf("async" to JsonPrimitive(true), "requestId" to JsonPrimitive(id)))
             val req = request(path, requestId = id).post(asyncBody.toString().toRequestBody(jsonMedia)).build()
             val (status, raw) = clientProvider.clientFor(prefs, 35, 35).newCall(req).awaitBody {

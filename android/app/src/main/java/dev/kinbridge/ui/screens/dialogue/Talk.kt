@@ -91,10 +91,11 @@ internal class Talk(
             if (letter.isWhisper) vm.abortChat() else return sendOnceSheHasStopped()
         }
         haptics.click()
-        flight.begin(words, letter.start)
+        val files = if (letter.isWhisper) emptyList() else vm.chatFiles.ready.map { attachmentLabel(it.type == "image") }
+        flight.begin(bubbleWords(files, words), letter.start)
         if (letter.isWhisper) vm.sendWhisper(words)
         else {
-            vm.sendMessage(together(along, words), along?.answers)
+            vm.sendMessage(together(along, words), along?.answers, attachDraft = true)
             cut = null
             putOut()
         }

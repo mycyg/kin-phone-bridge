@@ -36,7 +36,6 @@ class TwoTierSyncManager(
                 sinceRev = if (force) null else prefs.lastHotScreenRev,
                 ifNoneMatch = if (force) null else prefs.lastHotScreenEtag,
             )
-            if (result == HotScreenFetchResult.NotModified) prefs.lastSnapshotMs = System.currentTimeMillis()
             if (result !is HotScreenFetchResult.Updated) return@withLock false
             val bundle = Json.parseToJsonElement(result.rawJson).jsonObject
             val now = System.currentTimeMillis()
@@ -57,7 +56,6 @@ class TwoTierSyncManager(
                     chat.advance(ChatSyncState(session, chat.cursor(session) ?: 0L))
                 }
             }
-            prefs.lastSnapshotMs = now
             prefs.lastHotScreenRev = result.rev
             prefs.lastHotScreenEtag = result.etag
             onHotScreenUpdated?.invoke()

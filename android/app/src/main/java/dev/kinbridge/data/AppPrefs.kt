@@ -199,9 +199,9 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         return dev.kinbridge.telemetry.PlaceRadius(parts[0].toDouble(), parts[1].toDouble(), parts[2].toInt())
     }
 
-    var lastSnapshotMs: Long
-        get() = prefs.getLong("snapshotMs", 0)
-        set(value) = prefs.edit().putLong("snapshotMs", value).apply()
+    var lastBackgroundSyncMs: Long
+        get() = prefs.getLong("backgroundSyncMs", 0)
+        set(value) = prefs.edit().putLong("backgroundSyncMs", value).apply()
 
     var lastTelemetrySyncMs: Long
         get() = prefs.getLong("last_telemetry_sync_ms", 0L)

@@ -8,7 +8,10 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
 import dev.kinbridge.network.KinRelayClient
 import dev.kinbridge.network.networkResult
@@ -124,8 +127,10 @@ internal fun attachmentMenu(files: Attachments): List<MenuItem> {
 
 @Composable
 internal fun AttachmentStrip(files: Attachments) {
-    files.ready.forEach { item -> LivingGlassButton(item.name.take(18) + "  ×", { files.remove(item) }) }
-    if (files.blocked) Row {
+    if (files.ready.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
+        files.ready.forEach { item -> LivingGlassButton(item.name.take(18) + "  ×", { files.remove(item) }) }
+    }
+    if (files.blocked) Row(Modifier.horizontalScroll(rememberScrollState())) {
         LivingGlassButton(if (files.uploading) "正在上传 ${files.progress}% · 取消" else "取消", files::cancel)
         files.problem?.let { LivingGlassButton("$it，再试一次", files::retry) }
     }

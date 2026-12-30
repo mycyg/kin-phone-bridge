@@ -72,6 +72,16 @@ class OutboxProcessorTest {
     private val store = MemoryStore()
     private val draft = """{"text":"示例草稿"}"""
 
+    @Test fun withdrawnMessageDoesNotKeepTheOriginalBlocksOrFiles() = runTest {
+        val turn = ReconcileTurn(12, "r", "assistant", "旧内容", kind = "assistant",
+            blocksJson = """[{"type":"text","text":"旧内容","blockIndex":1}]""", attachmentsJson = """[{"name":"旧文件"}]""")
+        store.confirm(turn)
+        store.confirm(turn.copy(text = "（内容已撤回）", blocksJson = null, attachmentsJson = null))
+        val saved = store.messages.values.single()
+        assertNull(saved.blocksJson)
+        assertNull(saved.attachmentsJson)
+    }
+
     @Test fun interruptedReplyIsStoredOnceAndOnlyDoneCompletesTheOutbox() = runTest {
         val streaming = MutableStateFlow<Writing?>(null)
         val ack = """{"type":"ack","seq":0,"text":""}"""
