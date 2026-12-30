@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -103,7 +104,7 @@ internal class Seen {
 @Composable
 internal fun Transcript(
     rows: ImmutableList<TalkRow>, list: LazyListState, ground: Ground, reach: Reach, before: Before, today: LocalDate, sideOf: (TalkRow.Said) -> HerSide, flight: Flight,
-    mist: Mist, deeds: TurnDeeds, seen: Seen, whispers: Whispers, isOpen: Boolean, onOlder: () -> Unit,
+    mist: Mist, deeds: TurnDeeds, seen: Seen, whispers: Whispers, isOpen: Boolean, onOlder: () -> Unit, live: kotlinx.coroutines.flow.StateFlow<dev.kinbridge.network.Writing?>,
 ) {
     val density = LocalDensity.current
     // The room above the words is only set anew when the pane stands still: while it moves nothing in here is measured.
@@ -144,7 +145,14 @@ internal fun Transcript(
                     is TalkRow.Did -> DidLine(row.says, isNew)
                     is TalkRow.Cleared -> ClearedLine(row.minutes)
                     is TalkRow.Mine -> MyTurn(row, isNew, sideOf(row).isKept, flight, deeds)
-                    is TalkRow.Hers -> HerTurn(row, isNew, isOpen, sideOf(row), isElsewhere, deeds)
+                    is TalkRow.Hers -> if (row.isLive && !row.isWhisper) {
+                        val writing by live.collectAsState()
+                        val current = row.withReply(writing)
+                        androidx.compose.foundation.layout.Column {
+                            writing?.let { dev.kinbridge.ui.Words.toolsSay(it.tools) }?.let { DidLine(it, isNew) }
+                            HerTurn(current, isNew, isOpen, sideOf(current), isElsewhere, deeds)
+                        }
+                    } else HerTurn(row, isNew, isOpen, sideOf(row), isElsewhere, deeds)
                 }
             }
         }

@@ -223,7 +223,9 @@ internal fun JsonObject.parseImpressionRefresh(personId: String? = null): Impres
     }
     fun JsonObject.reason() = str("error") ?: obj("error").str("message", "reason") ?: str("reason", "failedReason")
     val failedDetail = details.firstOrNull { it.str("outcome") == "failed" || it.field("error", "failedReason") != null }
-    val more = flag("hasMore") || details.any { it.flag("hasMore") }
+    val remaining = int("remainingDirty")
+    val more = flag("hasMore") || flag("remainingDirty") || (remaining ?: 0) > 0 || str("state") == "partial" ||
+        details.any { it.flag("hasMore") || it.flag("remainingDirty") }
     val batches = int("batchesRun") ?: details.mapNotNull { it.int("batchesRun") }.takeIf { it.isNotEmpty() }?.sum()
         ?: if (more && failure == null && failedDetail == null) 1 else 0
     val result = ImpressionRefreshUi(hasMore = more, batchesRun = batches)
@@ -234,9 +236,10 @@ internal fun JsonObject.parseImpressionRefresh(personId: String? = null): Impres
                 ?: details.firstNotNullOfOrNull { it.reason() }
                 ?: failure?.str("text")?.takeUnless { it == personId }
                 ?: str("message")?.takeUnless { it.contains("整理完成") } ?: "未收到具体原因"
-            result.copy(failedReason = reason, message = "整理失败：$reason")
+            val left = remaining?.takeIf { it > 0 }?.let { "，还有 $it 条没整理" }.orEmpty()
+            result.copy(failedReason = reason, message = "整理失败：$reason$left")
         }
-        more -> result.copy(message = "已整理 $batches 批，还有剩余记忆待继续整理")
+        more -> result.copy(message = remaining?.takeIf { it > 0 }?.let { "还有 $it 条没整理" } ?: "已整理 $batches 批，还有剩余记忆待继续整理")
         rows("refreshed").isNotEmpty() || batches > 0 ->
             result.copy(message = if (batches > 1) "已整理 $batches 批，整理完成" else "整理完成", done = true)
         else -> result.copy(batchesRun = 0, message = "暂无新增记忆需要整理")

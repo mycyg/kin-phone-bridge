@@ -352,3 +352,32 @@ async def test_max_age_limits_the_fix_even_on_new_upload(phone):
     assert (await _status(client, "phone_location"))["stale"]
     await _upload(client, {**LOCATION, "updated_at": "2025-12-31T11:00:00Z"})
     assert "位置" not in await _status(client)
+
+
+async def test_phone_health(phone):
+    client, _ = phone
+    assert "还没同步" in await _status(client, "phone_health")
+    data = {"captured_at": SNAPSHOT["captured_at"], "source": "watch",
+            "payload": {"heartRate": {"value": 72, "sampledAt": SNAPSHOT["captured_at"]}}}
+    url = "/api/v1/telemetry/health"
+    assert (await client.post(url, headers=PHONE, json=data)).is_success
+    result = json.loads(await _status(client, "phone_health", format="json"))
+    assert result["ok"] and result["payload"] == data["payload"] and result["source"] == "watch"
+    assert "心率 72" in await _status(client, "phone_health")
+    del data["payload"]["heartRate"]["sampledAt"]
+    assert (await client.post(url, headers=PHONE, json=data)).status_code == 422
+
+
+async def test_health_missing_metrics_and_explicit_zero(phone):
+    client, clock = phone
+    url = "/api/v1/telemetry/health"
+    stamp = SNAPSHOT["captured_at"]
+    body = {"captured_at": stamp, "source": "mobile",
+            "payload": {"steps": {"value": 0, "date": "2026-01-01", "sampledAt": stamp}, "sleep": None}}
+    assert (await client.post(url, headers=PHONE, json=body)).status_code == 200
+    result = json.loads(await _status(client, "phone_health", format="json"))
+    assert result["payload"] == {"steps": body["payload"]["steps"]}
+    clock.now += 86401
+    assert json.loads(await _status(client, "phone_health", format="json"))["stale"]
+    body["payload"] = {"oxygenSaturation": {"value": 110, "sampledAt": stamp}}
+    assert (await client.post(url, headers=PHONE, json=body)).status_code == 422

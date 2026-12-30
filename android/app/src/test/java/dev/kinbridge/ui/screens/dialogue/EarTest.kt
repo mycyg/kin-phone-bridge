@@ -133,6 +133,22 @@ class EarTest {
         assertFalse(phone.talk.voiceActive || phone.talk.voiceRecording)
     }
 
+    @Test fun firstSentencePlaysBeforeCompletionAndBargeInDropsTheRest() = with { phone, ear, _ ->
+        ear.begin()
+        ear.tap()
+        phone.writes("下雨了。记得")
+        assertTrue(phone.talk.sending)
+        assertEquals(listOf("下雨了。"), phone.spoken)
+        phone.writes("下雨了。记得带伞。慢点走。")
+        phone.clearSpeech()
+        assertEquals(listOf("下雨了。", "记得带伞。"), phone.spoken)
+        ear.tap()
+        assertNull(phone.talk.speech)
+        assertFalse(phone.talk.sending)
+        assertEquals(Aloud.LISTENS, ear.phase)
+        assertEquals(2, phone.spoken.size)
+    }
+
     @Test fun oneMaySpeakUpOverHer() = with { phone, ear, _ ->
         ear.begin()
         ear.tap()

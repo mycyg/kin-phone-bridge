@@ -54,13 +54,14 @@ internal class Talk(
 
     /** The question after which you stopped her. */
     private var cut by mutableStateOf<String?>(null)
+    var opinion by mutableStateOf<kotlinx.serialization.json.JsonObject?>(null)
     var small by mutableStateOf<Small?>(null)
 
     // What one says
 
     /** Whatever one would do next with the one round key. */
     fun next(talk: DialogueState): Next = when {
-        ear.hearing != null || !letter.isEmpty -> Next.SEND
+        ear.hearing != null || !letter.isEmpty || !letter.isWhisper && vm.chatFiles.ready.isNotEmpty() -> Next.SEND
         isAnswering(talk) || talk.speech != null -> Next.STOP
         // Off the record there is no way to speak: the key waits for words.
         letter.isWhisper -> Next.SEND
@@ -83,7 +84,8 @@ internal class Talk(
 
     fun send() {
         val along = letter.carries
-        val words = letter.words.ifEmpty { along?.alone ?: return }
+        if (!letter.isWhisper && vm.chatFiles.blocked) return
+        val words = letter.words.ifEmpty { along?.alone ?: if (!letter.isWhisper && vm.chatFiles.ready.isNotEmpty()) "" else return }
         if (isAnswering(now)) {
             // Speaking up while she writes: she stops and listens. Until then the words stay in the field.
             if (letter.isWhisper) vm.abortChat() else return sendOnceSheHasStopped()
@@ -158,12 +160,20 @@ internal class Talk(
         return listOfNotNull(
             MenuItem("回这句", GlassIcons.Reply) { answer(turn, row.words) }.takeIf { isHers },
             copy,
+            turn.selections(now.session?.raw).takeIf { it.isNotEmpty() && cut?.let { key -> row.key == "$key/0" } != true }?.let { choices ->
+                if (choices.size == 1) MenuItem("听听别人怎么说") { opinion = choices.first() }
+                else MenuItem("听听别人怎么说", within = choices.mapIndexed { i, selection ->
+                    MenuItem("第${i + 1}段") { opinion = selection }
+                })
+            },
             MenuItem("念给我听", GlassIcons.Phones) { readOut(row) }.takeIf { isHers },
             MenuItem("她想起了什么", GlassIcons.Earlier, isChosen = isLit, opensGroup = true) { if (isLit) putOut() else lightUp(row, turn) }.takeIf { isHers },
-            MenuItem("记住这句", GlassIcons.Keep, opensGroup = true) { remember(turn, SaidAct.TREASURE) }.takeIf { turn.id !in kept },
-            (turn.id in hushed).let { MenuItem(if (it) "可以再提" else "别再提", GlassIcons.Mist) { remember(turn, if (it) SaidAct.UNHUSH else SaidAct.HUSH) } },
-            MenuItem(if (isHers) "记错了" else "说错了", GlassIcons.Pencil) { small = Small.Wrong(row, placeOf(row)) },
-            MenuItem("忘掉这句", GlassIcons.Trash, isDanger = true) { forget(turn) },
+            MenuItem("这句的记忆", GlassIcons.Keep, within = listOfNotNull(
+                MenuItem("记住这句", GlassIcons.Keep, opensGroup = true) { remember(turn, SaidAct.TREASURE) }.takeIf { turn.id !in kept },
+                (turn.id in hushed).let { MenuItem(if (it) "可以再提" else "别再提", GlassIcons.Mist) { remember(turn, if (it) SaidAct.UNHUSH else SaidAct.HUSH) } },
+                MenuItem(if (isHers) "记错了" else "说错了", GlassIcons.Pencil) { small = Small.Wrong(row, placeOf(row)) },
+                MenuItem("忘掉这句", GlassIcons.Trash, isDanger = true) { forget(turn) },
+            )),
         )
     }
 

@@ -656,3 +656,66 @@ def test_private_completion_alert_does_not_request_approval(client):
     alert, = client.get(APP + "/alerts").json()["alerts"]
     assert alert["kind"] == "task_completed" and alert["title_hint"] == "私密任务已结束"
     assert "private-title" not in json.dumps(alert)
+
+
+def test_pair_once(client, clock):
+    client.headers.pop("Authorization")
+    assert client.post(MAC + "/pair").status_code == 401
+    def issue():
+        return {"code": client.post(MAC + "/pair", headers=KIN).json()["code"]}
+
+    body = issue()
+    assert client.post(APP + "/pair", json=body).json() == {"phoneToken": PHONE_TOKEN}
+    assert client.post(APP + "/pair", json=body).status_code == 401
+    expired = issue()
+    clock.now += 301
+    assert client.post(APP + "/pair", json=expired).status_code == 401
+    for _ in range(20):
+        if client.post(APP + "/pair", json={"code": KIN_TOKEN}).status_code == 429:
+            break
+    else:
+        pytest.fail("No rate limit")
+
+
+def test_same_content_renews_snapshot(client, clock):
+    hub = client.app.state.relay_hub
+    hub.update_hot_screen({"rev": 1, "private": False})
+    tag = hub.get_hot_screen().etag
+    clock.now += 21000
+    hub.update_hot_screen({"rev": 2, "capturedAt": CREATED, "etag": "new", "private": False})
+    clock.now += 800
+    assert hub.get_hot_screen().etag == tag
+    assert hub.get_hot_screen().rev == 2
+    hub.update_hot_screen({"rev": 2, "etag": tag, "private": True})
+    assert client.get(APP + "/hot-screen?sinceRev=2", headers={"If-None-Match": tag}).status_code == 200
+
+
+def test_attachment_ceiling_and_operation_passthrough(client):
+    upload = PROXY + "app/chat/upload"
+    maximum = bytes(4 * 1024 * 1024)
+    assert client.post(upload, content=maximum + b"x").status_code == 413
+    with client.websocket_connect(MAC, headers=KIN) as ws, ThreadPoolExecutor() as pool:
+        request = pool.submit(client.post, upload + "?sessionId=s&filename=x.pdf", content=maximum,
+                              headers={"Content-Type": "application/pdf"})
+        head, data = _request(ws)
+        assert head["path"] == "app/chat/upload" and head["headers"]["content-type"] == "application/pdf"
+        assert head["query"] == "sessionId=s&filename=x.pdf" and data == maximum
+        _head(ws, head["id"])
+        _finish(ws, head["id"], '{"receiptId":"r","sessionId":"s"}')
+        assert request.result(2).json()["receiptId"] == "r"
+
+        request = pool.submit(client.post, PROXY + "impressions/refresh", json={"async": True, "requestId": "x"})
+        head, body = _request(ws)
+        assert json.loads(body)["async"] is True
+        _head(ws, head["id"], 202)
+        _finish(ws, head["id"], '{"accepted":true,"operationId":"x","state":"queued"}')
+        result = request.result(2)
+        assert result.status_code == 202 and result.json()["operationId"] == "x"
+        for path in ("operations/x", "memory/sleep/archive", "memory/sleep/last", "work/resume"):
+            call = client.post if path == "work/resume" else client.get
+            request = pool.submit(call, PROXY + path)
+            head, _ = _request(ws)
+            assert head["path"] == path
+            _head(ws, head["id"])
+            _finish(ws, head["id"])
+            assert request.result(2).is_success

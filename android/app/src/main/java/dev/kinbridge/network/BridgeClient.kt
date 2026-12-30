@@ -118,6 +118,7 @@ data class PhoneTelemetryDto(
     val usage: UsageSummaryDto? = null,
     val location: LocationStateDto? = null,
     @SerialName("location_status") val locationStatus: String,
+    @SerialName("context_tag") val contextTag: String? = null,
 )
 
 @Serializable
@@ -178,6 +179,14 @@ data class ToyPollResponseDto(
     val state: ToyStateWireDto = ToyStateWireDto(),
 )
 
+internal fun pairRequest(url: String, code: String): Request {
+    val origin = url.trimEnd('/').toHttpUrl()
+    require(origin.isHttps && origin.username.isEmpty() && origin.password.isEmpty() && origin.query == null && origin.fragment == null)
+    require(code.isNotBlank())
+    return Request.Builder().url(origin.newBuilder().addPathSegments("api/v1/app/pair").build())
+        .post(JsonObject(mapOf("code" to JsonPrimitive(code))).toString().toRequestBody("application/json".toMediaType())).build()
+}
+
 class BridgeClient(
     private val prefs: AppPrefs,
     private val clientProvider: PinnedHttpClientProvider = PinnedHttpClientProvider.shared,
@@ -196,6 +205,16 @@ class BridgeClient(
         val token = prefs.phoneToken
         if (token.isBlank()) throw IOException("请先在设置页填写 Phone Token")
         return token
+    }
+
+    suspend fun redeemPair(url: String, pin: String, code: String): String {
+        val request = pairRequest(url, code)
+        return PinnedHttpClientProvider().clientFor(url, pin).newBuilder().followRedirects(false).build()
+            .newCall(request).awaitBody { response ->
+                if (!response.isSuccessful) throw IOException("配对码没通过")
+                val obj = json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonObject
+                (obj?.get("phoneToken") as? JsonPrimitive)?.content ?: throw IOException("没有收到手机密钥")
+            }
     }
 
     suspend fun verifyPairing(url: String, token: String, pin: String): AppStatusDto {
@@ -243,6 +262,18 @@ class BridgeClient(
                 "连接成功（TLS 校验通过，HTTP ${resp.code}）"
             }
         }
+    }
+
+    suspend fun uploadHealthIfAvailable(): Result<Unit> = networkResult {
+        if (!prefs.shareHeartRate || !prefs.enableWatchLiveHr) return@networkResult
+        val sample = dev.kinbridge.ble.HeartRateBroadcastClient.latest ?: return@networkResult
+        val (bpm, at) = sample
+        val time = JsonPrimitive(at.toString())
+        val heart = JsonObject(mapOf("value" to JsonPrimitive(bpm), "sampledAt" to time))
+        val snapshot = JsonObject(mapOf("source" to JsonPrimitive("watch-ble"), "captured_at" to time,
+            "payload" to JsonObject(mapOf("heartRate" to heart))))
+        postJson("/api/v1/telemetry/health", snapshot.toString())
+        if (dev.kinbridge.ble.HeartRateBroadcastClient.latest === sample) dev.kinbridge.ble.HeartRateBroadcastClient.latest = null
     }
 
     suspend fun uploadPhoneTelemetry(payload: PhoneTelemetryDto): Result<Unit> = withContext(Dispatchers.IO) {

@@ -20,6 +20,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -29,6 +34,8 @@ internal enum class Aloud(val says: String) { ASKS("在听"), LISTENS("在听"),
 /** What it takes to talk aloud: the microphone, somebody who writes down, somebody who answers, and her voice. */
 internal interface Voice {
     val state: StateFlow<KinUiState>
+    val words: Flow<String> get() = state.map { it.dialogue.streamingText }
+    suspend fun listenForInterruption(onSpeech: () -> Unit) {}
     fun setVoiceActive(active: Boolean)
     fun recordVoice(start: Boolean)
     fun hear(id: String): Job
@@ -42,6 +49,9 @@ internal interface Voice {
 
 internal fun voiceOf(vm: KinViewModel) = object : Voice {
     override val state = vm.state
+    override val words = vm.liveReply.map { dev.kinbridge.ui.displayText(it?.wire.orEmpty(), emptyMap()) }
+    override suspend fun listenForInterruption(onSpeech: () -> Unit) =
+        dev.kinbridge.service.listenForSpeech(onSpeech)
     override fun setVoiceActive(active: Boolean) = vm.setVoiceActive(active)
     override fun recordVoice(start: Boolean) = vm.recordVoice(start)
     override fun hear(id: String): Job = vm.hear(id)
@@ -198,34 +208,72 @@ internal class Ear(private val vm: Voice, private val scope: CoroutineScope, pri
         }
     }
 
-    private suspend fun answer(words: String): Boolean {
+    private suspend fun answer(words: String): Boolean = coroutineScope {
         val before = talk.messages.lastOrNull { it.role != "user" }?.id
-        vm.sendMessage(words)
         tapped = CompletableDeferred()
-        val reader = scope.launch { vm.state.collect { if (it.dialogue.streamingText.isNotBlank()) hers = phrasesOf(spoken(it.dialogue.streamingText)) } }
-        until(1_000) { it.sending }
-        val stopper = scope.launch {
-            tapped.await()
-            vm.abortChat()
+        val interrupt = tapped
+        val queue = Channel<String>(Channel.UNLIMITED)
+        val sentences = Sentences()
+        val player = launch {
+            for (line in queue) {
+                phase = Aloud.SPEAKS
+                val request = vm.speak(line)
+                try {
+                    request.join()
+                    until(600_000) { it.speech == null }
+                } finally { request.cancel() }
+            }
         }
-        until(180_000) { !it.sending }
-        reader.cancel()
-        stopper.cancel()
-        val said = talk.messages.lastOrNull { it.role != "user" }?.takeIf { it.id != before }?.let { spoken(it.text) }.orEmpty()
-        if (said.isEmpty()) return false
-        hers = said
-        if (tapped.isCompleted) return true
-        phase = Aloud.SPEAKS
-        vm.speak(said).join()
-        if (talk.speech == null) return true
-        tapped = CompletableDeferred()
-        val stop = scope.launch {
-            tapped.await()
+        val reader = launch {
+            vm.words.collect { wire ->
+                if (wire.isNotBlank()) {
+                    hers = phrasesOf(spoken(wire))
+                    sentences.take(wire).forEach { queue.trySend(it) }
+                }
+            }
+        }
+        val stop = launch {
+            interrupt.await()
+            reader.cancel()
+            queue.cancel()
+            player.cancel()
+            vm.clearSpeech()
+            if (talk.sending) vm.abortChat()
+        }
+        vm.sendMessage(words)
+        val mic = launch {
+            try {
+                vm.listenForInterruption { interrupt.complete(Unit) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: RuntimeException) {
+                android.util.Log.w("VoiceSession", "暂时只能轻点打断", e)
+            }
+        }
+        try {
+            until(1_000) { it.sending }
+            val finished = async { until(180_000) { !it.sending } }
+            kotlinx.coroutines.selects.select<Unit> {
+                stop.onJoin { finished.cancel() }
+                finished.onAwait { }
+            }
+            reader.cancelAndJoin()
+            val final = talk.messages.lastOrNull { it.role == "assistant" }?.takeIf { it.id != before && it.status == "CONFIRMED" }
+            if (!interrupt.isCompleted && final != null) {
+                hers = spoken(final.text)
+                sentences.take(final.text, final = true).forEach { queue.trySend(it) }
+            }
+            queue.close()
+            player.join()
+            interrupt.isCompleted || final != null || sentences.started
+        } finally {
+            stop.cancel()
+            mic.cancel()
+            reader.cancel()
+            player.cancel()
+            queue.cancel()
             vm.clearSpeech()
         }
-        until(600_000) { it.speech == null }
-        stop.cancel()
-        return true
     }
 
     /** You have finished, or speak up over her. */
@@ -297,4 +345,29 @@ private class Sound(private val bytes: ByteArray) : MediaDataSource() {
         bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
         return count
     }
+}
+
+/** The stream is cumulative. Only advance through complete public sentences. */
+internal class Sentences {
+    private var read = ""
+    val started get() = read.isNotEmpty()
+    fun take(raw: String, final: Boolean = false): List<String> {
+        val text = spoken(raw.replace(privateParts, " "))
+        if (!text.startsWith(read)) return emptyList()
+        val rest = text.drop(read.length)
+        val lines = mutableListOf<String>()
+        var start = 0
+        fun finish(end: Int) {
+            rest.substring(start, end).trim().takeIf { it.isNotEmpty() }?.let(lines::add)
+            start = end
+        }
+        for (i in rest.indices) {
+            if (rest[i] in "。！？!?\n" || rest[i] == '.' && rest.getOrNull(i + 1)?.isWhitespace() == true) finish(i + 1)
+        }
+        if (final) finish(rest.length)
+        read += rest.take(start)
+        return lines
+    }
+
+    private val privateParts = Regex("(?is)<think>.*?(?:</think>|$)|```.*?(?:```|$)|`[^`]*(?:`|$)|https?://[^\\s。！？]+")
 }

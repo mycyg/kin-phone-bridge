@@ -87,7 +87,7 @@ class RoomOutboxStore(
                 val id = item.clientRequestId
                 if (item.attemptCount == 0 && chat.get("user:$id") == null) {
                     val text = (item.requestBody()["text"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-                    chat.upsert(ChatMessageEntity("user:$id", null, id, "user", text, status, now, now))
+                    chat.upsert(ChatMessageEntity("user:$id", null, id, "user", text, status, now, now, attachmentsJson = item.requestBody()["attachments"]?.toString()))
                 } else chat.markUser(id, status, null, now)
             }
         }

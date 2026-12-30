@@ -158,15 +158,13 @@ class SceneFrameClock {
 
     /** The wait between two frames at [nowNanos]. Zero means every vsync. */
     internal fun intervalNanos(nowNanos: Long): Long {
-        if (!reducedMotionState && nowNanos < hurryUntilNanos) {
-            // A finger always wins, but not at the price of a phone too hot to hold.
-            return if (thermalState >= PowerManager.THERMAL_STATUS_SEVERE) SceneCadence.PRESENCE.intervalNanos else 0L
-        }
+        // Compose input and scrolling use their own vsync. Only the scenery slows down.
+        if (!reducedMotionState && nowNanos < hurryUntilNanos && !isUnderPressure) return 0L
         val wanted = if (reducedMotionState) SceneCadence.STILL.intervalNanos else cadenceState.intervalNanos
         val cooling = when {
             thermalState >= PowerManager.THERMAL_STATUS_CRITICAL -> SceneCadence.STILL.intervalNanos
             thermalState >= PowerManager.THERMAL_STATUS_SEVERE -> SceneCadence.READING.intervalNanos
-            thermalState >= PowerManager.THERMAL_STATUS_MODERATE -> WARM_INTERVAL_NANOS
+            thermalState >= PowerManager.THERMAL_STATUS_MODERATE || isSlow -> WARM_INTERVAL_NANOS
             else -> 0L
         }
         return max(wanted, cooling)

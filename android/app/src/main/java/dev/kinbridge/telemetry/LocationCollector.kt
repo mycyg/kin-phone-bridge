@@ -120,6 +120,7 @@ object LocationCollector {
         prefs: AppPrefs,
         device: DeviceStateDto,
         nowMs: Long = System.currentTimeMillis(),
+        onMovement: (Boolean) -> Unit = {},
     ): LocationStateDto? {
         val mode = prefs.locationMode
         if (mode == LocationMode.OFF) return null
@@ -132,6 +133,7 @@ object LocationCollector {
         val precise = if (wantFine) fineFix(lm, prefs, nowMs) else null
         val fix = precise ?: coarseFix(lm, nowMs) ?: return null
         if (nowMs - fix.time > HARD_STALE_DROP_MS) return null
+        onMovement(fix.hasSpeed() && fix.speed >= 2f && nowMs - fix.time < FINE_REUSE_MAX_AGE_MS)
         val fields = geocode(context, prefs, fix, precise != null, nowMs)
         return shapeLocationDto(
             fix.latitude, fix.longitude, fix.provider,

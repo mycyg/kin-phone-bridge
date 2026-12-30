@@ -62,7 +62,7 @@ async def test_dual_mcp_endpoints_are_strictly_partitioned(tmp_path: Path):
                 json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
             )
             status_names = {t["name"] for t in _rpc(list_s, 2)["tools"]}
-            assert status_names == {"phone_status", "phone_usage", "phone_location"}
+            assert status_names == {"phone_status", "phone_usage", "phone_location", "phone_health"}
 
             location = await client.post(
                 "/mcp/control",
@@ -122,6 +122,7 @@ def _call(name, arguments):
     ("status", "viotec_set", {"mode": 1, "gear": 1}),
     ("status", "toy_pattern", {"type": "wave", "channel": "vibe"}),
     ("status", "toy_stop", {}),
+    ("control", "phone_health", {}),
     ("control", "phone_status", {}),
     ("control", "phone_usage", {"top_n": 1}),
     ("control", "phone_location", {}),
@@ -162,6 +163,7 @@ async def test_malformed_rpc(online, endpoint, payload, status, code):
     ("phone_usage", {"extra_key": 1}),
     ("phone_usage", {"format": "xml"}),
     ("phone_status", {"top_n": 1}),
+    ("phone_health", {"format": "xml"}),
     ("phone_status", {"format": "xml"}),
 ])
 async def test_invalid_status_arguments(online, name, args):

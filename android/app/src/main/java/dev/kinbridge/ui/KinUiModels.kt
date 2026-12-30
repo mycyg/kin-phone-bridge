@@ -110,6 +110,7 @@ enum class HousePage(val label: String) {
     val message: Ref? = null, val session: Ref? = null,
     /** 她想了想温室的事: what she reached for before she answered. */
     val did: String? = null,
+    val kind: String? = null, val blocksJson: String? = null, val attachmentsJson: String? = null,
 )
 @Immutable data class ShutterTurnUi(val role: String, val text: String, val wire: String = text)
 @Immutable data class SpanUi(val start: Int, val end: Int, val sourceId: String)
@@ -128,6 +129,7 @@ enum class HousePage(val label: String) {
     val doing: String? = null,
     /** Which conversation this is, for turns that do not say it themselves. */
     val session: Ref? = null,
+    val includeMood: Boolean = true,
     val shutterActive: Boolean = false, val shutterSending: Boolean = false, val shutterMessages: ImmutableList<ShutterTurnUi> = persistentListOf(),
     val shutterStreaming: String = "", val voiceActive: Boolean = false, val voiceRecording: Boolean = false,
     val voicePendingList: ImmutableList<VoicePendingEntity> = persistentListOf(),

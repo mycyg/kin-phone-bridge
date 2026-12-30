@@ -58,6 +58,7 @@ internal fun RelayPage(s: SettingsState, link: LinkState, vm: KinViewModel, back
     val focus = LocalFocusManager.current
     var url by rememberSaveable(s.baseUrl) { mutableStateOf(s.baseUrl) }
     // Null: the kept one stays.
+    var code by remember { mutableStateOf("") }
     var token by remember(s.phoneToken) { mutableStateOf<String?>(null) }
     var pin by remember(s.tlsPin) { mutableStateOf<String?>(null) }
     var isTold by remember { mutableStateOf(false) }
@@ -83,7 +84,7 @@ internal fun RelayPage(s: SettingsState, link: LinkState, vm: KinViewModel, back
         if (isChanged || !test) vm.saveRelay(typed, test) else vm.testRelay()
     }
     fun paste() {
-        vm.importRelayConfigJson(clipboard.getText()?.text.orEmpty())
+        vm.importRelayConfigJson(clipboard.getText()?.text.orEmpty(), typed.baseUrl, typed.tlsPin)
     }
 
     HousePane(HousePage.RELAY.label, back) {
@@ -103,7 +104,12 @@ internal fun RelayPage(s: SettingsState, link: LinkState, vm: KinViewModel, back
             LivingGlassButton(if (isTrying) "正在试" else if (isChanged) "验证并保存" else "试一下", { keep(true) }, Modifier.weight(1f), enabled = !isTrying)
         }
         Hair(Modifier.padding(top = 18.dp))
-        Line("从剪贴板带进来", note = "把她给的那一段复制好，再点这里") { LivingGlassButton("带进来", ::paste) }
+        NamedField("一次性配对码", code, { code = it }, hint = "粘贴在这儿", secret = true, isWarm = false)
+        if (code.isNotBlank()) LivingGlassButton("配对", {
+            vm.importRelayConfigJson(code, typed.baseUrl, typed.tlsPin)
+            code = ""
+        })
+        Line("从剪贴板带进来", note = "复制配对码或连接设置，再点这里") { LivingGlassButton("带进来", ::paste) }
     }
 }
 

@@ -36,6 +36,7 @@ class TwoTierSyncManager(
                 sinceRev = if (force) null else prefs.lastHotScreenRev,
                 ifNoneMatch = if (force) null else prefs.lastHotScreenEtag,
             )
+            if (result == HotScreenFetchResult.NotModified) prefs.lastSnapshotMs = System.currentTimeMillis()
             if (result !is HotScreenFetchResult.Updated) return@withLock false
             val bundle = Json.parseToJsonElement(result.rawJson).jsonObject
             val now = System.currentTimeMillis()
@@ -56,6 +57,7 @@ class TwoTierSyncManager(
                     chat.advance(ChatSyncState(session, chat.cursor(session) ?: 0L))
                 }
             }
+            prefs.lastSnapshotMs = now
             prefs.lastHotScreenRev = result.rev
             prefs.lastHotScreenEtag = result.etag
             onHotScreenUpdated?.invoke()
@@ -148,7 +150,8 @@ internal fun parseTurns(value: JsonElement?, fallbackSession: String? = null): L
             at?.toLongOrNull() ?: at?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() },
             item.field("messageId")?.takeIf { it.isNotBlank() }, item.field("sessionId") ?: session,
             tools = (item["tools"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.field("name") },
-            kind = item.field("kind"), blocksJson = (item["blocks"] as? JsonArray)?.toString(),
+            kind = if (listOf("withdrawn", "interrupted", "erased").any { item.field(it) == "true" } ||
+                item.field("status") in setOf("interrupted", "withdrawn", "erased")) "unavailable" else item.field("kind"), blocksJson = (item["blocks"] as? JsonArray)?.toString(),
             attachmentsJson = (item["attachments"] as? JsonArray)?.toString(),
         )
     }

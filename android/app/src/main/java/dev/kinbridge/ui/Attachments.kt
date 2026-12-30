@@ -1,0 +1,132 @@
+package dev.kinbridge.ui
+
+import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.*
+import dev.kinbridge.network.KinRelayClient
+import dev.kinbridge.network.networkResult
+import dev.kinbridge.ui.glass.LivingGlassButton
+import dev.kinbridge.ui.glass.MenuItem
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+
+internal const val uploadLimit = 4 * 1024 * 1024
+
+internal data class Receipt(val id: String, val type: String, val name: String, val session: String) {
+    fun wire() = buildJsonObject { put("type", type); put("receiptId", id) }
+}
+
+internal class Attachments(
+    private val scope: CoroutineScope, private val resolver: ContentResolver, private val cache: File,
+    private val relay: KinRelayClient, private val session: suspend () -> String?,
+) {
+    var ready by mutableStateOf(emptyList<Receipt>())
+        private set
+    var progress by mutableIntStateOf(0)
+        private set
+    var uploading by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+    private var job: Job? = null
+    private var source: Uri? = null
+    val blocked get() = uploading || problem != null
+
+    fun cancel() {
+        job?.cancel()
+        progress = 0
+        uploading = false
+        problem = null
+        source = null
+    }
+    fun clear() { cancel(); ready = emptyList() }
+    fun retry() { source?.let(::pick) }
+    fun remove(file: Receipt) { ready = ready - file }
+
+    fun pick(uri: Uri) {
+        cancel()
+        source = uri
+        uploading = true
+        job = scope.launch {
+            networkResult {
+                val sid = session() ?: throw IOException("没有会话")
+                withContext(Dispatchers.IO) {
+                    val tmp = File.createTempFile("kin-upload", ".part", cache)
+                    try {
+                        var name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
+                        }?.substringAfterLast('/') ?: "附件"
+                        var mime = resolver.getType(uri) ?: "application/octet-stream"
+                        resolver.openInputStream(uri)?.use { input ->
+                            tmp.outputStream().use { out ->
+                                val chunk = ByteArray(65536)
+                                while (tmp.length() <= uploadLimit) {
+                                    ensureActive()
+                                    val count = input.read(chunk)
+                                    if (count < 0) break
+                                    out.write(chunk, 0, count)
+                                }
+                            }
+                        } ?: throw IOException("读不到文件")
+                        if (tmp.length() > uploadLimit && mime.startsWith("image/")) {
+                            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                                val scale = (2048.0 / maxOf(info.size.width, info.size.height)).coerceAtMost(1.0)
+                                decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+                            }
+                            try {
+                                for (quality in listOf(88, 72, 55)) {
+                                    ensureActive()
+                                    tmp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it)) }
+                                    if (tmp.length() <= uploadLimit) break
+                                }
+                            } finally { bitmap.recycle() }
+                            mime = "image/jpeg"
+                            name = name.substringBeforeLast('.') + ".jpg"
+                        }
+                        if (tmp.length() > uploadLimit) throw TooLarge()
+                        val sending = coroutineContext[Job]
+                        val response = payload(relay.uploadAttachment(tmp, name, mime, sid, UUID.randomUUID().toString()) {
+                            if (sending?.isActive == true) progress = it
+                        })
+                        if (response.str("sessionId") != sid) throw IOException("会话已切换")
+                        Receipt(response.str("receiptId") ?: throw IOException("没有回执"),
+                            if (response["image"] is JsonObject || mime.startsWith("image/") && response["file"] !is JsonObject) "image" else "file", name, sid)
+                    } finally { tmp.delete() }
+                }
+            }.onSuccess { ready = ready + it; source = null }
+                .onFailure { problem = if (it is TooLarge) "文件超过了 4 MB" else "没传过去" }
+            uploading = false
+        }
+    }
+    private class TooLarge : IOException()
+}
+
+@Composable
+internal fun attachmentMenu(files: Attachments): List<MenuItem> {
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(files::pick) }
+    val doc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(files::pick) }
+    return listOf(
+        MenuItem("选照片") { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        MenuItem("选文件") { doc.launch(arrayOf("*/*")) },
+    )
+}
+
+@Composable
+internal fun AttachmentStrip(files: Attachments) {
+    files.ready.forEach { item -> LivingGlassButton(item.name.take(18) + "  ×", { files.remove(item) }) }
+    if (files.blocked) Row {
+        LivingGlassButton(if (files.uploading) "正在上传 ${files.progress}% · 取消" else "取消", files::cancel)
+        files.problem?.let { LivingGlassButton("$it，再试一次", files::retry) }
+    }
+}

@@ -99,6 +99,9 @@ internal fun DialogueSheet(state: KinUiState, vm: KinViewModel, chrome: State<Fl
     Conversation(state, vm, stage, list, strength, onFind)
     val showsAloud by remember { derivedStateOf { aloud.value > 0.01f } }
     if (isAloud || showsAloud) AloudLayer(stage.ear, isAtHome, { aloud.value }, stage.ear::end)
+    doing.opinion?.let { selection ->
+        Opinions(vm, selection, state.work.crew) { doing.opinion = null }
+    }
     SmallPane(doing.small, talk.recalled?.memories.orEmpty(), doing) { doing.small = null }
     val notices = Notices.current
     Speech(talk.speech, doing::hasRead) { notices.show("没放出声音，再试一次") }
@@ -333,7 +336,8 @@ private fun Conversation(
     }
     val isThere by remember(strength) { derivedStateOf { strength() > 0.01f } }
     val next = doing.next(talk)
-    val canBring = remember(state.shelf, state.work, state.memory.elsewhere, onFind) { linesToBring(state, {}, onFind).isNotEmpty() }
+    val choices = dev.kinbridge.ui.attachmentMenu(vm.chatFiles)
+    val canBring = !talk.shutterActive && !vm.chatFiles.uploading
     // Beside her bead, or in large letters, there is only room for the shorter one.
     val isTight = talk.detent == DialogueDetent.FULL || density.fontScale > 1.1f
     val says = when {
@@ -349,7 +353,8 @@ private fun Conversation(
             InkFor(stage.mist) {
                 TalkHead(
                     reach, says, talk.shutterActive, onGrip = { reach.onLand(it) }, onClear = vm::closeShutter,
-                    onMore = { menus.open("这段对话", linesOfTheTalk(now, { whisper(vm, now.dialogue.detent) }, doing::bring, vm::setDetent)) },
+                    onMore = { menus.open("这段对话", linesOfTheTalk(now, { whisper(vm, now.dialogue.detent) }, doing::bring, vm::setDetent) +
+                        if (talk.shutterActive) listOf(dev.kinbridge.ui.glass.MenuItem("带上她的心情", isChosen = talk.includeMood, act = vm::toggleMood)) else emptyList()) },
                     onDown = stage.down,
                 )
             }
@@ -357,19 +362,22 @@ private fun Conversation(
         talk = {
             Transcript(
                 rows, list, ground, reach, before.value, today, { doing.sideOf(it, talk) }, stage.flight, stage.mist, doing, stage.seen, stage.whispers,
-                isOpen, before.ask,
+                isOpen, before.ask, vm.liveReply,
             )
         },
         field = {
             InkFor(stage.mist) {
+                androidx.compose.foundation.layout.Column {
+                if (!talk.shutterActive) dev.kinbridge.ui.AttachmentStrip(vm.chatFiles)
                 Composer(
                     letter, next, stage.ear.hearing, leftOver, canBring, { reach.open }, { stage.flight.isInTheField }, onFocus = {
                         ground.isWrittenIn()
                         vm.setDetent(DialogueDetent.FULL)
                     },
-                    onPlus = { if (stage.ear.hearing != null) stage.ear.drop() else menus.open("带上点什么", linesToBring(now, doing::bring, onFind)) },
+                    onPlus = { if (stage.ear.hearing != null) stage.ear.drop() else menus.open("带上点什么", choices + linesToBring(now, doing::bring, onFind)) },
                     onListen = { if (stage.ear.hearing == null) stage.ear.listen() else stage.ear.finish() }, onNext = { doing.press(doing.next(now.dialogue)) },
                 )
+                }
             }
         },
         newest = { ToNewest(list, stage.seen.unseen, doing.isAnswering(talk)) { scope.launch { list.goToNewest() } } },

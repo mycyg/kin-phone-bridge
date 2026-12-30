@@ -7,7 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,13 +115,49 @@ internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, b
     LaunchedEffect(Unit) { vm.refreshPermissions() }
     val given = s.permissions ?: remember { KeepAlivePermissions.check(context) }
     val missing = missingLeaves(s, given)
+    val prefs = remember { dev.kinbridge.data.AppPrefs(context) }
+    val current by vm.state.collectAsStateWithLifecycle()
+    var late by remember { mutableStateOf(false) }
+    var heart by remember { mutableStateOf(prefs.shareHeartRate) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(s.telemetryIntervalMin, s.telemetryEnabled, current.connectivity.linkState) {
+        val last = if (s.telemetryEnabled) prefs.lastTelemetrySyncMs else prefs.lastSnapshotMs
+        late = OemIntents.detect() == OemIntents.Oem.XIAOMI && current.connectivity.linkState == dev.kinbridge.network.LinkState.ONLINE &&
+            last > 0 && System.currentTimeMillis() - last > 2 * s.telemetryIntervalMin * 60_000
+        onPauseOrDispose { }
+    }
     HousePane(HousePage.PHONE.label, back) {
         Column(Modifier.foundAs(Find.MISSING).padding(top = 6.dp, bottom = 14.dp), Arrangement.spacedBy(4.dp)) {
             Words(
-                if (missing.isEmpty()) "都好，她随时找得到你。" else "还差${Words.howMany(missing.size, "样")}，她才找得到你。",
+                if (late) "后台同步晚了。" else if (missing.isEmpty()) "都好，她随时找得到你。" else "还差${Words.howMany(missing.size, "样")}，她才找得到你。",
                 style = type.title2.copy(fontSize = 23.sp, lineHeight = 32.sp),
             )
             busy.forEach { Note(it) }
+        }
+        if (late) DoorLine("看看自启动", { OemIntents.openAutostart(context) }, note = "已经错过两次同步了")
+        if (s.telemetryEnabled && s.watchLiveHr) SwitchLine("同步手表心率", heart, {
+            heart = it
+            prefs.shareHeartRate = it
+        }, note = "只同步手表传来的读数")
+        if (s.locationMode != LocationMode.OFF && Leave.WHERE.isGiven(given)) {
+            val scope = rememberCoroutineScope()
+            val menus = LocalMenus.current
+            listOf("home" to "家", "office" to "工作地点").forEach { (tag, label) ->
+                var saved by remember(tag) { mutableStateOf(prefs.place(tag)) }
+                DoorLine(label, {
+                    menus.open("把这里记作$label", listOf(200, 500, 1000).map { radius ->
+                        MenuItem("附近 $radius 米", isChosen = saved?.metres == radius) {
+                            scope.launch {
+                                val device = dev.kinbridge.telemetry.DeviceStateCollector.collect(context, false)
+                                val fix = dev.kinbridge.telemetry.LocationCollector.collect(context, prefs, device)
+                                if (fix == null) vm.locationMissing() else {
+                                    prefs.savePlace(tag, fix.lat, fix.lon, radius)
+                                    saved = prefs.place(tag)
+                                }
+                            }
+                        }
+                    } + listOfNotNull(saved?.let { MenuItem("忘掉", isDanger = true) { prefs.forgetPlace(tag); saved = null } }))
+                }, note = saved?.let { "附近 ${it.metres} 米" } ?: "记下现在的位置")
+            }
         }
         missing.forEach { leave ->
             Hair()

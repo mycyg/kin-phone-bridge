@@ -106,6 +106,9 @@ private fun Watching(link: WeChatLink, isLooking: Boolean, now: Long, vm: KinVie
 @Composable
 private fun EventRow(event: WeChatEvent, all: List<WeChatEvent>, isOpen: Boolean, toggle: () -> Unit, now: Long, vm: KinViewModel, talk: (String) -> Unit) {
     var isNaming by remember { mutableStateOf(false) }
+    var adding by remember(event.ref) { mutableStateOf(false) }
+    var saving by remember(event.ref) { mutableStateOf(false) }
+    var pending by remember(event.ref) { mutableStateOf<String?>(null) }
     var isWriting by remember { mutableStateOf(false) }
     var into by remember { mutableStateOf<WeChatEvent?>(null) }
     var isJoining by remember { mutableStateOf(false) }
@@ -118,6 +121,7 @@ private fun EventRow(event: WeChatEvent, all: List<WeChatEvent>, isOpen: Boolean
     fun menu() = listOfNotNull(
         MenuItem(if (isOver) "还没完" else "了结了", GlassIcons.Check) { vm.memories.changeWeChat(event, state = if (isOver) WeChatState.ONGOING else WeChatState.SETTLED) },
         MenuItem("改名", GlassIcons.Pencil) { isNaming = true },
+        MenuItem("补一句", GlassIcons.Pencil) { if (!isOpen) toggle(); adding = true },
         MenuItem("改一改", GlassIcons.Diary) { if (!isOpen) toggle(); isWriting = true },
         joining(all.filter { it.ref != event.ref }, { it.title }) { into = it },
         MenuItem("和她聊聊", GlassIcons.Presence) { talk(event.title) },
@@ -147,6 +151,23 @@ private fun EventRow(event: WeChatEvent, all: List<WeChatEvent>, isOpen: Boolean
         },
     ) {
         val reading = rememberReading(event.ref, vm, isThere = whole.notes.isNotEmpty()) { vm.memories.readWeChatEvent(event.ref) }
+        fun append(note: String) {
+            if (saving) return
+            pending = note
+            saving = true
+            scope.launch {
+                vm.addProgress(whole, note) { pending = null }.join()
+                saving = false
+            }
+        }
+        if (adding) Rewriting("", "补一句", voice, { note ->
+            adding = false
+            note?.let(::append)
+        })
+        pending?.let { note ->
+            Words(note, style = voice)
+            if (!saving) dev.kinbridge.ui.glass.LivingGlassButton("再试一次", { append(note) })
+        }
         val gist = event.text.orEmpty()
         if (isWriting) Rewriting(gist, "改写这件事", voice, { next -> isWriting = false; next?.let { vm.memories.changeWeChat(event, text = it) } })
         else if (gist.isNotEmpty()) Words(gist, style = voice)

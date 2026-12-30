@@ -9,9 +9,20 @@ enum class SaidAct(internal val key: String) { TREASURE("memorable"), HUSH("quie
 
 internal object TalkRequests {
     /** The phone has a way of its own to talk to her; the number of the request is added where the words wait to be sent. */
-    fun say(text: String, replyTo: Long?) = sends("app/chat/send") {
+    fun say(text: String, replyTo: Long?, files: List<dev.kinbridge.ui.Receipt> = emptyList()) = sends("app/chat/send") {
         put("text", text)
         known("replyToSeq", replyTo)
+        if (files.isNotEmpty()) put("attachments", JsonArray(files.map { it.wire() }))
+    }
+    fun opinion(action: String, selection: JsonObject, requestId: String? = null, expert: String? = null,
+                approval: String? = null, allow: Boolean? = null, offset: Int? = null) = sends("chat/second-opinion") {
+        put("action", action)
+        put("sessionId", selection.getValue("sessionId"))
+        if (action == "start" || action == "list") put("selection", selection)
+        known("requestId", requestId)
+        known("specialistId", expert)
+        if (action == "approve") { known("approvalId", approval); known("allow", allow) }
+        if (action == "output") known("offset", offset)
     }
     val elsewhere = reads("elsewhere")
     fun recalled(session: Ref, message: Ref, seq: Long?) = reads("chat/provenance", "sessionId" to session.raw, "messageId" to message.raw, "align" to "lexical")
@@ -30,8 +41,9 @@ internal object TalkRequests {
         more()
     }
     /** What is whispered stays between the two: it goes along each time, because nobody keeps it. */
-    fun whisper(text: String, before: List<ShutterTurnUi>) = sends("chat/ephemeral") {
+    fun whisper(text: String, before: List<ShutterTurnUi>, includeMood: Boolean = true) = sends("chat/ephemeral") {
         put("text", text)
+        put("includeMood", includeMood)
         putJsonArray("history") {
             before.takeLast(20).forEach { turn ->
                 addJsonObject {

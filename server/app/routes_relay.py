@@ -75,6 +75,11 @@ async def _heartbeat(ws: WebSocket, hub: RelayHub, conn_id: str, pong: asyncio.E
         await hub.detach_ws(conn_id)
 
 
+@mac.post("/pair", dependencies=[Depends(require_kin_auth)])
+async def create_pair(request: Request) -> Response:
+    return JSONResponse(request.app.state.relay_hub.create_pair(), headers={"Cache-Control": "no-store"})
+
+
 @mac.websocket("")
 async def mac_socket(websocket: WebSocket) -> None:
     try:
@@ -164,7 +169,7 @@ async def hot_screen(request: Request, sinceRev: int | None = None) -> Response:
         raise HTTPException(404, "No hot screen snapshot available")
     headers = {"ETag": snapshot.etag, "X-Kin-Source": "vps-ephemeral-cache", "Cache-Control": "no-store"}
     tags = [s.strip().removeprefix("W/") for s in request.headers.get("if-none-match", "").split(",")]
-    if sinceRev == snapshot.rev or snapshot.etag in tags or "*" in tags:
+    if snapshot.etag in tags or "*" in tags or ("if-none-match" not in request.headers and sinceRev == snapshot.rev):
         return Response(status_code=304, headers=headers)
     return Response(snapshot.data, media_type="application/json", headers=headers)
 

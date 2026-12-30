@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from .config import Settings
-from .models import CHANNELS
+from .models import CHANNELS, HealthMetrics
 from .routes_phone import require_kin_auth
 from .storage import TelemetryStore, ToyOfflineError, ToySessionHub, iso_age_sec
 
@@ -94,6 +94,14 @@ def _format_toy_state(snap: dict[str, Any]) -> str:
 
 
 STATUS_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "phone_health",
+        "description": "只读最近一次同步的健康数据，缺失项目不作推断。",
+        "annotations": {"readOnlyHint": True},
+        "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
+            "format": {"type": "string", "enum": ["text", "json"], "default": "text"}
+        }},
+    },
     {
         "name": "phone_location",
         "description": "只读查询手机最近同步的位置、定位精度和时效。",
@@ -260,6 +268,32 @@ async def _run_status_tool(
     settings: Settings,
 ) -> tuple[str, bool]:
     now = hub._now()
+    if name == "phone_health":
+        row = await store.get_latest_health_snapshot()
+        result = {"ok": False, "reason": "no_health", "payload": {}}
+        text = "还没同步过健康数据。"
+        if row:
+            age = iso_age_sec(row["captured_at"], now, row["received_at"])
+            metrics = {key: value for key, value in row["payload"].items()
+                       if key in HealthMetrics.model_fields and value is not None}
+            result = {"ok": True, "source": row["source"], "captured_at": row["captured_at"],
+                      "age_sec": age, "stale": age > 86400, "payload": metrics}
+            parts = []
+            for key, label, unit in [
+                ("steps", "步数", "步"), ("restingHeartRate", "静息心率", "次/分"),
+                ("heartRate", "心率", "次/分"), ("oxygenSaturation", "血氧", "%"), ("stress", "压力", ""),
+            ]:
+                item = metrics.get(key)
+                value = item.get("value") if isinstance(item, dict) else item
+                if isinstance(value, (int, float)):
+                    parts.append(f"{label} {value:g}{unit}")
+            if isinstance(metrics.get("sleep"), dict) and isinstance(metrics["sleep"].get("durationMinutes"), int):
+                parts.append("睡眠 " + _format_duration_min(metrics["sleep"]["durationMinutes"]))
+            if isinstance(metrics.get("activity"), dict) and metrics["activity"].get("kind"):
+                parts.append("活动 " + str(metrics["activity"]["kind"]))
+            text = _format_age(now - age, now) + "的记录" + ("（已过期）" if result["stale"] else "")
+            text += "，" + "，".join(parts) + "。" if parts else "里没有可读的指标。"
+        return (json.dumps(result, ensure_ascii=False) if arguments.get("format") == "json" else text), False
     if name == "phone_location":
         max_age = arguments.get("max_age_hours", settings.location_max_age_hours)
         rec = await store.get_latest_location(max_age_hours=max_age, now=now)
@@ -295,6 +329,7 @@ async def _run_status_tool(
                 "ok": True,
                 **_telemetry_times(row, now),
                 "status": {"device": dev},
+                **({"context_tag": row["data"]["context_tag"]} if row["data"].get("context_tag") else {}),
                 "live_hr": snap.get("live_hr"),
             }
             return json.dumps(payload, ensure_ascii=False), False
@@ -528,6 +563,10 @@ async def _handle_mcp_request(
         store: TelemetryStore = request.app.state.store
         hub: ToySessionHub = request.app.state.hub
         if endpoint_kind == "status":
+            if tool_name == "phone_health" and (
+                arguments.keys() - {"format"} or arguments.get("format", "text") not in ("text", "json")
+            ):
+                return _jsonrpc_err(req_id, -32602, "Invalid phone_health arguments")
             if tool_name == "phone_status" and not _valid_status_args(arguments):
                 return _jsonrpc_err(req_id, -32602, "Invalid phone_status arguments")
             if tool_name == "phone_usage" and not _valid_usage_args(arguments):

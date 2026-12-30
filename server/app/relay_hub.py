@@ -8,6 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 import hashlib
 import json
+import secrets
 import struct
 import time
 from uuid import UUID, uuid4
@@ -149,6 +150,7 @@ class RelayHub:
         self._pollers = 0
         self._poll_timeout = settings.relay_ping_interval_sec + settings.relay_pong_timeout_sec
         self._poll_expiry: asyncio.TimerHandle | None = None
+        self._pairs: dict[str, float] = {}
         self._snapshot: HotScreenBundle | None = None
         self._alerts: deque[dict] = deque(maxlen=settings.alert_ring_max_items)
         self._alerts_changed = asyncio.Condition()
@@ -361,6 +363,17 @@ class RelayHub:
             else:
                 stream.finish(None)
 
+    def create_pair(self) -> dict:
+        now = self._now()
+        self._pairs = {c: end for c, end in self._pairs.items() if end > now}
+        code = secrets.token_urlsafe(24)
+        self._pairs[code] = now + 300
+        return {"code": code, "expiresIn": 300}
+
+    def consume_pair(self, code: str) -> bool:
+        # No await between lookup and removal on the ASGI loop.
+        return self._pairs.pop(code, 0) > self._now()
+
     def update_hot_screen(self, bundle: dict) -> None:
         model = HotScreenBundleIn.model_validate(bundle)
         data = model.model_dump_json(by_alias=True, exclude_unset=True).encode("utf-8")
@@ -375,6 +388,19 @@ class RelayHub:
         etag = model.etag or '"' + hashlib.sha256(data).hexdigest() + '"'
         if any(ord(c) < 32 or ord(c) > 126 for c in etag):
             raise ValueError("Invalid ETag")
+        previous = self.get_hot_screen()
+        if previous:
+            def business(raw):
+                return {k: v for k, v in json.loads(raw).items() if k not in ("rev", "etag", "capturedAt")}
+
+            if business(data) == business(previous.data):
+                etag = previous.etag
+            elif etag == previous.etag:
+                etag = '"' + hashlib.sha256(data).hexdigest() + '"'
+            if model.etag and model.etag != etag:
+                data = json.dumps({**json.loads(data), "etag": etag}, ensure_ascii=False, separators=(",", ":")).encode()
+                if len(data) > self.settings.hot_screen_max_bytes:
+                    raise ValueError("Hot screen too large")
         self._snapshot = HotScreenBundle(model.rev, etag, self._now(), data)
 
     def get_hot_screen(self) -> HotScreenBundle | None:

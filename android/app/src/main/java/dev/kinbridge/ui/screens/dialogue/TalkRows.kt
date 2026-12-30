@@ -1,6 +1,8 @@
 package dev.kinbridge.ui.screens.dialogue
 
 import androidx.compose.runtime.Immutable
+import dev.kinbridge.ui.str
+import kotlinx.serialization.json.*
 import dev.kinbridge.ui.ChatTurnUi
 import dev.kinbridge.ui.DialogueState
 import dev.kinbridge.ui.ShutterTurnUi
@@ -80,10 +82,22 @@ internal fun rowsOf(talk: DialogueState, isReached: Boolean, zone: ZoneId, said:
     }
 }
 
+internal fun TalkRow.Hers.withReply(reply: dev.kinbridge.network.Writing?) =
+    if (reply == null || !isLive || isWhisper) this else copy(words = plain(dev.kinbridge.ui.displayText(reply.wire, emptyMap())))
+
 private fun mine(turn: ChatTurnUi, isWaiting: Boolean): TalkRow.Mine {
+    val files = turn.attachmentsJson?.let { raw ->
+        (Json.parseToJsonElement(raw) as? JsonArray)?.mapNotNull {
+            val entry = it as? JsonObject ?: return@mapNotNull null
+            val image = entry.str("type") == "image" || "image" in entry || entry.str("mediaType", "mime")?.startsWith("image/") == true
+            val meta = (entry[if (image) "image" else "file"] as? JsonObject) ?: entry
+            val name = meta.str("name", "filename", "fileName")
+            listOfNotNull(if (image) "图片" else "文件", name?.substringAfterLast('/')).joinToString(" · ")
+        }
+    }.orEmpty()
     val carried = apart(turn.text)
     val way = if (turn.status == "FAILED") Way.LOST else if (turn.status == "PENDING" && isWaiting) Way.ON_ITS_WAY else Way.THERE
-    return TalkRow.Mine(turn.id, turn, carried?.words ?: turn.text, carried, way)
+    return TalkRow.Mine(turn.id, turn, (files + (carried?.words ?: turn.text)).joinToString("\n").trim(), carried, way)
 }
 
 /** What she says without the traces of a program in it. */

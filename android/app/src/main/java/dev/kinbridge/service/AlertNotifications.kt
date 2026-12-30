@@ -16,6 +16,16 @@ import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.openKinIntent
 
 object AlertNotifications {
+    @Volatile private var viewing: String? = null
+    internal val unread = kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>())
+
+    @Synchronized
+    fun viewing(prefs: AppPrefs, target: String?) {
+        viewing = target
+        if (target != null) prefs.unreadTargets = prefs.unreadTargets - target
+        unread.value = prefs.unreadTargets
+    }
+
     private const val STUDIO = "kin_studio_approval"
     private const val PROACTIVE = "kin_proactive"
 
@@ -54,8 +64,13 @@ object AlertNotifications {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         for (alert in alerts.drop(index + 1)) {
-            if (allowed) {
-                val studio = alert.kind in setOf("approval", "question", "task_completed", "task_done")
+            val studio = alert.kind in setOf("approval", "question", "task_completed", "task_done")
+            val target = if (studio) alert.targetId ?: "studio" else "dialogue"
+            if (target != viewing) {
+                prefs.unreadTargets = prefs.unreadTargets + target
+                unread.value = prefs.unreadTargets
+            }
+            if (allowed && target != viewing && manager.areNotificationsEnabled()) {
                 val channel = if (studio) STUDIO else PROACTIVE
                 val title = if (studio) "Kin 工作室" else "Kin"
                 val generic = says(alert)
@@ -74,6 +89,11 @@ object AlertNotifications {
                     .setContentTitle(title).setContentText(text)
                     .setContentIntent(open).setAutoCancel(true)
                 val builder = notification(hint ?: generic)
+                if (studio) builder.setGroup("work:$target").setGroupSummary(true).setOnlyAlertOnce(true)
+                if (manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                    prefs.lastAlertId = alert.alertId
+                    continue
+                }
                 if (alert.tainted || prefs.lockscreenRedactProactive) {
                     builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(notification(generic).build())
                 } else {

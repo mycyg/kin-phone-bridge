@@ -48,18 +48,20 @@ class TelemetryWorker(
 
     override suspend fun doWork(): Result {
         val prefs = AppPrefs(applicationContext)
-        if (!prefs.telemetryEnabled || !prefs.isConfigured()) return Result.success()
-
-        val snapshot = buildSnapshot(applicationContext, prefs)
+        if (!prefs.isConfigured()) return Result.success()
         val client = BridgeClient(prefs)
-        val upload = client.uploadPhoneTelemetry(snapshot)
         val since = prefs.lastAlertId
         client.fetchAlerts(since).onSuccess { response ->
             AlertNotifications.deliver(applicationContext, prefs, since, response.alerts)
         }
         val app = KinBridgeApp.from(applicationContext)
-        if (!app.container.twoTierSyncManager.syncHotScreen().getOrDefault(false)) WidgetUpdater.updateAll(app)
-        return upload.fold(
+        val changed = app.container.twoTierSyncManager.syncHotScreen().getOrDefault(false)
+        if (!changed && since != prefs.lastAlertId) WidgetUpdater.updateAll(app)
+        if (!prefs.telemetryEnabled) return Result.success()
+        val snapshot = buildSnapshot(applicationContext, prefs)
+        if (!prefs.telemetryEnabled) return Result.success()
+        client.uploadHealthIfAvailable().onFailure { android.util.Log.w("KinHealth", "健康数据没同步", it) }
+        return client.uploadPhoneTelemetry(snapshot).fold(
             onSuccess = {
                 prefs.lastTelemetrySyncMs = System.currentTimeMillis()
                 prefs.lastTelemetryResult = "同步好了，电量 ${snapshot.device.batteryPct}%"
@@ -86,9 +88,12 @@ class TelemetryWorker(
                 blacklist = prefs.blacklistedPackages,
                 nowMs = nowMs,
             )
-            val fix = LocationCollector.collect(context, prefs, device, nowMs)
+            var moving = false
+            val fix = LocationCollector.collect(context, prefs, device, nowMs) { moving = it }
             // Collection may have waited for GPS or geocoding while sharing was turned off.
-            return phoneSnapshot(capturedAt, device, usage, prefs.locationMode, LocationCollector.hasPermission(context), fix)
+            val snapshot = phoneSnapshot(capturedAt, device, usage, prefs.locationMode, LocationCollector.hasPermission(context), fix)
+            return snapshot.copy(contextTag = dailyContext(device, java.time.LocalTime.now().hour, snapshot.location,
+                prefs.place("home"), prefs.place("office"), moving && snapshot.location != null))
         }
 
         fun schedule(context: Context, intervalMinutes: Long) {

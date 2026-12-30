@@ -24,6 +24,7 @@ data class NewTask(
     val independent: Boolean = false,
     val tier: Tier? = null,
     val configVersion: Int? = null,
+    val seedReceipts: List<String> = emptyList(),
 )
 
 internal object StudioRequests {
@@ -51,6 +52,7 @@ internal object StudioRequests {
     }
     private fun about(route: String, task: WorkTask, more: JsonObjectBuilder.() -> Unit = {}) = about(route, task.ref.raw, task.generation, more)
 
+    fun resume(task: WorkTask) = about("work/resume", task) { put("requestId", java.util.UUID.randomUUID().toString()) }
     fun stop(task: WorkTask) = about("work/stop", task)
     fun away(task: WorkTask, away: Boolean) = about("work/archive", task) { put("archived", away) }
     fun rename(task: WorkTask, name: String) = about("work/rename", task) { put("label", name) }
@@ -104,6 +106,7 @@ internal object StudioRequests {
 
     fun launch(new: NewTask, request: String) = sends("work/launch") {
         put("task", new.task)
+        if (new.seedReceipts.isNotEmpty()) words("seedReceipts", new.seedReceipts)
         put("round", if (new.independent) "apart" else "together")
         known("expectedConfigVersion", new.configVersion)
         new.tier?.let { tier ->

@@ -86,7 +86,7 @@ class KinSectionsTest {
             ShutterTurnUi("assistant", "仅显示", ref)
         val body = TalkRequests.whisper("本次提问", history).body!!
         val turns = body.rows("history")
-        assertEquals(setOf("text", "history"), body.keys)
+        assertEquals(setOf("text", "history", "includeMood"), body.keys)
         assertEquals("本次提问", body.str("text"))
         assertEquals(20, turns.size)
         assertEquals("3", turns.first().str("text"))

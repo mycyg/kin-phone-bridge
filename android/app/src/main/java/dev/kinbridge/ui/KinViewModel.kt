@@ -58,6 +58,13 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     private var roomPoll: Job? = null
     private var shutter: Job? = null
     private var chat: Job? = null
+    private fun attachments() = Attachments(viewModelScope, app.contentResolver, app.cacheDir, relay) {
+        db.chatMessageDao().activeSession() ?: current.dialogue.session?.raw
+            ?: payload(relay.getJson("app/chat/history", mapOf("limit" to "1"))).str("sessionId")
+    }
+    internal val chatFiles = attachments()
+    internal val studioFiles = attachments()
+    internal val liveReply = container.transport.streaming.asStateFlow()
     private var chatId: String? = null
 
     private val host = object : Host {
@@ -110,6 +117,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     private fun pages(change: AlmanacState.() -> AlmanacState) = mutable.update { it.copy(almanac = it.almanac.change()) }
     private fun error(message: String?) = mutable.update { it.copy(error = message) }
     fun clearError() = error(null)
+    fun locationMissing() { notices.tryEmit("没找到当前位置，再试一次") }
     fun microphoneDenied() { notices.tryEmit("请允许录音后再试") }
 
     private fun runAction(doing: Doing = Doing.ACT, block: suspend () -> Unit) = viewModelScope.launch {
@@ -145,8 +153,9 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             foreground.collectLatest { active ->
                 if (!active) return@collectLatest
-                combine(db.chatMessageDao().observe(), container.transport.streaming) { rows, stream -> rows to stream }
-                    .collectLatest { (rows, stream) -> renderDialogue(rows, stream) }
+                combine(db.chatMessageDao().observe(), liveReply.map { it?.requestId }.distinctUntilChanged()) { rows, id ->
+                    rows.filterNot { id != null && it.status == "STREAMING_PARTIAL" && it.clientRequestId == id }
+                }.distinctUntilChanged().collectLatest { renderDialogue(it) }
             }
         }
     }
@@ -154,6 +163,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     fun onForeground() {
         if (foreground.value) return
         foreground.value = true
+        updateViewing()
         settings { readSettings(this) }
         ticker = viewModelScope.launch {
             while (isActive) {
@@ -166,12 +176,28 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
                 delay(1_000)
             }
         }
-        restartRoomPoll()
-        refreshTab()
+        viewModelScope.launch {
+            kotlinx.coroutines.android.awaitFrame()
+            if (!foreground.value) return@launch
+            restartRoomPoll()
+            refreshTab()
+            relay.pendingOperations().forEach { (key, id) ->
+                runAction(Doing.READ) {
+                    val result = relay.resumeOperation(key, id)
+                    val route = key.substringBefore('|')
+                    if (route == "impressions/refresh") {
+                        val person = key.substringAfterLast('|')
+                        pages { copy(impressionRefresh = impressionRefresh.toPersistentMap().put(person, result.parseImpressionRefresh(person.ifBlank { null }))) }
+                    } else mutable.update(understood(route, result))
+                    refreshTab()
+                }
+            }
+        }
     }
 
     fun onBackground() {
         foreground.value = false
+        updateViewing()
         roomPoll?.cancel()
         ticker?.cancel()
         closeShutter()
@@ -188,6 +214,14 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND) {
+            closeShutter()
+            selectTab(KinTab.PRESENCE)
+            talk(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.takeIf { it.scheme == "content" }?.let(chatFiles::pick)
+            return
+        }
         val target = intent?.getStringExtra(EXTRA_OPEN_TAB)?.lowercase() ?: return
         closeShutter()
         closeProvenance()
@@ -269,7 +303,6 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         when (current.selectedTab) {
             KinTab.PRESENCE -> {
                 load("home", "rhythm", "ambient", "owner-state")
-                load(StudioRequests.list)
                 selectDate(LocalDate.now(), ahead = true)
             }
             KinTab.ALMANAC -> when (current.almanac.subTab) {
@@ -343,6 +376,17 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(presence = it.presence.copy(dayTimeline = it.presence.dayTimeline.copy(scrubHour = hour)))
     }
 
+    internal suspend fun sleepHistory(): Pair<String?, List<TidyItem>> {
+        val last = payload(relay.getJson("memory/sleep/last"))
+        val archive = payload(relay.getJson("memory/sleep/archive"))
+        val items = archive.rows("items").mapNotNull { row ->
+            val id = row.str("archive_id") ?: return@mapNotNull null
+            if (!row.flag("restorable")) return@mapNotNull null
+            TidyItem(Ref(row.str("original_id") ?: id), row.str("content") ?: return@mapNotNull null, null, Ref(id))
+        }
+        return last.int("examined")?.let { "上次看过 ${it} 条记忆" } to items
+    }
+
     fun closeCreation() = pages { copy(activeCreation = null) }
     fun closeWorkFile() = work { copy(filePreview = null) }
     fun clearSpeech() = dialogue { copy(speech = null) }
@@ -380,6 +424,12 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     fun openCreation(path: String) = load(reads("creations/file", "path" to path))
     fun recall(query: String) = memories.search(query)
 
+    internal suspend fun opinion(ask: Ask): JsonObject {
+        val active = db.chatMessageDao().activeSession() ?: current.dialogue.session?.raw
+        if (active == null || active != ask.told["sessionId"]) throw Said("已经换了对话")
+        return post(ask)
+    }
+
     private suspend fun post(ask: Ask): JsonObject {
         val result = payload(relay.postJson(ask.route, (ask.body ?: emptyObject).toString()))
         // Some refusals come with a friendly number.
@@ -390,6 +440,20 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         return result
     }
 
+    fun addProgress(event: WeChatEvent, note: String, done: () -> Unit) = runAction(Doing.SEND) {
+        try {
+            if (event.revision == null) throw RelayException.Conflict("{}")
+            post(MemoryRequests.progress(event, note))
+            done()
+        } catch (_: RelayException.Conflict) {
+            throw Said("这件事有新进展，看过再补一句")
+        } finally {
+            memories.readWeChatEvent(event.ref)
+        }
+    }
+
+    fun resumeWork(task: WorkTask) = roomAction(StudioRequests.resume(task))
+
     fun refreshImpressions(personId: String) {
         val status = current.almanac.impressionRefresh[personId] ?: ImpressionRefreshUi()
         if (status.running) return
@@ -399,7 +463,10 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         record(status.copy(running = true, failedReason = null, message = null))
         viewModelScope.launch {
             val response = networkResult {
-                val ask = PeopleRequests.refresh(Ref(personId))
+                relay.pendingOperations().entries.firstOrNull { (key, _) ->
+                    key.startsWith("impressions/refresh|") && key.substringAfterLast('|') == personId
+                }?.let { return@networkResult relay.resumeOperation(it.key, it.value) }
+                val ask = PeopleRequests.refresh(personId.takeIf(String::isNotBlank)?.let(::Ref))
                 payload(relay.postJson(ask.route, ask.body.toString())).ifEmpty { throw IOException("Empty answer to impressions/refresh") }
             }.getOrElse {
                 val msg = if (it.isStillAtIt()) Words.stillAtIt else Words.sayError(it)
@@ -419,29 +486,34 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     fun replyDiary(id: String, text: String) { shelf.answerDiary(Ref(id), text) }
     fun openLetter(id: String) = shelf.open(Ref(id))
 
-    fun setDetent(detent: DialogueDetent) = dialogue { copy(detent = detent) }
+    private fun updateViewing() {
+        AlertNotifications.viewing(prefs, when {
+            !foreground.value -> null
+            current.dialogue.detent != DialogueDetent.PEEK -> "dialogue"
+            current.selectedTab == KinTab.STUDIO -> studio.selectedTaskId ?: "studio"
+            else -> null
+        })
+    }
+    fun setDetent(detent: DialogueDetent) {
+        dialogue { copy(detent = detent) }
+        updateViewing()
+    }
 
     /** Opens the conversation. [about] goes along with the first words; sent as it is, it is the message. */
     fun talk(about: String? = null) {
         if (about != null) closeShutter()
         dialogue { copy(detent = if (detent == DialogueDetent.PEEK) DialogueDetent.HALF else detent, broughtUp = about) }
+        updateViewing()
     }
     fun taken() = dialogue { copy(broughtUp = null) }
 
-    private suspend fun renderDialogue(rows: List<ChatMessageEntity>, stream: Writing?) {
-        val wire = stream?.wire.orEmpty()
-        val keys = (rows.asSequence().map { it.text } + wire)
+    private suspend fun renderDialogue(rows: List<ChatMessageEntity>) {
+        val keys = rows.asSequence().map { it.text }
             .flatMap { KIN_REF_REGEX.findAll(it).map { match -> match.value } }.distinct().toList()
         fun display(values: Map<String, String>) {
             if (!foreground.value) return
-            val messages = rows.filterNot {
-                it.status == "STREAMING_PARTIAL" && stream != null && it.clientRequestId == stream.requestId
-            }.map { it.turn(displayText(it.text, values)) }.toMutableList()
-            val bubble = displayText(wire, values)
-            val did = stream?.let { Words.toolsSay(it.tools) }
-            if (stream != null && bubble.isNotBlank() && messages.none { it.role == "assistant" && it.requestId == stream.requestId })
-                messages += ChatTurnUi(stream.requestId, "assistant", bubble, "STREAMING", did = did)
-            dialogue { copy(messages = messages.toImmutableList(), streamingText = bubble, doing = did) }
+            val messages = rows.map { it.turn(displayText(it.text, values)) }.toImmutableList()
+            dialogue { copy(messages = messages, session = rows.lastOrNull { it.sessionId != null }?.sessionId?.let(::Ref) ?: session) }
         }
         display(emptyMap())
         if (keys.isNotEmpty()) networkResult { refs.resolveAll(keys) }.onSuccess { display(it) }
@@ -459,18 +531,22 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Says something, or, with [replyTo], answers one thing that was said. */
     fun sendMessage(text: String, replyTo: ChatTurnUi? = null) {
-        if (text.isBlank()) return
+        if (text.isBlank() && chatFiles.ready.isEmpty()) return
         if (current.dialogue.shutterActive) {
             sendWhisper(text)
             return
         }
-        if (chat?.isActive == true) return
+        if (chat?.isActive == true || chatFiles.blocked) return
+        val files = chatFiles.ready
         val id = UUID.randomUUID().toString()
         chatId = id
         dialogue { copy(sending = true) }
         chat = runAction(Doing.SEND) {
             try {
-                val ask = TalkRequests.say(text, replyTo?.sessionSeq)
+                val active = if (files.isEmpty()) null else db.chatMessageDao().activeSession() ?: current.dialogue.session?.raw
+                if (active != null && files.any { it.session != active }) throw Said("对话变了，重新选一下附件")
+                val ask = TalkRequests.say(text, replyTo?.sessionSeq, files)
+                chatFiles.clear()
                 outbox.enqueueAndSend("CHAT_SEND", ask.route, ask.body.toString(), existingRequestId = id)
                 if (db.outboxDao().get(id) == null) sync.reconcileChatSince()
             } finally {
@@ -528,6 +604,8 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleMood() = dialogue { copy(includeMood = !includeMood) }
+
     fun openShutter() {
         if (!foreground.value) return
         if (current.dialogue.voiceRecording) recordVoice(false)
@@ -537,7 +615,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     fun sendWhisper(text: String) {
         if (!current.dialogue.shutterActive || text.isBlank()) return
         if (!foreground.value || shutter?.isActive == true) return
-        val ask = TalkRequests.whisper(text, current.dialogue.shutterMessages)
+        val ask = TalkRequests.whisper(text, current.dialogue.shutterMessages, current.dialogue.includeMood)
         dialogue { copy(shutterSending = true, shutterMessages = (shutterMessages + ShutterTurnUi("user", text)).toImmutableList()) }
         shutter = runAction(Doing.SEND) {
             val reply = ReplyStream()
@@ -562,7 +640,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         shutter?.cancel()
         shutter = null
         if (current.dialogue.shutterActive) refs.clear()
-        dialogue { copy(shutterActive = false, shutterSending = false, shutterMessages = persistentListOf(), shutterStreaming = "") }
+        dialogue { copy(includeMood = true, shutterActive = false, shutterSending = false, shutterMessages = persistentListOf(), shutterStreaming = "") }
     }
 
     fun showProvenance(seq: Long) { turn(seq)?.let(talk::recalled) }
@@ -643,6 +721,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     private fun watching(id: String) = foreground.value && current.selectedTab == KinTab.STUDIO && studio.selectedTaskId == id
 
     private fun restartRoomPoll() {
+        updateViewing()
         roomPoll?.cancel()
         val id = studio.selectedTaskId ?: return
         if (!watching(id) || !prefs.isConfigured()) return
@@ -653,6 +732,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
                         error(Words.sayError(it, Doing.READ))
                     }
                 }
+                if (task(id)?.state == TaskState.DONE) break
                 delay(2_500)
             }
         }
@@ -811,11 +891,14 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             blacklist = blacklistedPackages.toImmutableSet(), permissions = KeepAlivePermissions.check(app))
     }
 
-    fun importRelayConfigJson(raw: String) = runAction(Doing.SAVE) {
-        val config = payload(raw)
-        val url = config.str("url", "baseUrl").orEmpty()
-        val secret = config.str("token", "phoneToken").orEmpty()
-        persistSettings(current.settings.copy(baseUrl = url, phoneToken = secret, tlsPin = config.str("tlsPinSha256", "pin", "tlsPin").orEmpty()))
+    fun importRelayConfigJson(raw: String, address: String = current.settings.baseUrl, fingerprint: String = current.settings.tlsPin) = runAction(Doing.SAVE) {
+        val config = if (raw.trim().startsWith("{")) payload(raw) else buildJsonObject { put("code", raw.trim()) }
+        val url = (config.str("url", "baseUrl") ?: address).trim().trimEnd('/')
+        val pin = config.str("tlsPinSha256", "pin", "tlsPin") ?: fingerprint.takeIf { url == address.trimEnd('/') }.orEmpty()
+        val secret = config.str("code", "pairingCode")?.let {
+            networkResult { bridge.redeemPair(url, pin, it) }.getOrElse { throw Said("配对没成功，再看一眼地址和配对码") }
+        } ?: config.str("token", "phoneToken").orEmpty()
+        persistSettings(current.settings.copy(baseUrl = url, phoneToken = secret, tlsPin = pin), verify = true)
         notices.emit("带进来了")
     }
 
@@ -830,10 +913,13 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveSettings(value: SettingsState) = runAction(Doing.SAVE) { persistSettings(value) }
 
-    private suspend fun persistSettings(value: SettingsState) {
+    private suspend fun persistSettings(value: SettingsState, verify: Boolean = false) {
         val old = current.settings
         val relayChanged = value.baseUrl != old.baseUrl || value.phoneToken != old.phoneToken || value.tlsPin != old.tlsPin
-        if (relayChanged) {
+        if (relayChanged || verify) {
+            if (old.baseUrl.isNotBlank() && old.baseUrl.trimEnd('/') != value.baseUrl.trimEnd('/') &&
+                (db.outboxDao().observe().first().isNotEmpty() || prefs.operations.isNotEmpty()))
+                throw Said("还有没送完的消息或任务，等送完再换地址")
             if (!value.validRelayConfig()) throw Said("请检查中转地址、访问密钥和证书指纹")
             networkResult { bridge.verifyPairing(value.baseUrl, value.phoneToken.trim(), value.tlsPin) }
                 .onFailure {
@@ -843,6 +929,14 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         }
         with(prefs) {
             if (relayChanged) {
+                if (old.baseUrl.trimEnd('/') != value.baseUrl.trimEnd('/')) {
+                    chatFiles.clear()
+                    studioFiles.clear()
+                    lastHotScreenEtag = null
+                    lastHotScreenRev = 0
+                    lastAlertId = null
+                    unreadTargets = emptySet()
+                }
                 baseUrl = value.baseUrl
                 phoneToken = value.phoneToken.trim()
                 tlsPinSha256 = value.tlsPin
@@ -868,7 +962,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
                 TelemetryWorker.syncNow(app)
             }
             if (relayChanged || value.telemetryEnabled != old.telemetryEnabled || value.telemetryIntervalMin != old.telemetryIntervalMin) {
-                if (telemetryEnabled && isConfigured()) TelemetryWorker.schedule(app, telemetryIntervalMin) else TelemetryWorker.cancel(app)
+                if (isConfigured()) TelemetryWorker.schedule(app, telemetryIntervalMin) else TelemetryWorker.cancel(app)
             }
         }
         settings { readSettings(this) }
@@ -928,7 +1022,7 @@ internal fun StudioState.withUnsealedBatch(id: String, batchId: String, expected
 
 /** A turn as it was written down, with the words [shown] for what it holds. */
 internal fun ChatMessageEntity.turn(shown: String) = ChatTurnUi(localId, role, shown, status, sessionSeq, createdAtMs, clientRequestId, messageId?.let(::Ref), sessionId?.let(::Ref),
-    tools?.lines()?.let { names -> Words.toolsSay(names.map { it to emptyObject }) })
+    tools?.lines()?.let { names -> Words.toolsSay(names.map { it to emptyObject }) }, kind, blocksJson, attachmentsJson)
 
 private val partialRef = Regex("@kin-ref:[0-9a-fA-F]{0,31}(?![0-9a-fA-F])")
 internal fun displayText(wire: String, values: Map<String, String>): String =
@@ -937,7 +1031,7 @@ internal fun displayText(wire: String, values: Map<String, String>): String =
 internal suspend fun JsonObject.applyImpressionRefresh(
     personId: String, record: (ImpressionRefreshUi) -> Unit, reload: suspend () -> Unit,
 ) {
-    val result = parseImpressionRefresh(personId)
+    val result = parseImpressionRefresh(personId.takeIf(String::isNotBlank))
     record(result)
     if (result.failedReason != null && result.batchesRun == 0 && rows("refreshed").isEmpty()) return
     networkResult { reload() }.onFailure {
