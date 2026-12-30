@@ -16,11 +16,13 @@ const bundle = await build({
     contents: "export * from './src/client/lg/views/lg-fetch.ts'; export { tellAttempt } from './src/client/steward/work-helpers.ts'",
     resolveDir: fileURLToPath(web), loader: 'ts',
   },
-  bundle: true, write: false, format: 'cjs', platform: 'node', logLevel: 'error',
+  bundle: true, write: false, format: 'cjs', platform: 'node', logLevel: 'error', external: ['react', 'react-dom'],
 })
 const loaded = { exports: {} }
 globalThis.window ??= new EventTarget()
-new Function('module', 'exports', 'require', bundle.outputFiles[0].text)(loaded, loaded.exports, createRequire(new URL('package.json', web)))
+const baseRequire = createRequire(new URL('package.json', web))
+const stubRequire = (id) => (id === 'react' || id === 'react-dom' ? {} : baseRequire(id))
+new Function('module', 'exports', 'require', bundle.outputFiles[0].text)(loaded, loaded.exports, stubRequire)
 const w = loaded.exports
 
 let sent
@@ -203,7 +205,7 @@ const table = {
   'unhush what was said': () => w.postChatMessageMemory({ sessionId: 'app', messageId: 'msg_1', action: 'unquiet' }),
   'forget what was said': () => w.postChatMessageMemory({ sessionId: 'app', messageId: 'msg_1', action: 'delete' }),
   'correct what was said': () => w.postChatMessageMemory({ sessionId: 'app', messageId: 'msg_1', action: 'correct', correction: '是周四' }),
-  'whisper': () => w.streamEphemeralChat({ text: '睡不着', history: [{ role: 'user', text: '在吗' }, { role: 'assistant', text: '在' }] }, {}),
+  'whisper': () => w.streamEphemeralChat({ text: '睡不着', includeMood: true, history: [{ role: 'user', text: '在吗' }, { role: 'assistant', text: '在' }] }, {}),
   'read out': () => w.previewVoice({ text: '晚安' }),
   'try a voice': () => w.previewVoice({ text: '晚安', voiceId: 'tide' }),
 

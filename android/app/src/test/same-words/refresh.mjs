@@ -13,8 +13,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const web = process.argv[2] ? pathToFileURL(resolve(process.argv[2]) + '/') : new URL('../../../../../web/', import.meta.url)
 const { build } = createRequire(new URL('package.json', web))('esbuild')
+const stubReact = { name: 'stub-react', setup(b) {
+  b.onResolve({ filter: /^react(-dom)?$/ }, () => ({ path: 'react', namespace: 'stub' }))
+  b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const useCallback=()=>{}, useEffect=()=>{}, useRef=()=>({}), useState=()=>[]; export default {}' }))
+} }
 async function load(path) {
-  const bundle = await build({ entryPoints: [fileURLToPath(new URL(path, web))], bundle: true, write: false, format: 'esm', platform: 'node' })
+  const bundle = await build({ entryPoints: [fileURLToPath(new URL(path, web))], bundle: true, write: false, format: 'esm', platform: 'node', plugins: [stubReact] })
   return import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 }
 const w = await load('src/client/lg/words.ts'), { mayRepeat } = await load('src/client/lg/views/studio/room/asks.ts')

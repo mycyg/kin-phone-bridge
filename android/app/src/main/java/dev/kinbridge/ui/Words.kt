@@ -273,8 +273,8 @@ object Words {
         "apikey app appraisal approval archived ask asked-to-wait asleep assistant attachment attempt-in-progress audit aurora auto autonomous available awake " +
         "away balanced blocked bottom boundary brokered calm cancel cancelled candidate center chat checkpoint chime chose-to-wait classic claude-cli clear " +
         "coarse codex-cli commander-full company complete completed completion configuration-error confirm-delivered confirm-not-delivered conflict connected " +
-        "connecting contact correct craft create creation creations creative_preferences custom cycle daily danger-full-access dark darkroom dated_cue days " +
-        "deferred delete deleted deny design diary direct disabled dismiss diverge documented doing done draft-decision draft-failed dream dreams drive dry-run " +
+        "connecting connection-retrying contact correct craft create creation creations creative_preferences custom cycle daily danger-full-access dark darkroom dated_cue days " +
+        "deepseek deferred delete deleted deny design diary direct disabled dismiss diverge documented doing done draft-decision draft-failed dream dreams drive dry-run " +
         "due_unconfirmed easing emotion-driven empty ended ending energy enough-today enrichment env error escalate established event exact_duplicate expired " +
         "explicit exploration_preferences explore expression_habits fact failed fallback fine frosted full-home gate gathered glacier glass google graphite " +
         "group habit habits heartbeat held high human-approve humor hybrid idle imagined in_progress inactive inferred interests internal_thought interrupted " +
@@ -283,12 +283,12 @@ object Words {
         "needs-review needs_review needs_revision no-actionable-desire none normal not-acquainted nothing-new notice now observed off offline ok ongoing online " +
         "open open-meteo openai deepseek-foreground-priority opened qweather outing own owner owner_edited pages parked partial pass passed paused pending " +
         "people period permission-denied persistent phone phone-bridge plan polish poll predicted preference preflight preparation presence proactive-off " +
-        "promise provisioning qr query question queued quiet quiet-hours quota-exhausted rate-limit reachable ready recall recent reconnecting " +
+        "promise provisioning qr query question queued quiet quiet-hours quota-exhausted quota-limited rate-limit reachable ready recall recent reconnecting " +
         "relationship_style relay reminder reply resolved resting retire retry review revoked rhythm rhythm_preferences right routine running dsh-route " +
         "safe-auto sage sakura saver sealed self self_description sent settings settling sharing_preferences skipped sky feishu solid source-han specialist " +
         "stalled starting steady stella step still stopped stranger strict studio style swarm system task tech wechat temperament terracotta moect_sqlite " +
-        "wx4_dir wxr_sqlite wx4_sqlcipher tide timeout tool top traits turn ultra unconfirmed unique unknown unquiet update user value values via-kin vigilance " +
-        "waited waiting waiting-for-reply waking wanted warn watch weekly wenkai window wish withdrawn withheld work workspace-watch workspace-write " +
+        "wxr_sqlite tide timeout tool top traits turn ultra unconfirmed unique unknown unquiet update user value values via-kin vigilance " +
+        "waited waiting waiting-for-reply waiting-input waiting-permission waiting-slot waiting-workspace waking wanted warn watch weekly wenkai window wish withdrawn withheld work workspace-watch workspace-write " +
         "worktree_merge_conflict wss xhigh yolo you").split(' ').toSet()
 
     /** Marks where something was put in, until the spaces around it are settled. */
