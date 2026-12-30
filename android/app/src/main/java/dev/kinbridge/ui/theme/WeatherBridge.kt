@@ -1,5 +1,6 @@
 package dev.kinbridge.ui.theme
 
+import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.scene.*
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -21,12 +22,12 @@ fun weather35ToSlug(raw: String?): WeatherSlug =
 fun slugToWeather35(slug: WeatherSlug): String = weatherNames[slug.ordinal]
 
 private val scenes = mapOf(
-    SceneId.SPRING_1 to ("蒲公英原野" to "柔光漫过新草，蒲公英的种子乘风远去。"),
-    SceneId.SPRING_2 to ("樱色微风" to "樱花轻轻落下，树影里透着粉色的光。"),
-    SceneId.SUMMER_1 to ("林中溪流" to "溪水流过树荫，叶隙间漏下点点日光。"),
-    SceneId.SUMMER_2 to ("萤火夏夜" to "暮色沉进林间，萤火沿着水岸亮起。"),
-    SceneId.AUTUMN_1 to ("银杏大道" to "金黄的银杏叶随风打转，落满长街。"),
-    SceneId.WINTER_1 to ("冰封的湖" to "雪落在湖面上，冰层映着清冷的天光。"),
+    SceneId.SPRING_1 to ("蒲公英小径" to "柔光漫过新草，蒲公英的种子乘风远去。"),
+    SceneId.SPRING_2 to ("春风花野" to "樱花轻轻落下，树影里透着粉色的光。"),
+    SceneId.SUMMER_1 to ("林间清溪" to "溪水流过树荫，叶隙间漏下点点日光。"),
+    SceneId.SUMMER_2 to ("白桦林道" to "暮色沉进林间，萤火沿着水岸亮起。"),
+    SceneId.AUTUMN_1 to ("银杏长廊" to "金黄的银杏叶随风打转，落满长街。"),
+    SceneId.WINTER_1 to ("雪湖灯火" to "雪落在湖面上，冰层映着清冷的天光。"),
 )
 val SceneId.labelZh get() = scenes.getValue(this).first
 val SceneId.descriptionZh get() = scenes.getValue(this).second
@@ -69,20 +70,14 @@ internal fun epochMillis(value: String?): Long? = value?.trim()?.let {
 
 fun formatCountdownZh(targetIsoOrMs: String?, nowMs: Long): String? {
     val target = epochMillis(targetIsoOrMs) ?: return null
-    val seconds = (target - nowMs + 999) / 1000
-    return when {
-        seconds <= 0 -> "现在"
-        seconds < 60 -> "${seconds}秒后"
-        seconds < 3600 -> "${seconds / 60}分钟后"
-        seconds < 86400 -> "${seconds / 3600}小时${seconds / 60 % 60}分钟后"
-        else -> "${seconds / 86400}天${seconds / 3600 % 24}小时后"
-    }
+    // What is overdue happens any moment; it is not 三天前.
+    return Words.sayIn(target.coerceAtLeast(nowMs), nowMs)
 }
 
 data class NextThinkItem(val kind: String, val label: String, val targetMs: Long, val countdown: String)
 internal val thinkLabels = mapOf(
     "review" to "回顾", "daily" to "日常", "enrichment" to "充实自己",
-    "preparation" to "准备", "contact" to "联系小光", "wander" to "漫游",
+    "preparation" to "准备", "contact" to "主动联系", "wander" to "漫游",
 )
 fun computeNextThinkItems(targets: Map<String, String?>, nowMs: Long): ImmutableList<NextThinkItem> =
     thinkLabels.mapNotNull { (kind, label) ->

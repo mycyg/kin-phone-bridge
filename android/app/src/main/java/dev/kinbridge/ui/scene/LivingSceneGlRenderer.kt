@@ -2,6 +2,7 @@ package dev.kinbridge.ui.scene
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14.*
 import android.opengl.EGLConfig
@@ -14,10 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.kinbridge.ui.scene.shaders.LivingSceneGlShaders as GLSL
 import dev.kinbridge.ui.theme.*
+import java.nio.ByteBuffer
 import kotlin.math.*
 
 @Composable
@@ -72,14 +75,14 @@ private class SceneView(
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-        val worker = LivingSceneGlRenderer(Surface(texture)) { source, ready ->
+        val worker = LivingSceneGlRenderer(Surface(texture), { source, ready ->
             post {
                 if (renderer === source) {
                     glass.isShaderRefracting = ready
                     if (!ready) failed()
                 }
             }
-        }
+        }, { picture -> post { glass.portrait = picture.asImageBitmap() } })
         renderer = worker
         worker.start()
         clock.requestFrame()
@@ -106,6 +109,19 @@ private class SceneView(
         surfaceTextureListener = null
     }
 }
+
+/** Her small bead shows the place: a square picture this many px wide, made anew this often. */
+private const val PORTRAIT_SIDE = 224
+private const val PORTRAIT_NANOS = 4_000_000_000L
+
+/** While glass moves over it, the place itself changes this often; every frame in between goes to the glass. */
+private const val WORLD_BEHIND_NANOS = 66_000_000L
+
+/** Its light on the glass, and what the glass softens, may be this old. */
+private const val SOFT_NANOS = 60_000_000L
+
+/** How far around itself a pane still shades the place, dp. */
+private const val PANE_REACH = 47f
 
 private class ViewConfig(
     val scene: SceneId, val plates: ScenePlates?, val look: DaylightLook, val moon: MoonDisc,
@@ -147,6 +163,7 @@ private class Frame {
     lateinit var config: ViewConfig
     val rects = FloatArray(36)
     val radii = FloatArray(9)
+    val bodies = FloatArray(27)
     val cards = FloatArray(36)
     var count = 0
     var width = 0
@@ -155,15 +172,17 @@ private class Frame {
     var beadX = 0f
     var beadY = 0f
     var radius = 0f
+    var there = 1f
     var open = 0f
     var seconds = 0f
     var time = 0L
     var still = false
     var reading = false
+    var hurried = false
 }
 
 private class LivingSceneGlRenderer(
-    private val window: Surface, val status: (LivingSceneGlRenderer, Boolean) -> Unit,
+    private val window: Surface, val status: (LivingSceneGlRenderer, Boolean) -> Unit, val portrait: (Bitmap) -> Unit,
 ) : Thread("LivingGlass-ES3") {
     private val lock = Object()
     private var pending = Frame()
@@ -188,16 +207,18 @@ private class LivingSceneGlRenderer(
             width = w
             height = h
             scale = if (clock.isUnderPressure) .5f else .65f
-            count = if (cfg.mode == SurfaceMode.SOLID) 0 else glass.writePanes(scale, rects, radii)
+            count = if (cfg.mode == SurfaceMode.SOLID) 0 else glass.writePanes(scale, rects, radii, bodies)
             val spot = glass.bead
             beadX = if (spot == null) w * scale * .5f else (spot.x - glass.origin.x) * scale
             beadY = if (spot == null) h * scale * .5f else (spot.y - glass.origin.y) * scale
             radius = (spot?.radius ?: 0f) * scale
+            there = glass.beadStrength.get().coerceIn(0f, 1f)
             open = glass.beadOpen.get().coerceIn(0f, 1f)
             seconds = t
             time = stamp
             still = clock.isReducedMotion || clock.cadence == SceneCadence.STILL
-            reading = clock.cadence == SceneCadence.READING
+            reading = glass.isBehindAPage
+            hurried = clock.intervalNanos(stamp) == 0L
         }
         queued = true
         lock.notify()
@@ -230,7 +251,7 @@ private class LivingSceneGlRenderer(
             check(context != EGL_NO_CONTEXT)
             surface = eglCreateWindowSurface(display, config, window, intArrayOf(EGL_NONE), 0)
             check(surface != EGL_NO_SURFACE && eglMakeCurrent(display, surface, surface, context))
-            pipeline = Pipeline()
+            pipeline = Pipeline(portrait)
             var first = true
             while (next()) {
                 val start = System.nanoTime()
@@ -400,7 +421,110 @@ private class Targets(w: Int, h: Int) {
     }
 }
 
-private class Pipeline {
+/** The picture falls into parts, and each is drawn by a program that can do no more than that part needs. */
+private enum class Part(val rest: List<String>) {
+    BARE(listOf("uN 0", "uBeadOn 0.")), HER(listOf("uN 0")), GLASS(listOf("uBeadOn 0.")), BOTH(emptyList())
+}
+
+/**
+ * The glass pass, one program for each weather and part. A new one takes the phone a moment to translate,
+ * so they are made one by one while nothing moves; until then the general program does it all.
+ */
+private class GlassPrograms {
+    private val general = GlProgram(GLSL.FULL, GLSL.comp())
+    private val made = HashMap<Pair<List<String>, Part>, GlProgram>()
+
+    /** What this weather does not have in this season. */
+    private fun rest(look: DaylightLook, season: Season): List<String> = buildList {
+        if (look.raining <= 0.0) add("uRain 0.")
+        // Lightning comes and goes within a storm; a program each time would be too much.
+        if (look.raining <= 0.0 && look.bolt <= 0.0) add("uBolt 0.")
+        if (look.snowing <= 0.0) add("uSnow 0.")
+        if (look.hail <= 0.0) add("uHail 0.")
+        if (look.glaze <= 0.0) add("uGlaze 0.")
+        if (look.cap <= 0.0) add("uCap 0.")
+        if (look.mist <= 0.0) add("uMist 0.")
+        if (look.haze <= 0.0) add("uHaze 0.")
+        if (look.drops <= 0.0) add("uDrops 0.")
+        if (look.dust <= 0.0) add("uDust 0.")
+        // In summer the evening brings them, and somebody may turn the ring from noon into the night.
+        if (season != Season.SUMMER) add("uFly 0.")
+    }
+
+    fun of(look: DaylightLook, season: Season, part: Part): GlProgram = made[rest(look, season) to part] ?: general
+
+    /** Makes at most one that is still missing. */
+    fun prepare(look: DaylightLook, season: Season) {
+        val rest = rest(look, season)
+        val part = Part.entries.find { (rest to it) !in made } ?: return
+        if (made.size >= MOST) {
+            for (program in made.values) program.release()
+            made.clear()
+        }
+        made[rest to part] = GlProgram(GLSL.FULL, GLSL.comp(rest + part.rest))
+    }
+
+    fun release() {
+        general.release()
+        for (program in made.values) program.release()
+    }
+
+    private companion object {
+        /** Four parts for each of six weathers. */
+        const val MOST = 24
+    }
+}
+
+/** Which rectangles of the picture belong to which [Part]. Cells of a grid are looked at and joined to stripes. */
+private class Parts {
+    private val areas = Part.entries.associateWith { ArrayList<Rect>() }
+    private val open = arrayOfNulls<Rect>(COLUMNS)
+    private val kinds = Array(COLUMNS) { Part.BARE }
+
+    fun of(part: Part): List<Rect> = areas.getValue(part)
+
+    /** [her]: how far around her middle she is to be seen, 0 without her. [around]: the same for the edge of a pane. */
+    fun divide(w: Int, h: Int, frame: Frame, her: Float, around: Float) {
+        for (list in areas.values) list.clear()
+        open.fill(null)
+        for (row in 0 until ROWS) {
+            val top = h * row / ROWS
+            val bottom = h * (row + 1) / ROWS
+            for (column in 0 until COLUMNS) {
+                val left = w * column / COLUMNS
+                val right = w * (column + 1) / COLUMNS
+                val isHers = her > 0f && right > frame.beadX - her && left < frame.beadX + her && bottom > frame.beadY - her && top < frame.beadY + her
+                val isGlass = (0 until frame.count).any { i ->
+                    val x = frame.rects[i * 4]
+                    val y = frame.rects[i * 4 + 1]
+                    val a = frame.rects[i * 4 + 2] + around
+                    val b = frame.rects[i * 4 + 3] + around
+                    right > x - a && left < x + a && bottom > y - b && top < y + b
+                }
+                kinds[column] = if (isHers && isGlass) Part.BOTH else if (isHers) Part.HER else if (isGlass) Part.GLASS else Part.BARE
+            }
+            var column = 0
+            while (column < COLUMNS) {
+                val from = column
+                val kind = kinds[from]
+                while (column < COLUMNS && kinds[column] == kind) column++
+                val left = w * from / COLUMNS
+                val right = w * column / COLUMNS
+                val above = open[from]
+                // The same stripe as in the row above only grows.
+                if (above != null && above.right == right && above.bottom == top && above in areas.getValue(kind)) above.bottom = bottom
+                else areas.getValue(kind) += Rect(left, top, right, bottom).also { open[from] = it }
+            }
+        }
+    }
+
+    private companion object {
+        const val COLUMNS = 12
+        const val ROWS = 26
+    }
+}
+
+private class Pipeline(private val portrait: (Bitmap) -> Unit) {
     private val vao = IntArray(1).also { glGenVertexArrays(1, it, 0) }
     private val blank = IntArray(1).also {
         val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -410,7 +534,8 @@ private class Pipeline {
     private val down = GlProgram(GLSL.FULL, GLSL.DOWN)
     private val up = GlProgram(GLSL.FULL, GLSL.UP)
     private val rays = GlProgram(GLSL.FULL, GLSL.RAYS)
-    private val comp = GlProgram(GLSL.FULL, GLSL.COMP)
+    private val glass = GlassPrograms()
+    private val parts = Parts()
     private val platePrograms = arrayOfNulls<GlProgram>(SceneId.entries.size)
     private val particles = arrayOfNulls<SeasonParticles>(Season.entries.size)
     private val layers = IntArray(PlateLayer.entries.size)
@@ -425,6 +550,15 @@ private class Pipeline {
     private var aspect = 1f
     private var tangent = 1f
     private var aim = 0f
+    private var soft = 0f
+    private var softAt = 0L
+    private var portraitTarget: Target? = null
+    private var portraitAt = 0L
+    private var pictured: SceneId? = null
+    private var worldOf: ViewConfig? = null
+    private var worldAt = 0L
+    private var softenedAt = 0L
+    private val lay = FloatArray(49)
 
     private fun triangle() {
         glBindVertexArray(vao[0])
@@ -442,6 +576,7 @@ private class Pipeline {
             w = x
             h = y
             targets = Targets(w, h)
+            worldOf = null
             shown = null
             changed = 0L
         }
@@ -470,16 +605,48 @@ private class Pipeline {
             }
             active = plates
             shown = id
+            worldOf = null
         }
         val fade = if (changed == 0L || frame.still) 0f else
             (1f - (frame.time - changed) / (CROSSFADE_MS * 1_000_000f)).coerceIn(0f, 1f)
         camera(id)
+        val l = cfg.look
+        val isCarried = moves(frame) || frame.hurried
+        if (worldOf !== cfg || !isCarried || frame.time - worldAt >= WORLD_BEHIND_NANOS) {
+            val isNew = worldOf == null
+            worldOf = cfg
+            worldAt = frame.time
+            world(t, frame, id, plate, fx)
+            if (isNew || frame.time - softenedAt >= SOFT_NANOS) {
+                softenedAt = frame.time
+                pyramid(t, l)
+            }
+        }
+        // Not while the place is being exchanged, and not before its plates are there.
+        if (plates != null && fade == 0f && (portraitAt == 0L || pictured != id || frame.time - portraitAt > PORTRAIT_NANOS)) {
+            portraitAt = frame.time
+            pictured = id
+            composite(t, frame, id, fx, fade, isBare = true)
+            takePortrait(t.result)
+        }
+        composite(t, frame, id, fx, fade)
+        if (!isCarried) glass.prepare(l, id.season)
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, t.result.fbo)
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
+        glBlitFramebuffer(0, 0, w, h, 0, 0, frame.width, frame.height, GL_COLOR_BUFFER_BIT, GL_LINEAR)
+        val error = glGetError()
+        check(error == GL_NO_ERROR) { "GL frame failed: $error" }
+    }
+
+    /** The place with everything that lives in it, but without the glass. This is most of the work of a frame. */
+    private fun world(t: Targets, frame: Frame, id: SceneId, plate: GlProgram, fx: SeasonParticles) {
+        val cfg = frame.config
+        val l = cfg.look
         t.scene.bind()
         plate.common(frame, id)
         for (i in layers.indices) {
             plate.tex(PlateLayer.entries[i].uniform, i, if (layers[i] != 0) layers[i] else blank[0])
         }
-        val l = cfg.look
         glUniform3fv(plate.loc("uPW"), 1, cfg.weights, 0)
         glUniform4fv(plate.loc("uMist"), 1, cfg.mist, 0)
         plate.v3("uLight", id.sun, id.sky, id.clear)
@@ -491,13 +658,22 @@ private class Pipeline {
         triangle()
         fx.program.common(frame, id)
         fx.draw(id, l, aspect, tangent)
-        pyramid(t, l)
-        composite(t, frame, id, fx, fade)
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, t.result.fbo)
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
-        glBlitFramebuffer(0, 0, w, h, 0, 0, frame.width, frame.height, GL_COLOR_BUFFER_BIT, GL_LINEAR)
-        val error = glGetError()
-        check(error == GL_NO_ERROR) { "GL frame failed: $error" }
+    }
+
+    /** Whether a pane, or she, has moved or faded since the last frame. */
+    private fun moves(frame: Frame): Boolean {
+        var isOther = false
+        fun put(at: Int, value: Float, much: Float) {
+            if (abs(lay[at] - value) > much) isOther = true
+            lay[at] = value
+        }
+        for (i in 0 until frame.count * 4) put(i, frame.rects[i], .2f)
+        for (i in 0 until frame.count) put(36 + i, frame.bodies[i * 3 + 2], .004f)
+        put(45, frame.beadX, .2f)
+        put(46, frame.beadY, .2f)
+        put(47, frame.radius, .2f)
+        put(48, frame.count.toFloat(), .5f)
+        return isOther
     }
 
     private fun camera(id: SceneId) {
@@ -565,6 +741,16 @@ private class Pipeline {
         f("uMoonLean", moon.leanRad)
     }
 
+    /** How far the place has gone out of focus behind a page. It takes a moment to come and to go. */
+    private fun softness(frame: Frame): Float {
+        val aim = if (frame.reading) 1f else 0f
+        val elapsed = (frame.time - softAt) / 1e6f
+        softAt = frame.time
+        soft = if (frame.still || elapsed !in 0f..400f) aim else soft + (aim - soft) * (1f - .84f.pow(elapsed / 33f))
+        if (abs(aim - soft) < .004f) soft = aim
+        return soft
+    }
+
     private fun nightMix(l: DaylightLook) =
         l.solarAltitude?.let { DaylightEngine.smoothstep(-5.0, -11.0, it) }?.toFloat() ?: l.night.toFloat()
 
@@ -616,13 +802,77 @@ private class Pipeline {
         triangle()
     }
 
-    private fun composite(t: Targets, frame: Frame, id: SceneId, fx: SeasonParticles, fade: Float) = with(comp) {
+    /** The middle of the place in a square. It comes back upside down, as a glass ball shows it. */
+    private fun takePortrait(from: Target) {
+        val small = portraitTarget ?: Target(PORTRAIT_SIDE, PORTRAIT_SIDE, GL_RGBA8).also { portraitTarget = it }
+        val side = (min(w, h) * .92f).toInt()
+        val left = (w - side) / 2
+        val low = (h - side) / 2
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, from.fbo)
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, small.fbo)
+        glBlitFramebuffer(left, low, left + side, low + side, 0, 0, small.width, small.height, GL_COLOR_BUFFER_BIT, GL_LINEAR)
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, small.fbo)
+        val pixels = ByteBuffer.allocateDirect(small.width * small.height * 4)
+        glReadPixels(0, 0, small.width, small.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
+        portrait(Bitmap.createBitmap(small.width, small.height, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(pixels) })
+    }
+
+    /** [isBare]: the place alone, sharp, without her and without glass over it. */
+    private fun composite(
+        t: Targets, frame: Frame, id: SceneId, fx: SeasonParticles, fade: Float, isBare: Boolean = false,
+    ) {
+        t.result.bind()
+        val l = frame.config.look
+        val softness = if (isBare) 0f else softness(frame)
+        if (isBare) {
+            glass.of(l, id.season, Part.BARE).glassOf(t, frame, id, fx, fade, true, softness)
+            return triangle()
+        }
+        layOut(frame)
+        val isHer = frame.radius > .5f && frame.there > .01f
+        // Her lamp lights the place far around her at night.
+        val reach = frame.radius * if (l.lamp > 0.0 && l.night > 0.0) 4.4f else 2.2f
+        parts.divide(w, h, frame, if (isHer) reach else 0f, PANE_REACH * frame.config.density * frame.scale)
+        glEnable(GL_SCISSOR_TEST)
+        for (part in Part.entries) {
+            val areas = parts.of(part)
+            if (areas.isEmpty()) continue
+            glass.of(l, id.season, part).glassOf(t, frame, id, fx, fade, false, softness)
+            for (area in areas) {
+                glScissor(area.left, h - area.bottom, area.width(), area.height())
+                triangle()
+            }
+        }
+        glDisable(GL_SCISSOR_TEST)
+    }
+
+    /** From corner and size to middle and half of the size, as the shader wants them. */
+    private fun layOut(frame: Frame) {
+        val rect = frame.rects
+        for (i in 0 until frame.count) {
+            val j = i * 4
+            rect[j + 2] *= .5f
+            rect[j + 3] *= .5f
+            rect[j] += rect[j + 2]
+            rect[j + 1] += rect[j + 3]
+            frame.cards[j] = min(frame.radii[i], min(rect[j + 2], rect[j + 3]))
+            val isFrosted = frame.config.mode == SurfaceMode.FROSTED
+            val density = frame.bodies[i * 3]
+            frame.cards[j + 1] = if (isFrosted && density >= 0f) density + .26f else density
+            frame.cards[j + 2] = frame.bodies[i * 3 + 1] + if (isFrosted) .8f else 0f
+            frame.cards[j + 3] = frame.bodies[i * 3 + 2]
+        }
+    }
+
+    /** Everything the glass pass has to know. */
+    private fun GlProgram.glassOf(
+        t: Targets, frame: Frame, id: SceneId, fx: SeasonParticles, fade: Float, isBare: Boolean, softness: Float,
+    ) {
         val cfg = frame.config
         val l = cfg.look
         val winter = id == SceneId.WINTER_1
         val spring = id.season == Season.SPRING
         val night = if (winter) nightMix(l) else 0f
-        t.result.bind()
         common(frame, id)
         tex("uS", 0, t.scene.texture)
         tex("uBloom", 1, t.up[0].texture)
@@ -639,7 +889,7 @@ private class Pipeline {
         f("uPx", cfg.density * frame.scale)
         f("uFade", fade)
         f("uLose", fade * fade)
-        f("uRead", if (frame.reading) 1f else 0f)
+        f("uRead", softness)
         f("uExpo", l.exposure)
         f("uBloomK", id.bloom - .01f * night)
         f("uSat", l.saturation)
@@ -665,8 +915,8 @@ private class Pipeline {
         v2("uKeyPx", l.sunPos.x.toFloat() * w, l.sunPos.y.toFloat() * h)
         v2("uDiscPx", frame.beadX, frame.beadY)
         dir("uHer", frame.beadX / w, frame.beadY / h)
-        f("uBeadOn", if (frame.radius > .5f) 1f else 0f)
-        v4("uBead", frame.beadX, frame.beadY, frame.radius, 1f)
+        f("uBeadOn", if (frame.radius > .5f && frame.there > .01f && !isBare) 1f else 0f)
+        v4("uBead", frame.beadX, frame.beadY, frame.radius, frame.there)
         f("uBeadOpen", frame.open)
         f("uBeadCap", if (winter) .145f else if (spring) .158f else .17f)
         f("uLamp", l.lamp * if (winter) .3 else 1.0)
@@ -711,26 +961,16 @@ private class Pipeline {
                 f("uBeadSoft", .5f)
             }
         }
-        for (i in 0 until frame.count) {
-            val j = i * 4
-            val rect = frame.rects
-            rect[j + 2] *= .5f
-            rect[j + 3] *= .5f
-            rect[j] += rect[j + 2]
-            rect[j + 1] += rect[j + 3]
-            frame.cards[j] = min(frame.radii[i], min(rect[j + 2], rect[j + 3]))
-            frame.cards[j + 1] = if (cfg.mode == SurfaceMode.FROSTED) .68f else .42f
-            frame.cards[j + 2] = if (cfg.mode == SurfaceMode.FROSTED) 3.4f else 2.6f
-            frame.cards[j + 3] = 1f
-        }
-        glUniform1i(loc("uN"), frame.count)
-        glUniform4fv(loc("uRect"), frame.count, frame.rects, 0)
-        glUniform4fv(loc("uCard"), frame.count, frame.cards, 0)
-        triangle()
+        val count = if (isBare) 0 else frame.count
+        glUniform1i(loc("uN"), count)
+        if (count == 0) return
+        glUniform4fv(loc("uRect"), count, frame.rects, 0)
+        glUniform4fv(loc("uCard"), count, frame.cards, 0)
     }
 
     fun release() {
         targets?.release()
+        portraitTarget?.release()
         glDeleteVertexArrays(1, vao, 0)
         glDeleteTextures(1, blank, 0)
         glDeleteTextures(layers.size, layers, 0)
@@ -739,6 +979,6 @@ private class Pipeline {
         down.release()
         up.release()
         rays.release()
-        comp.release()
+        glass.release()
     }
 }

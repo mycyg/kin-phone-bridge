@@ -23,7 +23,7 @@ data class RawUsageEvent(
 
 /**
  * Accurate app usage aggregator built on `UsageStatsManager.queryEvents()` rather than coarse
- * `queryUsageStats()` daily buckets. Strips HyperOS/Android system shell packages and user-defined
+ * `queryUsageStats()` daily buckets. Strips Standard Android system shell packages and user-defined
  * privacy blacklist packages locally on device so private apps never leave the phone.
  */
 object UsageStatsCollector {
@@ -36,11 +36,12 @@ object UsageStatsCollector {
     val SYSTEM_SHELL_PACKAGES: Set<String> = setOf(
         "android",
         "com.android.systemui",
-        "com.miui.home",
-        "com.miui.securitycenter",
-        "com.miui.guardprovider",
-        "com.miui.aod",
-        "com.xiaomi.misettings",
+        "com.google.android.apps.nexuslauncher",
+        "com.sec.android.app.launcher",
+        "com.android.settings",
+        "com.android.systemui.aod",
+        "com.miui.home", "com.miui.securitycenter", "com.miui.guardprovider",
+        "com.miui.aod", "com.xiaomi.misettings", "dev.kinbridge.debug",
         "com.google.android.permissioncontroller",
         "com.android.permissioncontroller",
         "com.android.launcher",

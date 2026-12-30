@@ -77,7 +77,7 @@ class SceneShaderContractTest {
     }
 
     @Test fun glslInterfacesAndOptics() {
-        val programs = mutableListOf(Gl.FULL, Gl.DOWN, Gl.UP, Gl.RAYS, Gl.COMP)
+        val programs = mutableListOf(Gl.FULL, Gl.DOWN, Gl.UP, Gl.RAYS, Gl.comp(), Gl.comp(listOf("uN 0", "uBeadOn 0.", "uRain 0.")))
         for (scene in SceneId.entries) {
             val plate = Gl.plate(scene)
             programs.add(plate)
@@ -103,9 +103,9 @@ class SceneShaderContractTest {
             source(shader, "voidmain()")
         }
         source(Gl.RAYS, "uRayC", "t.a", "uRay.w")
-        source(Gl.COMP, "if(uRain<.30||-g.y<.6)returncol;", "col=mix(col,splash(col,d,g,px.x/uPx,float(i)),K.w)",
+        source(Gl.comp(), "if(uRain<.30||-g.y<.6)returncol;", "col=mix(col,splash(col,d,g,px.x/uPx,float(i)),K.w)",
             "keep(K.w*ease(1.2*uPx,mix(6.,4.,pill)*uPx,-d),.132)")
-        source(Gl.COMP, "uRain", "uDrops", "uSnow", "uHail", "uMist", "uDust", "uHaze", "uBolt",
+        source(Gl.comp(), "uRain", "uDrops", "uSnow", "uHail", "uMist", "uDust", "uHaze", "uBolt",
             "uCap", "uGlaze", "uFly", "splash(", "hailOn(", "iceUnder(", "flakes(", "agx(", "uRaysT",
             "uBloom", "uL5", "uPrev", "uFade", "uLose", "uRect[9]", "bead(", "refract(", "reflect(",
             "uBeadOpen", "uLeaf", "uPane", "24.*uPx", "36.*uScale", ".132")

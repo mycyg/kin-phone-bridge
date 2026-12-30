@@ -1,0 +1,22 @@
+{
+ "turns": [
+  {
+   "id": "els_1",
+   "role": "assistant",
+   "text": "已在温室自动化小组同步了今晚降温 4°C 的提醒。",
+   "at": "2026-12-30T01:56:46.454Z",
+   "channel": "wechat",
+   "kind": "chime",
+   "state": "accepted"
+  },
+  {
+   "id": "els_2",
+   "role": "assistant",
+   "text": "在 飞书 回复了 Maya 关于烟熏玻璃边框宽度的建议。",
+   "at": "2026-12-30T00:01:46.454Z",
+   "channel": "feishu",
+   "kind": "reply",
+   "state": "accepted"
+  }
+ ]
+}

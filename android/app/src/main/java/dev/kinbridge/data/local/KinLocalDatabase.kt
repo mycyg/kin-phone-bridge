@@ -33,7 +33,19 @@ data class ChatMessageEntity(
     val status: String,
     val createdAtMs: Long,
     val updatedAtMs: Long,
+    /** Where the host keeps it. */
+    val messageId: String? = null,
+    val sessionId: String? = null,
+    /** The names of what she reached for, a line each; only the stream tells them. */
+    val tools: String? = null,
+    val kind: String? = null,
+    val blocksJson: String? = null,
+    val attachmentsJson: String? = null,
+    val lastFrameSeq: Long? = null,
 )
+
+@Entity(tableName = "chat_sync_state")
+data class ChatSyncState(@PrimaryKey val sessionId: String, val newestSeq: Long)
 
 @Entity(tableName = "outbox_queue")
 data class OutboxItemEntity(
@@ -48,6 +60,9 @@ data class OutboxItemEntity(
     val status: String,
     val createdAtMs: Long,
     val nextRetryAtMs: Long,
+    val undoUntilMs: Long? = null,
+    val expectedRevision: Long? = null,
+    val operationId: String? = null,
 )
 
 @Entity(tableName = "voice_pending_recordings")
@@ -80,9 +95,9 @@ data class ScenePlateCacheEntity(
 @Database(
     entities = [
         CachedSnapshotEntity::class, ChatMessageEntity::class, OutboxItemEntity::class,
-        VoicePendingEntity::class, ScenePlateCacheEntity::class,
+        VoicePendingEntity::class, ScenePlateCacheEntity::class, ChatSyncState::class,
     ],
-    version = 2,
+    version = 4,
     exportSchema = false,
 )
 abstract class KinLocalDatabase : RoomDatabase() {
@@ -98,9 +113,25 @@ abstract class KinLocalDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = Unit
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (column in listOf("messageId", "sessionId", "tools")) db.execSQL("ALTER TABLE chat_messages ADD COLUMN $column TEXT")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (column in listOf("kind TEXT", "blocksJson TEXT", "attachmentsJson TEXT", "lastFrameSeq INTEGER"))
+                    db.execSQL("ALTER TABLE chat_messages ADD COLUMN $column")
+                for (column in listOf("undoUntilMs INTEGER", "expectedRevision INTEGER", "operationId TEXT"))
+                    db.execSQL("ALTER TABLE outbox_queue ADD COLUMN $column")
+                db.execSQL("CREATE TABLE chat_sync_state (sessionId TEXT NOT NULL PRIMARY KEY, newestSeq INTEGER NOT NULL)")
+            }
+        }
+
         fun create(context: Context): KinLocalDatabase =
             Room.databaseBuilder(context.applicationContext, KinLocalDatabase::class.java, "kin_local.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
     }

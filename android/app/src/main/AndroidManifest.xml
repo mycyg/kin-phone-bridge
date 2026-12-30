@@ -48,8 +48,10 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="${appLabel}"
         android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.KinBridge"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        tools:targetApi="33">
 
         <activity
             android:name=".ui.MainActivity"
@@ -131,6 +133,7 @@
 
         <service
             android:name=".service.CompanionTileService"
+            android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_stat_kin_bead"
             android:label="Kin 陪伴"
@@ -150,7 +153,7 @@
 
         <receiver
             android:name=".widget.PresenceBeadWidgetReceiver"
-            android:label="玻璃珠 · 此刻"
+            android:label="她的玻璃珠"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -162,7 +165,7 @@
 
         <receiver
             android:name=".widget.SeasonWindowWidgetReceiver"
-            android:label="四季窗 · 今日与她"
+            android:label="她在想"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -174,7 +177,7 @@
 
         <receiver
             android:name=".widget.SwarmNowWidgetReceiver"
-            android:label="蜂群与此刻"
+            android:label="工作室"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

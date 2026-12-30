@@ -1,0 +1,32 @@
+{
+ "items": [
+  {
+   "id": "meme_1",
+   "file": "tea-calm.svg",
+   "url": "api/kin/media?file=tea-calm.svg",
+   "description": "淡定喝热茶",
+   "tags": [
+    "日常",
+    "放松"
+   ],
+   "useCount": 12,
+   "width": 240,
+   "height": 240,
+   "addedAt": "2026-12-21T19:31:30.276Z"
+  },
+  {
+   "id": "meme_2",
+   "file": "rain-umbrella.svg",
+   "url": "api/kin/media?file=rain-umbrella.svg",
+   "description": "记得带伞呀",
+   "tags": [
+    "天气",
+    "提醒"
+   ],
+   "useCount": 8,
+   "width": 240,
+   "height": 240,
+   "addedAt": "2026-12-24T14:11:30.276Z"
+  }
+ ]
+}

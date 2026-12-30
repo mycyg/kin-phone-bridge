@@ -1,0 +1,74 @@
+{
+ "configVersion": 4,
+ "refreshing": false,
+ "quotas": [
+  {
+   "specialistId": "claude",
+   "backend": "claude-cli",
+   "state": "available",
+   "remainingPercent": 82,
+   "observedAt": "2026-12-30T03:28:30.276Z",
+   "stale": false,
+   "windows": [
+    {
+     "window": "5h",
+     "remainingPercent": 82,
+     "observedAt": "2026-12-30T03:28:30.276Z",
+     "source": "live-probe",
+     "stale": false
+    }
+   ]
+  },
+  {
+   "specialistId": "codex",
+   "backend": "codex-cli",
+   "state": "available",
+   "remainingPercent": 74,
+   "observedAt": "2026-12-30T03:28:30.276Z",
+   "stale": false,
+   "windows": [
+    {
+     "window": "5h",
+     "remainingPercent": 74,
+     "observedAt": "2026-12-30T03:28:30.276Z",
+     "source": "live-probe",
+     "stale": false
+    }
+   ]
+  },
+  {
+   "specialistId": "agy",
+   "backend": "agy-cli",
+   "state": "available",
+   "remainingPercent": 91,
+   "observedAt": "2026-12-30T03:28:30.276Z",
+   "stale": false,
+   "windows": [
+    {
+     "window": "5h",
+     "remainingPercent": 91,
+     "observedAt": "2026-12-30T03:28:30.276Z",
+     "source": "live-probe",
+     "stale": false
+    }
+   ]
+  },
+  {
+   "specialistId": "gemini",
+   "backend": "dsh-route",
+   "state": "low",
+   "remainingPercent": 18,
+   "observedAt": "2026-12-30T03:28:30.276Z",
+   "stale": false,
+   "windows": [
+    {
+     "window": "5h",
+     "remainingPercent": 18,
+     "observedAt": "2026-12-30T03:28:30.276Z",
+     "source": "live-probe",
+     "stale": false
+    }
+   ]
+  }
+ ]
+}

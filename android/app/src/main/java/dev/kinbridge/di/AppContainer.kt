@@ -12,6 +12,9 @@ import dev.kinbridge.network.PinnedHttpClientProvider
 import dev.kinbridge.network.RelayOutboxTransport
 import dev.kinbridge.network.RoomOutboxStore
 import dev.kinbridge.network.TwoTierSyncManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class AppContainer(context: Context) {
     private val app = context.applicationContext
@@ -25,7 +28,9 @@ class AppContainer(context: Context) {
     val twoTierSyncManager by lazy {
         TwoTierSyncManager(prefs, relayClient, database) { WidgetUpdater.updateAll(app) }
     }
-    private val store by lazy { RoomOutboxStore(database) }
-    internal val transport by lazy { RelayOutboxTransport(relayClient, store) }
+    private val store by lazy { RoomOutboxStore(database) { id, until -> dev.kinbridge.network.KeptWorker.schedule(app, id, until) } }
+    internal val transport by lazy { RelayOutboxTransport(relayClient, store) { twoTierSyncManager.reconcileChatSince().getOrThrow() } }
     val outboxProcessor by lazy { OutboxProcessor(store, transport) }
+    /** For what has to be finished although its page, or the whole window, is gone. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 }

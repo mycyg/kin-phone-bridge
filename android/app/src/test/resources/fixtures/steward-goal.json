@@ -1,0 +1,9 @@
+{
+ "goal": {
+  "condition": "连续 2 小时零丢数且回放测试全绿",
+  "setAt": 1798597906645,
+  "turnsEvaluated": 2,
+  "maxTurns": 8
+ },
+ "running": true
+}

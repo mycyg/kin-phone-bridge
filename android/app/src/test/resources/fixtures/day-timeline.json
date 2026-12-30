@@ -1,0 +1,117 @@
+{
+ "date": "2026-12-30",
+ "tz": "America/Vancouver",
+ "isToday": true,
+ "asOf": "2026-12-30T03:31:46.313Z",
+ "snapshots": [
+  {
+   "at": "2026-12-30T08:30:00",
+   "localHour": 8.5,
+   "kind": "morning",
+   "feeling": "清亮松弛",
+   "undertone": "晨光照进百叶窗",
+   "lingering": null,
+   "valence": 0.32,
+   "arousal": 0.45,
+   "energy": 84,
+   "rhythmPhase": "waking",
+   "vitals": {
+    "heartRate": 64,
+    "breathRate": 14
+   }
+  },
+  {
+   "at": "2026-12-30T13:20:00",
+   "localHour": 13.3,
+   "kind": "review",
+   "feeling": "专注投入",
+   "undertone": "逐条对照三席盲审",
+   "lingering": "温室传感器的低温压降",
+   "valence": 0.24,
+   "arousal": 0.62,
+   "energy": 76,
+   "rhythmPhase": "awake",
+   "vitals": {
+    "heartRate": 68,
+    "breathRate": 15
+   }
+  },
+  {
+   "at": "2026-12-30T16:40:00",
+   "localHour": 16.6,
+   "kind": "calm",
+   "feeling": "安静而清醒",
+   "undertone": "傍晚起风前适合泡壶热茶",
+   "lingering": "等你批掉重启确认",
+   "valence": 0.38,
+   "arousal": 0.41,
+   "energy": 74,
+   "rhythmPhase": "awake",
+   "vitals": {
+    "heartRate": 66,
+    "breathRate": 14
+   }
+  }
+ ],
+ "moments": [
+  {
+   "id": "m1",
+   "at": "2026-12-30T09:15:00",
+   "localHour": 9.25,
+   "kind": "diary",
+   "title": "晨间窗景随笔",
+   "preview": "今天空气清透，风速很轻。"
+  },
+  {
+   "id": "m2",
+   "at": "2026-12-30T11:30:00",
+   "localHour": 11.5,
+   "kind": "work",
+   "title": "温室传感器三席盲审完成",
+   "preview": "形成 1 条共识、1 条分歧、1 条独见"
+  },
+  {
+   "id": "m3",
+   "at": "2026-12-30T16:00:00",
+   "localHour": 16,
+   "kind": "daily",
+   "title": "准备 CR2032 低温电池",
+   "done": false
+  }
+ ],
+ "hourlyWeather": [
+  {
+   "fxTime": "2026-12-30T03:31:30.276Z",
+   "localHour": 11,
+   "tempC": 17,
+   "weather35": "多云",
+   "rawText": "多云",
+   "popPct": 15,
+   "precipMm": 0,
+   "windSpeedKmh": 9,
+   "cloudPct": 38
+  },
+  {
+   "fxTime": "2026-12-30T04:31:30.276Z",
+   "localHour": 12,
+   "tempC": 17,
+   "weather35": "多云",
+   "rawText": "多云",
+   "popPct": 15,
+   "precipMm": 0,
+   "windSpeedKmh": 9,
+   "cloudPct": 38
+  },
+  {
+   "fxTime": "2026-12-30T05:31:30.276Z",
+   "localHour": 13,
+   "tempC": 18,
+   "weather35": "多云",
+   "rawText": "多云",
+   "popPct": 15,
+   "precipMm": 0,
+   "windSpeedKmh": 9,
+   "cloudPct": 38
+  }
+ ]
+}

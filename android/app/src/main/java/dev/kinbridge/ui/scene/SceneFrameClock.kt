@@ -99,7 +99,8 @@ class SceneFrameClock {
         set(value) {
             if (value == cadenceState) return
             cadenceState = value
-            requestFrame()
+            // The place goes out of focus, or comes back into it, and that has to be smooth.
+            hurry(SETTLE_MS)
         }
 
     /** The person has turned animations off. The scene then changes only once a second or on request. */
@@ -203,6 +204,8 @@ class SceneFrameClock {
 
     private companion object {
         const val NANOS_PER_MS = 1_000_000L
+
+        const val SETTLE_MS = 700L
 
         /** 20 frames a second while the phone is warm. */
         const val WARM_INTERVAL_NANOS = 50_000_000L

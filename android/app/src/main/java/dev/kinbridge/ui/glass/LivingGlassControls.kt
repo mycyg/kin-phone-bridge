@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -81,8 +82,6 @@ import kotlinx.coroutines.launch
 
 private const val DisabledAlpha = 0.42f
 private const val PressedScale = 0.97f
-
-// ---- Switch ------------------------------------------------------------------------------------------
 
 /** On or off. The drop of light sits at one end of its hollow and slides to the other. */
 @Composable
@@ -126,8 +125,11 @@ fun LivingGlassSwitch(
         ) {
             Spacer(
                 Modifier.matchParentSize()
-                    .graphicsLayer { alpha = .46f * progress.value.coerceIn(0f, 1f) }
-                    .drawBehind { drawRect(colors.lum) },
+                    .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                    .drawWithCache {
+                        val light = Brush.horizontalGradient(listOf(colors.depth.copy(alpha = 0.60f), colors.lum.copy(alpha = 0.62f)))
+                        onDrawBehind { drawRect(light) }
+                    },
             )
             Box(
                 Modifier
@@ -144,9 +146,7 @@ private val SwitchInset: Dp = (LivingGlassDimens.SwitchHeight - LivingGlassDimen
 private val SwitchTravel: Dp =
     LivingGlassDimens.SwitchWidth - LivingGlassDimens.SwitchThumb - SwitchInset * 2
 
-// ---- Segmented and tabs ------------------------------------------------------------------------------
-
-/** A few choices side by side in one hollow, with a single lens over the chosen one. */
+/** A few choices side by side in one hollow, with a single lens over the chosen one. With -1 nothing is chosen yet, and there is no lens. */
 @Composable
 fun LivingGlassSegmented(
     options: List<String>,
@@ -163,6 +163,7 @@ fun LivingGlassSegmented(
         animationSpec = LivingGlassDimens.LensSpring,
         label = "segmented",
     )
+    val lens = animateFloatAsState(if (selectedIndex < 0) 0f else 1f, label = "lens")
     Box(
         modifier
             .fillMaxWidth()
@@ -174,54 +175,14 @@ fun LivingGlassSegmented(
             Modifier
                 .fillMaxWidth(1f / options.size)
                 .fillMaxHeight()
-                .graphicsLayer { translationX = towardsEnd * position.value * size.width }
+                .graphicsLayer {
+                    translationX = towardsEnd * position.value * size.width
+                    alpha = lens.value
+                }
                 .padding(LivingGlassDimens.Space4)
                 .glassLens(colors, LivingGlassDimens.RadiusPill),
         )
         ChoiceRow(options, selectedIndex, onSelect, enabled, Role.RadioButton, LivingGlassDimens.RadiusPill)
-    }
-}
-
-/** Pages of one place. The light is a line under the word, and it slides. */
-@Composable
-fun LivingGlassTabs(
-    tabs: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (tabs.isEmpty()) return
-    val colors = LocalLivingGlassColors.current
-    val towardsEnd = towardsEnd()
-    val position = animateFloatAsState(
-        targetValue = selectedIndex.coerceIn(tabs.indices).toFloat(),
-        animationSpec = LivingGlassDimens.LensSpring,
-        label = "tabs",
-    )
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(LivingGlassDimens.MinTouchTarget)
-            .drawBehind {
-                val y = size.height - 0.5.dp.toPx()
-                drawLine(colors.ink, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), alpha = 0.11f)
-            },
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(1f / tabs.size)
-                .fillMaxHeight()
-                .graphicsLayer { translationX = towardsEnd * position.value * size.width }
-                .drawBehind {
-                    val y = size.height - 1.5.dp.toPx()
-                    val half = size.width * 0.22f
-                    val from = Offset(center.x - half, y)
-                    val to = Offset(center.x + half, y)
-                    drawLine(colors.lum, from, to, 8.dp.toPx(), StrokeCap.Round, alpha = 0.14f)
-                    drawLine(colors.lum, from, to, 2.dp.toPx(), StrokeCap.Round)
-                },
-        )
-        ChoiceRow(tabs, selectedIndex, onSelect, true, Role.Tab, LivingGlassDimens.RadiusControl)
     }
 }
 
@@ -236,6 +197,7 @@ private fun ChoiceRow(
 ) {
     val colors = LocalLivingGlassColors.current
     val type = LocalLivingGlassTypography.current
+    val haptics = rememberLivingGlassHaptics()
     val indication = remember(colors.accent, cornerRadius) { GlassIndication(colors.accent, cornerRadius) }
     Row(Modifier.fillMaxWidth().fillMaxHeight().selectableGroup()) {
         labels.forEachIndexed { index, label ->
@@ -251,14 +213,16 @@ private fun ChoiceRow(
                         indication = indication,
                         enabled = enabled,
                         role = role,
-                        onClick = { onSelect(index) },
+                        onClick = {
+                            if (!selected) haptics.tick()
+                            onSelect(index)
+                        },
                     )
-                    .padding(horizontal = if (role == Role.Tab) 2.dp else LivingGlassDimens.Space8),
+                    .padding(horizontal = LivingGlassDimens.Space8),
             ) {
                 BasicText(
                     text = label,
                     style = type.label.copy(
-                        fontFamily = if (role == Role.Tab) type.displayFamily else type.chromeFamily,
                         color = if (selected) colors.ink else colors.ink2,
                         textAlign = TextAlign.Center,
                     ),
@@ -270,8 +234,6 @@ private fun ChoiceRow(
     }
 }
 
-// ---- Stepper -----------------------------------------------------------------------------------------
-
 /** One whole number, one step at a time. */
 @Composable
 fun LivingGlassStepper(
@@ -282,8 +244,8 @@ fun LivingGlassStepper(
     step: Int = 1,
     enabled: Boolean = true,
     label: (Int) -> String = { it.toString() },
-    decreaseLabel: String = "Decrease",
-    increaseLabel: String = "Increase",
+    decreaseLabel: String = "少一点",
+    increaseLabel: String = "多一点",
 ) {
     require(step > 0) { "step must be positive" }
     val colors = LocalLivingGlassColors.current
@@ -358,8 +320,6 @@ private fun StepKey(
             },
     )
 }
-
-// ---- Slider ------------------------------------------------------------------------------------------
 
 private val SliderThumb: Dp = 26.dp
 private val SliderTrack: Dp = 10.dp
@@ -476,8 +436,6 @@ fun LivingGlassSlider(
     }
 }
 
-// ---- Button ------------------------------------------------------------------------------------------
-
 /** KEY stands on the glass, SOLID is the one main action of a screen, BARE is only its words. */
 enum class GlassButtonStyle { KEY, SOLID, BARE }
 
@@ -501,12 +459,12 @@ fun LivingGlassButton(
     }
     LivingGlassButton(onClick, modifier, style, enabled) {
         if (icon != null) {
-            GlassIcon(icon, tint, Modifier.size(20.dp))
+            GlassIcon(icon, tint, 18.dp)
             Spacer(Modifier.width(LivingGlassDimens.Space8))
         }
         BasicText(
             text = text,
-            style = type.label.copy(color = tint, textAlign = TextAlign.Center),
+            style = type.body.copy(color = tint, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -559,8 +517,6 @@ fun LivingGlassButton(
             .padding(horizontal = if (style == GlassButtonStyle.BARE) 12.dp else 20.dp),
     )
 }
-
-// ---- Shared ------------------------------------------------------------------------------------------
 
 /** 1 where the text runs left to right, -1 where it runs the other way. */
 @Composable

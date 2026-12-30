@@ -9,8 +9,34 @@ import java.time.ZoneId
 
 /** Both cached sections and relay replies enter through the same reducers. */
 internal fun KinUiState.withSection(
-    route: String, data: JsonObject, now: Long, query: Map<String, String> = emptyMap(),
+    route: String, data: JsonObject, now: Long, query: Map<String, String> = emptyMap(), zone: ZoneId = ZoneId.systemDefault(),
 ): KinUiState {
+    val next = withEntries(route, data, now, query).withModels(route, data, now, query, zone)
+    if (route !in setOf("studioActive", "work", "work/room", "studioRoomTails")) return next
+    val selected = next.studio.selectedTaskId
+    val privateIds = next.studio.tasks.filter { it.tainted }.map { it.id }.toMutableSet()
+    if (selected != null && next.studio.roomTainted) privateIds.add(selected)
+    if (privateIds.isEmpty()) return next
+    fun hide(ask: StudioApprovalUi) = if (ask.taskId in privateIds) ask.copy(summary = "", tainted = true) else ask
+    val safe = next.studio.copy(
+        pendingApprovals = next.studio.pendingApprovals.map(::hide).toImmutableList(),
+        tasks = next.studio.tasks.map {
+            if (it.id !in privateIds) it else it.copy(title = Words.confidential, tainted = true, results = persistentListOf(),
+                questions = persistentListOf(), approvals = it.approvals.map(::hide).toImmutableList())
+        }.toImmutableList())
+    if (selected !in privateIds) return next.copy(studio = safe)
+    val privateTasks = next.work.tasks.map { task ->
+        if (task.ref.raw != selected || task.confidential) task else WorkTask(
+            task.ref, Words.confidential, task.state, away = task.away, confidential = true,
+            generation = maxOf(task.generation, safe.generation ?: 0), nods = maxOf(task.nods, safe.pendingApprovals.size))
+    }.toImmutableList()
+    return next.copy(studio = safe.copy(roomTainted = true, roomEvents = persistentListOf(), roomDraft = "",
+        filePreview = null, outputPages = persistentListOf(), outputCursor = null, pendingQuestions = persistentListOf(),
+        checkpoints = persistentListOf(), recipes = persistentListOf()), work = next.work.copy(tasks = privateTasks, room = null))
+}
+
+/** The models of the screens that still read raw entries. Goes with those screens. */
+private fun KinUiState.withEntries(route: String, data: JsonObject, now: Long, query: Map<String, String>): KinUiState {
     val a = almanac
     fun rows(vararg keys: String) = data.entriesOf(*keys, "items", "results", "entries")
     fun pages(next: AlmanacState) = copy(almanac = next)
@@ -54,8 +80,8 @@ internal fun KinUiState.withSection(
             }
             copy(almanac = data.parseCalendar(a, sevenDays = true), presence = presence.copy(laterDays = future.toImmutableList()))
         }
-        "calendar" -> if (query["date"] == null || query["date"] == a.selectedDate.toString())
-            pages(data.parseCalendar(a)) else this
+        // Asked for a month at once, it holds more days than the old page shows.
+        "calendar" -> pages(data.parseCalendar(a, sevenDays = "from" in query))
         "pagesPreview" -> pages(a.copy(pagesPreview = rows("pages", "preview"),
             diaryEntries = if ("diary" in data) rows("diary") else a.diaryEntries,
             letters = if ("letters" in data) rows("letters").preserveBodies(a.letters) else a.letters,
@@ -82,7 +108,7 @@ internal fun KinUiState.withSection(
         "dreams" -> pages(a.copy(dreams = rows("dreams")))
         "window-notes" -> pages(a.copy(windowNotes = rows("windowNotes", "notes")))
         "traits" -> pages(a.copy(traits = rows("traits")))
-        "recall" -> if (query["q"] == a.recallQuery) pages(a.copy(recallResults = rows("memories", "hits"))) else this
+        "recall" -> if (query["query"] == a.recallQuery) pages(a.copy(recallResults = rows("memories", "hits"))) else this
         "memories/events" -> pages(a.copy(eventThreads = rows("threads", "events")))
         "wechat-archive/events" -> pages(a.copy(wechatEvents = rows("events")))
         "wechat-archive/status" -> pages(a.copy(wechatStatus = data.section("status").entry()))
@@ -155,9 +181,8 @@ internal fun KinUiState.withSection(
             }.toImmutableList()))
         }
         "work/output" -> work(studio.copy(
-            outputPages = ((if ("cursor" in query) studio.outputPages else emptyList()) +
-                rows("pages", "outputs", "output", "lines", "text")).toImmutableList(),
-            outputCursor = data.str("nextCursor", "next")?.takeUnless { it == query["cursor"] }))
+            outputPages = ((if (query.continues()) studio.outputPages else emptyList()) + rows("text", "output")).toImmutableList(),
+            outputCursor = data.str("nextOffset")?.takeUnless { it == query["offset"] }))
         "work/file" -> work(studio.copy(filePreview = data.parsePreview(query["file"] ?: query["path"].orEmpty())))
         "chat/provenance" -> copy(dialogue = dialogue.copy(provenanceSheet =
             data.parseProvenance(query["sessionSeq"]?.toLongOrNull() ?: return this)))
@@ -169,6 +194,181 @@ internal fun KinUiState.withSection(
         else -> this
     }
     return next.withUpcoming(now)
+}
+
+/** Whether this is a further page of what is already there. */
+private fun Map<String, String>.continues() = (this["offset"]?.toIntOrNull() ?: 0) > 0
+
+private fun KinUiState.withModels(
+    route: String, data: JsonObject, nowMs: Long, query: Map<String, String>, zone: ZoneId,
+): KinUiState {
+    fun shelf(change: ShelfState.() -> ShelfState) = copy(shelf = shelf.change())
+    fun memory(change: MemoryState.() -> MemoryState) = copy(memory = memory.change())
+    fun room(id: String?, change: Room.() -> Room): KinUiState {
+        val task = id ?: studio.selectedTaskId ?: return this
+        return copy(work = work.copy(room = (work.room?.takeIf { it.task.raw == task } ?: Room(Ref(task))).change()))
+    }
+    fun task(room: Room) = work.tasks.find { it.ref == room.task }
+    return when (route) {
+        "presence", "home" -> copy(now = data.parseNow(now, zone), days = days.withMind(data.section("home", "presence").section("state"), zone),
+            dialogue = dialogue.copy(session = data.section("home", "presence").obj("chat").ref("sessionId") ?: dialogue.session))
+        "rhythm" -> copy(house = data.parseRhythm(house))
+        "settings" -> copy(house = data.parseSettings(house))
+        "talk" -> copy(house = data.parseTalk(house))
+        "ambient" -> copy(now = now.copy(sky = data.parseSky(zone)))
+        "owner-state" -> copy(now = now.copy(you = data.parseReading(zone) ?: now.you))
+        "day-timeline" -> {
+            val date = (query["date"] ?: data.str("date"))?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?: Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            copy(days = days.copy(stories = (days.stories + (date to data.parseStory(date, zone))).toImmutableMap()))
+        }
+        "calendar", "calendar7d" -> copy(days = data.parseDays(days, nowMs, zone, route, query))
+        "desires/archive" -> copy(days = days.copy(wishes = data.parseWishes("active", "desires")))
+        "pagesPreview" -> shelf { copy(glimpse = data.parseGlimpse(zone)) }
+        "creations" -> shelf { copy(creations = data.parseCreations(zone)) }
+        "explore", "outing" -> {
+            val out = data.section("outing", "explore")
+            val more = out.parseWishes("wishes").filter { new -> days.wishes.none { it.ref == new.ref } }
+            copy(shelf = data.parseOutings(shelf, zone), days = days.copy(wishes = (days.wishes + more).toImmutableList(),
+                plans = (days.plans + out.parsePlans(zone).filter { new -> days.plans.none { it.ref == new.ref } }).toImmutableList()))
+        }
+        "memes" -> shelf { copy(stickers = data.parseStickers()) }
+        "diary" -> shelf { copy(diary = data.parseDiary(zone), diaryTakesReplies = data.str("replies") == "enabled") }
+        "letters" -> shelf { copy(letters = data.parseLetters(letters, zone)) }
+        "dreams" -> shelf { copy(dreams = data.parseDreams(zone)) }
+        "window-notes" -> shelf { copy(notes = data.parseNotes(zone)) }
+        "traits" -> shelf { copy(traits = data.parseTraits(zone), hunches = data.parseHunches(zone)) }
+        "recall" -> if (query["query"] == almanac.recallQuery) memory { copy(found = data.parseFound(zone)) } else this
+        "memories/topics" -> memory { copy(topics = data.parseTopics(zone)) }
+        "memories/events" -> memory { copy(threads = data.parseThreads(zone)) }
+        "memories/event" -> memory {
+            val told = data.parseThreads(zone)
+            copy(threads = (threads.map { old -> told.find { it.ref == old.ref } ?: old } + told.filter { new -> threads.none { it.ref == new.ref } }).toImmutableList())
+        }
+        "wechat-archive/events" -> memory { copy(wechat = data.parseWeChatEvents(zone)) }
+        "wechat-archive/event" -> memory {
+            val told = data.parseWeChatEvents(zone)
+            copy(wechat = (wechat.map { old -> told.find { it.ref == old.ref } ?: old } + told.filter { new -> wechat.none { it.ref == new.ref } }).toImmutableList())
+        }
+        "wechat-archive/status" -> memory { copy(wechatLink = data.parseWeChatLink(zone)) }
+        "memory/sleep", "memory/sleep/preview", "memory/sleep/run" -> memory { copy(tidyUp = data.section("sleep").parseTidyUp(zone) ?: tidyUp) }
+        "elsewhere" -> memory { copy(elsewhere = data.parseElsewhere(zone)) }
+        "people" -> copy(people = data.parsePeoplePage(people, zone))
+        "contact" -> copy(people = data.parseContact(people, nowMs, zone))
+        "impressions" -> {
+            val rows = data.rows("people").ifEmpty { listOf(data.field("person") as? JsonObject ?: data) }
+            val cards = rows.mapNotNull { row ->
+                val id = row.str("personId", "id") ?: query["id"]?.takeIf { rows.size == 1 } ?: return@mapNotNull null
+                id to ImpressionCard(row.parseImpressions(zone), row.time(zone, "refreshedAt"), row.flag("dirty"))
+            }
+            copy(people = people.copy(impressions = (people.impressions + cards).toImmutableMap()))
+        }
+        "work" -> copy(work = work.copy(tasks = data.parseWork(work.quotas, zone), places = data.parsePlaces(work.places), hasMore = data.flag("hasMore")).withRules())
+        "orchestrator/config" -> copy(work = work.copy(crew = data.parseCrew() ?: work.crew).withRules())
+        "studioActive" -> copy(work = work.withActive(data.parseWork(work.quotas, zone)).withRules())
+        "orchestrator/quota" -> copy(work = work.withQuotas(data.parseQuotas(zone)))
+        "work/room" -> room(query["id"] ?: data.str("workId")) { data.parseRoom(this, task(this), zone, older = "beforeSeq" in query) }.let { it.copy(work = it.work.started()) }
+        "studioRoomTails" -> {
+            val id = studio.selectedTaskId ?: return this
+            val tail = data[id] ?: data.rows("items", "rooms").find { it.str("id", "roomId", "taskId") == id } ?: return this
+            val events = tail as? JsonObject ?: buildJsonObject { put("events", tail) }
+            room(id) { events.parseRoom(this, task(this), zone, older = true) }
+        }
+        "steward/checkpoints" -> room(query["workId"]) {
+            copy(checkpoints = data.parseCheckpoints(zone), change = data.parseChange(), changeTo = query["tree"]?.let(::Ref))
+        }
+        "steward/goal" -> room(query["workId"]) { copy(goal = data.parseGoal()) }
+        "skills/recipes" -> room(query["workId"]) { copy(recipes = data.parseRecipes()) }
+        "work/output" -> room(query["id"]) {
+            val run = query["runId"]?.let(::Ref)
+            val before = output?.text.takeIf { query.continues() && outputOf == run }.orEmpty()
+            copy(output = Verbatim(before + (data["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()), outputOf = run, outputNext = data.int("nextOffset"))
+        }
+        "chat/provenance" -> query["sessionSeq"]?.toLongOrNull()?.let {
+            copy(dialogue = dialogue.copy(recalled = data.parseRecalled(it, zone, query["sessionId"]?.let(::Ref), query["messageId"]?.let(::Ref))))
+        } ?: this
+        "health" -> copy(house = house.copy(health = data.parseHealth(zone)))
+        "channels" -> copy(house = data.parseChannels(house))
+        else -> this
+    }
+}
+
+private fun DaysState.withMind(mind: JsonObject, zone: ZoneId) = copy(
+    wishes = if (mind.field("desires", "activeDesires") == null) wishes else mind.parseWishes("desires", "activeDesires"),
+    worries = if (mind.field("concerns") == null) worries else mind.parseWorries(),
+    plans = if (mind.field("plans") == null) plans else mind.parsePlans(zone),
+)
+
+/** A letter was opened: its words are here now, on both shelves. */
+internal fun KinUiState.withLetter(id: String, answer: JsonObject, zone: ZoneId = ZoneId.systemDefault()) = copy(
+    almanac = almanac.copy(letters = almanac.letters.withReadLetter(id, answer)),
+    shelf = shelf.copy(letters = shelf.letters.withText(Ref(id), answer, zone)),
+)
+
+/** Earlier words of a room, put before what is there. */
+internal fun KinUiState.withOlderRoom(id: String, answer: JsonObject, zone: ZoneId = ZoneId.systemDefault()): KinUiState {
+    val room = work.room?.takeIf { it.task.raw == id } ?: Room(Ref(id))
+    return copy(studio = answer.parseRoom(studio, older = true),
+        work = work.copy(room = answer.parseRoom(room, work.tasks.find { it.ref == room.task }, zone, older = true)))
+}
+
+/** The room that is open, once it has been read. */
+fun KinUiState.openRoom(): Room? = work.room?.takeIf { it.task.raw == studio.selectedTaskId }
+fun KinUiState.openTask(): WorkTask? = work.tasks.find { it.ref.raw == studio.selectedTaskId }
+
+/** What stands on one day, in its order. Something that lasts stands on each of its days. */
+fun DaysState.on(date: LocalDate, zone: ZoneId = ZoneId.systemDefault()): List<DayItem> {
+    fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    return items.filter { item -> item.start?.let { date >= day(it) && date <= day(item.end ?: it) } == true }
+}
+
+private val comesUp = setOf(DayKind.REMINDER, DayKind.DAILY, DayKind.ROUTINE, DayKind.CYCLE, DayKind.SPAN, DayKind.ANNIVERSARY, DayKind.PROMISE, DayKind.LETTER,
+    DayKind.PLAN, DayKind.STEP)
+
+/** What comes round is counted to the day it is expected, not to the reminder some days before. */
+private fun DayItem.onItsDay(today: LocalDate, zone: ZoneId): DayItem {
+    val expected = cycle?.expected?.takeIf { it >= today } ?: return this
+    return copy(start = expected.atStartOfDay(zone).toInstant().toEpochMilli(), end = null, allDay = true)
+}
+
+/** A period is nobody's appointment: it stands in the list one opens, never in large letters on the first page. */
+private val DayItem.isForTheList: Boolean get() = cycle?.isPeriod == true || Words.isPeriod(title)
+
+/** What is still to come: the very next thing, the rest of today, and later days. */
+fun DaysState.comingUp(now: Long, zone: ZoneId = ZoneId.systemDefault()): ComingUp {
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    val planned = items.filter { it.kind in comesUp && !it.done && !it.idle && it.start != null }.map { it.onItsDay(today, zone) }
+    val regular = routines.filter { it.on && !it.skipped && !it.frozen && it.next != null && planned.none { item -> item.start == it.next && item.title == it.title } }
+        .map { DayItem(it.ref, DayKind.ROUTINE, it.title, it.next, null, false, forWhom = it.forWhom, note = it.rhythm) }
+    val ahead = (planned + regular).filter { item -> if (item.allDay) day(item.end ?: item.start!!) >= today else item.start!! > now }.sortedBy { it.start }
+    // Something for a whole day counts as if it were at noon.
+    val next = ahead.filter { !it.isForTheList && (!it.allDay || day(it.start!!) > today) }.minByOrNull { it.start!! + if (it.allDay) 12 * 3_600_000L else 0L }
+    return ComingUp(next,
+        ahead.filter { day(it.start!!) <= today }.toImmutableList(), ahead.filter { day(it.start!!) > today }.toImmutableList())
+}
+
+/** The marks on the bead's ring: what has happened today, and what is still planned. */
+fun DaysState.ring(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<RingMark> {
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val past = stories[today]?.moments.orEmpty().filter { (it.at ?: Long.MAX_VALUE) <= now && it.done != false }
+        .map { RingMark(it.ref, it.hour, true, it.title, it.kind) }
+    val ahead = on(today, zone).filter { !it.allDay && !it.done && !it.idle && !it.isForTheList && it.start!! > now && it.kind in comesUp }
+        .map { RingMark(it.ref, DaylightBandMath.hour(it.start!!, zone), false, it.titleOn(today), it.kind) }
+    return (past + ahead).sortedBy { it.hour }
+}
+
+/** What happened near an hour of the day, for the words under the bead. */
+fun DayStory.momentAt(hour: Float, reach: Float = .5f): DayMoment? =
+    moments.minByOrNull { kotlin.math.abs(it.hour - hour) }?.takeIf { kotlin.math.abs(it.hour - hour) <= reach }
+/** How she was at an hour: the last thing known before it. */
+fun DayStory.moodAt(hour: Float): DayMood? = moods.lastOrNull { it.hour <= hour }
+
+/** Whether she may speak first to someone, for [Words.reachSays]. The switch on the person's own card comes before what the rules say. */
+fun PeopleState.reachOf(ref: Ref): Reach? {
+    val told = reach[ref.raw]
+    val person = people.find { it.ref == ref }
+    return if (person?.mayReachOut == false) (told ?: Reach()).copy(why = ReachReason.PROACTIVE_OFF) else told ?: person?.let { Reach() }
 }
 
 internal fun KinUiState.withUpcoming(now: Long): KinUiState {

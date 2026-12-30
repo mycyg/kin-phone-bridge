@@ -38,7 +38,7 @@ class WeatherBridgeTest {
     }
 
     @Test fun sixScenesEightPhasesAndModes() {
-        assertEquals(listOf("蒲公英原野", "樱色微风", "林中溪流", "萤火夏夜", "银杏大道", "冰封的湖"),
+        assertEquals(listOf("蒲公英小径", "春风花野", "林间清溪", "白桦林道", "银杏长廊", "雪湖灯火"),
             SceneId.entries.map { it.labelZh })
         for (scene in SceneId.entries) {
             assertEquals(scene, sceneFromSlug(scene.slug))
@@ -78,9 +78,9 @@ class WeatherBridgeTest {
     @Test fun countdownHandlesIsoMillisecondsExpiredAndInvalid() {
         val now = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
         assertNull(formatCountdownZh("bad", now))
-        assertEquals("现在", formatCountdownZh("1", now))
-        assertEquals("9秒后", formatCountdownZh((now + 9000).toString(), now))
-        assertEquals("2分钟后", formatCountdownZh("2026-01-01T00:02:00Z", now))
+        assertEquals("马上", formatCountdownZh("1", now))
+        assertEquals("马上", formatCountdownZh((now + 9000).toString(), now))
+        assertEquals("2 分钟后", formatCountdownZh("2026-01-01T00:02:00Z", now))
         val kinds = listOf("review", "daily", "enrichment", "preparation", "contact", "wander")
         val result = computeNextThinkItems(kinds.associateWith { (now + 60000).toString() }, now)
         assertEquals(kinds, result.map { it.kind })

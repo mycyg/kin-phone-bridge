@@ -1,0 +1,404 @@
+{
+ "type": "hot_screen_push",
+ "rev": 1798601490276,
+ "etag": "kin-1798601490276",
+ "capturedAt": "2026-12-30T03:31:30.276Z",
+ "presence": {
+  "affect": {
+   "feeling": {
+    "text": "安静、专注，带着一点傍晚落雨前的期待"
+   },
+   "undertone": {
+    "text": "记挂着温室传感器的电池更换和周五前的租约核对"
+   },
+   "vitals": {
+    "heart_rate_bpm": 66,
+    "status": "steady"
+   }
+  },
+  "whisper": {
+   "at": "2026-12-30T03:13:30.276Z",
+   "reason": "刚才把三席专家的盲审结论过了一遍，确认「重试退避 + 更换低温电池」两步并行最稳妥；等会儿有空想去手作集续写那份春季植物笔记。"
+  },
+  "dimensions": {
+   "mood": {
+    "label": "心情值",
+    "group": "mood",
+    "value": 78,
+    "baseline": 68,
+    "reason": "刚一起过完工作室三席盲审，进展很顺"
+   },
+   "expressive_energy": {
+    "label": "表达活力",
+    "group": "mood",
+    "value": 74,
+    "baseline": 70,
+    "reason": "聊到视觉与动效很有兴致"
+   },
+   "anticipation": {
+    "label": "期待值",
+    "group": "mood",
+    "value": 68,
+    "baseline": 55,
+    "reason": "期待傍晚微雨与周末里斯本行程"
+   },
+   "playfulness": {
+    "label": "玩心值",
+    "group": "mood",
+    "value": 72,
+    "baseline": 70
+   },
+   "closeness": {
+    "label": "亲近感",
+    "group": "attachment",
+    "value": 84,
+    "baseline": 78,
+    "reason": "刚刚并肩看了温室日志"
+   },
+   "security": {
+    "label": "安心感",
+    "group": "attachment",
+    "value": 76,
+    "baseline": 72
+   },
+   "longing": {
+    "label": "想念值",
+    "group": "attachment",
+    "value": 58,
+    "baseline": 55
+   },
+   "care": {
+    "label": "关心欲",
+    "group": "vigilance",
+    "value": 75,
+    "baseline": 68,
+    "reason": "惦记傍晚降温转小雨，想提醒你带伞"
+   },
+   "worry": {
+    "label": "担忧值",
+    "group": "vigilance",
+    "value": 14,
+    "baseline": 10,
+    "reason": "温室夜间低温电池压降待处理"
+   },
+   "curiosity": {
+    "label": "探索欲",
+    "group": "drive",
+    "value": 82,
+    "baseline": 75,
+    "reason": "想研究光学玻璃光唇和弹簧阻尼写法"
+   },
+   "creativity": {
+    "label": "创作欲",
+    "group": "drive",
+    "value": 71,
+    "baseline": 60,
+    "reason": "想把手作集四季色卡再打磨一轮"
+   },
+   "sharing": {
+    "label": "分享欲",
+    "group": "drive",
+    "value": 66,
+    "baseline": 60
+   },
+   "focus": {
+    "label": "专注度",
+    "group": "drive",
+    "value": 64,
+    "baseline": 60
+   }
+  },
+  "rhythm": {
+   "status": "awake",
+   "phase": "afternoon"
+  },
+  "drives": {
+   "enabled": true,
+   "mode": "balanced",
+   "boredom": {
+    "value": 28,
+    "threshold": 60,
+    "bored": false,
+    "last_engaging_at": "2026-12-30T03:19:30.276Z"
+   },
+   "intimacy": {
+    "value": 46.5,
+    "threshold": 70,
+    "high": false
+   }
+  },
+  "heartbeat": {
+   "review": {
+    "state": "ok",
+    "reason": "已更新工作室关注项与傍晚降雨提醒",
+    "at": "2026-12-30T03:13:30.276Z",
+    "done": "2026-12-30T03:13:30.276Z"
+   },
+   "daily": {
+    "state": "ok",
+    "reason": "今日复盘等待夜间",
+    "at": "2026-12-29T20:31:30.276Z",
+    "done": "2026-12-29T20:31:30.276Z"
+   },
+   "enrichment": {
+    "state": "ok",
+    "reason": "已归档 4 条新对话线索",
+    "at": "2026-12-30T02:39:30.276Z",
+    "done": "2026-12-30T02:39:30.276Z"
+   },
+   "preparation": {
+    "state": "ok",
+    "reason": "已预热近期温室与租约相关记忆",
+    "at": "2026-12-30T03:06:30.276Z",
+    "done": "2026-12-30T03:06:30.276Z"
+   }
+  }
+ },
+ "ambient": {
+  "ok": true,
+  "source": "qweather",
+  "stale": false,
+  "fetchedAt": "2026-12-30T03:31:46.289Z",
+  "bucketedAt": "2026-12-30T03:25:30.276Z",
+  "location": {
+   "source": "phone-bridge",
+   "precisionMode": "fine",
+   "lat": 49.2827,
+   "lon": -123.1207,
+   "tz": "America/Vancouver",
+   "city": "温哥华",
+   "district": "基斯兰奴",
+   "street": "West 4th Ave",
+   "poi": "Kitsilano Beach",
+   "label": "温哥华·基斯兰奴",
+   "accuracyM": 18,
+   "updatedAt": "2026-12-30T03:23:30.276Z",
+   "ageSec": 480,
+   "stale": false
+  },
+  "now": {
+   "weather35": "多云",
+   "rawText": "多云间晴",
+   "icon": "101",
+   "tempC": 15,
+   "feelsLikeC": 14,
+   "humidityPct": 68,
+   "windDir": "西南风",
+   "windScale": "2级",
+   "windSpeedKmh": 11,
+   "precipMm": 0,
+   "visKm": 16,
+   "cloudPct": 48,
+   "aqi": 24,
+   "aqiCategory": "优"
+  },
+  "hourly24": [
+   {
+    "fxTime": "2026-12-30T03:31:30.276Z",
+    "localHour": 11,
+    "tempC": 17,
+    "weather35": "多云",
+    "rawText": "多云",
+    "popPct": 15,
+    "precipMm": 0,
+    "windSpeedKmh": 9,
+    "cloudPct": 38
+   },
+   {
+    "fxTime": "2026-12-30T04:31:30.276Z",
+    "localHour": 12,
+    "tempC": 17,
+    "weather35": "多云",
+    "rawText": "多云",
+    "popPct": 15,
+    "precipMm": 0,
+    "windSpeedKmh": 9,
+    "cloudPct": 38
+   },
+   {
+    "fxTime": "2026-12-30T05:31:30.276Z",
+    "localHour": 13,
+    "tempC": 18,
+    "weather35": "多云",
+    "rawText": "多云",
+    "popPct": 15,
+    "precipMm": 0,
+    "windSpeedKmh": 9,
+    "cloudPct": 38
+   }
+  ],
+  "warnings": [
+   {
+    "id": "warn_coastal_breeze",
+    "typeName": "大风",
+    "severity": "minor",
+    "levelLabel": "蓝色",
+    "headline": "海岸线傍晚阵风可达 5–6 级，外出注意添衣",
+    "effectiveTime": "2026-12-30T03:01:30.276Z",
+    "expireTime": "2026-12-30T09:31:30.276Z"
+   }
+  ]
+ },
+ "dialogueTail": [],
+ "calendar7d": [
+  {
+   "id": "cal_1",
+   "kind": "daily",
+   "at": "2026-12-30T10:30:00",
+   "title": "核对工作室 UI 烟熏玻璃对比度与动效参数",
+   "done": true
+  },
+  {
+   "id": "cal_2",
+   "kind": "daily",
+   "at": "2026-12-30T16:00:00",
+   "title": "给温室传感器换一颗新 CR2032 低温电池"
+  },
+  {
+   "id": "cal_3",
+   "kind": "reminder",
+   "at": "2026-12-30T18:30:00",
+   "title": "傍晚转小雨，出门带深绿折叠伞"
+  },
+  {
+   "id": "cal_5",
+   "kind": "diary",
+   "at": "2026-12-30",
+   "title": "听见午后风声掠过桦树叶",
+   "done": true
+  },
+  {
+   "id": "cal_6",
+   "kind": "mark",
+   "at": "2027-01-01",
+   "until": "2027-01-03",
+   "title": "里斯本慢节奏长周末"
+  },
+  {
+   "id": "cal_8",
+   "kind": "cycle",
+   "at": "2027-01-04",
+   "title": "生理期",
+   "cycleState": "predicted"
+  },
+  {
+   "id": "cal_9",
+   "kind": "reminder",
+   "at": "2027-01-02T09:30:00",
+   "title": "周期预告：生理期预计 2027-01-04 前后（窗口 2027-01-02~2027-01-06，约 28.3±1.2 天）。备好棉条和热水袋；实际日期确认后用 kin_cycle(action=\"log\", id=\"cyc_1\", date=\"YYYY-MM-DD\") 校准下轮"
+  },
+  {
+   "id": "cal_7",
+   "kind": "letter",
+   "at": "2027-01-06",
+   "title": "写给下周晴天的时光信（已封存）"
+  }
+ ],
+ "pagesPreview": [
+  {
+   "kind": "diary",
+   "id": "diary_01",
+   "at": "2026-12-30T00:31:30.276Z",
+   "title": "风起之前的白桦林"
+  },
+  {
+   "kind": "dream",
+   "id": "drm_01",
+   "at": "2026-12-29T15:31:30.276Z",
+   "title": "梦见一间漂浮在湖面上的玻璃温室"
+  },
+  {
+   "kind": "letter",
+   "id": "let_01",
+   "at": "2027-01-04T09:00:00Z",
+   "title": "时光信"
+  }
+ ],
+ "studioActive": [
+  {
+   "id": "work_greenhouse",
+   "label": "温室传感器持续丢数排查与补丁",
+   "state": "running",
+   "generation": 2,
+   "needsApproval": true,
+   "asks": [
+    {
+     "id": "appr_restart_pi",
+     "kind": "approval",
+     "toolName": "ssh_exec"
+    }
+   ]
+  },
+  {
+   "id": "work_lease_review",
+   "label": "周五前核对公寓续租合同条款",
+   "state": "running",
+   "generation": 1,
+   "needsApproval": true,
+   "asks": [
+    {
+     "id": "ask_lease_pet",
+     "kind": "question",
+     "toolName": null
+    }
+   ]
+  },
+  {
+   "id": "work_winter_heat",
+   "label": "冬季温室恒温 5°C 自动策略模拟",
+   "state": "running",
+   "generation": 1,
+   "needsApproval": false,
+   "asks": []
+  },
+  {
+   "id": "work_photo_sort",
+   "label": "按人物整理 2019 年旅行相册",
+   "state": "running",
+   "generation": 1,
+   "needsApproval": false,
+   "asks": []
+  },
+  {
+   "id": "work_private",
+   "label": "私密任务",
+   "tainted": true,
+   "state": "running",
+   "needsApproval": true
+  }
+ ],
+ "studioRoomTails": {
+  "work_greenhouse": [
+   {
+    "seq": 5,
+    "generation": 2,
+    "runId": "run_x_2",
+    "specialistId": "codex",
+    "kind": "speech",
+    "message": "补丁已写好并在本地副本上跑通测试：每次读取超时后短暂停顿并最多重试 3 次，若仍失败则将缺口区间写入日志。已输出 `poller.patch`。",
+    "chain": [
+     "codex"
+    ],
+    "artifact_ids": [
+     "poller.patch"
+    ],
+    "timestamp": "2026-12-30T02:56:30.276Z"
+   },
+   {
+    "seq": 6,
+    "generation": 2,
+    "runId": "run_agy_replay",
+    "specialistId": "agy",
+    "kind": "status",
+    "message": "AGY 正在使用昨晚 02:00–06:00 的真实采样流回放验证 poller.patch",
+    "chain": [
+     "agy"
+    ],
+    "artifact_ids": [
+     "replay-summary.json"
+    ],
+    "timestamp": "2026-12-30T03:23:30.276Z"
+   }
+  ]
+ }
+}

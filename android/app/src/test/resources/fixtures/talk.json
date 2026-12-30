@@ -1,0 +1,17 @@
+{
+ "held": 0,
+ "replyChoice": "autonomous",
+ "energy": {
+  "enabled": true,
+  "basis": "host-estimated-role-state",
+  "value": 74,
+  "tier": "normal",
+  "rest": null,
+  "low_threshold": 30,
+  "high_threshold": 80,
+  "reserve": 74,
+  "fatigue": 22,
+  "timezone": "America/Vancouver",
+  "as_of": "2026-12-30T05:54:54.718Z"
+ }
+}

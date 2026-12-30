@@ -1,0 +1,267 @@
+{
+ "overview": {
+  "affect_layers": {
+   "feeling": "安静而清醒，有点惦记温室传感器的补丁",
+   "undertone": {
+    "text": "傍晚起风前，适合把桌面理干净再泡一壶热茶"
+   }
+  }
+ },
+ "state": {
+  "dimensions": {
+   "mood": {
+    "label": "心情值",
+    "group": "mood",
+    "value": 78,
+    "baseline": 68,
+    "reason": "刚一起过完工作室三席盲审，进展很顺"
+   },
+   "expressive_energy": {
+    "label": "表达活力",
+    "group": "mood",
+    "value": 74,
+    "baseline": 70,
+    "reason": "聊到视觉与动效很有兴致"
+   },
+   "anticipation": {
+    "label": "期待值",
+    "group": "mood",
+    "value": 68,
+    "baseline": 55,
+    "reason": "期待傍晚微雨与周末里斯本行程"
+   },
+   "playfulness": {
+    "label": "玩心值",
+    "group": "mood",
+    "value": 72,
+    "baseline": 70
+   },
+   "closeness": {
+    "label": "亲近感",
+    "group": "attachment",
+    "value": 84,
+    "baseline": 78,
+    "reason": "刚刚并肩看了温室日志"
+   },
+   "security": {
+    "label": "安心感",
+    "group": "attachment",
+    "value": 76,
+    "baseline": 72
+   },
+   "longing": {
+    "label": "想念值",
+    "group": "attachment",
+    "value": 58,
+    "baseline": 55
+   },
+   "care": {
+    "label": "关心欲",
+    "group": "vigilance",
+    "value": 75,
+    "baseline": 68,
+    "reason": "惦记傍晚降温转小雨，想提醒你带伞"
+   },
+   "worry": {
+    "label": "担忧值",
+    "group": "vigilance",
+    "value": 14,
+    "baseline": 10,
+    "reason": "温室夜间低温电池压降待处理"
+   },
+   "curiosity": {
+    "label": "探索欲",
+    "group": "drive",
+    "value": 82,
+    "baseline": 75,
+    "reason": "想研究光学玻璃光唇和弹簧阻尼写法"
+   },
+   "creativity": {
+    "label": "创作欲",
+    "group": "drive",
+    "value": 71,
+    "baseline": 60,
+    "reason": "想把手作集四季色卡再打磨一轮"
+   },
+   "sharing": {
+    "label": "分享欲",
+    "group": "drive",
+    "value": 66,
+    "baseline": 60
+   },
+   "focus": {
+    "label": "专注度",
+    "group": "drive",
+    "value": 64,
+    "baseline": 60
+   }
+  },
+  "dimension_groups": [
+   {
+    "id": "mood",
+    "label": "心境",
+    "members": [
+     "mood",
+     "expressive_energy",
+     "anticipation",
+     "playfulness"
+    ]
+   },
+   {
+    "id": "attachment",
+    "label": "联结与依恋",
+    "members": [
+     "closeness",
+     "security",
+     "longing"
+    ]
+   },
+   {
+    "id": "vigilance",
+    "label": "牵挂与警觉",
+    "members": [
+     "care",
+     "worry"
+    ]
+   },
+   {
+    "id": "drive",
+    "label": "探索与驱动",
+    "members": [
+     "curiosity",
+     "creativity",
+     "sharing",
+     "focus"
+    ]
+   }
+  ],
+  "desires": [
+   {
+    "id": "wish_01",
+    "status": "wanted",
+    "kind": "create",
+    "topic": "做一个四季风声与雨滴频率对照卡片",
+    "content": "整理一份能直接试听的雨声/风声调色板",
+    "strength": 0.78
+   },
+   {
+    "id": "wish_02",
+    "status": "in_progress",
+    "kind": "explore",
+    "topic": "翻翻最近一周的新闻与前端动效灵感",
+    "content": "看看弹簧阻尼和光学折射玻璃有没有新写法",
+    "strength": 0.62
+   }
+  ],
+  "concerns": [
+   {
+    "id": "con_01",
+    "status": "open",
+    "kind": "task",
+    "topic": "温室树莓派采样补丁等待重启确认",
+    "content": "Codex 已写好 3 次重试补丁，等你点一下允许重启",
+    "intensity": 0.7
+   }
+  ],
+  "rhythm": {
+   "status": "awake",
+   "phase": "afternoon"
+  },
+  "affect_layers": {
+   "feeling": {
+    "text": "安静、专注，带着一点傍晚落雨前的期待"
+   },
+   "undertone": {
+    "text": "记挂着温室传感器的电池更换和周五前的租约核对"
+   },
+   "vitals": {
+    "heart_rate_bpm": 66,
+    "status": "steady"
+   }
+  },
+  "appraisal_summary": {
+   "at": "2026-12-30T03:13:30.276Z",
+   "reason": "刚才把三席专家的盲审结论过了一遍，确认「重试退避 + 更换低温电池」两步并行最稳妥；等会儿有空想去手作集续写那份春季植物笔记。"
+  }
+ },
+ "drives": {
+  "enabled": true,
+  "mode": "balanced",
+  "boredom": {
+   "value": 28,
+   "threshold": 60,
+   "bored": false,
+   "last_engaging_at": "2026-12-30T03:19:30.276Z"
+  },
+  "intimacy": {
+   "value": 46.5,
+   "threshold": 70,
+   "high": false
+  }
+ },
+ "liveness": {
+  "last": {
+   "contact_sent_at": "2026-12-30T03:19:30.276Z",
+   "wish_created_at": "2026-12-30T00:21:30.276Z",
+   "exploration_at": "2026-12-30T01:56:30.276Z"
+  },
+  "contact_funnel": {
+   "idle_decisions_24h": {
+    "sent": 2,
+    "held": 1,
+    "skipped": 4
+   }
+  }
+ },
+ "plans": [
+  {
+   "id": "plan_01",
+   "title": "傍晚前完成温室传感器补丁验证",
+   "goal": "确认补丁加载后连续 2 小时不再丢数",
+   "status": "active",
+   "updated_at": "2026-12-30T03:16:30.276Z",
+   "steps": [
+    {
+     "id": "s1",
+     "goal": "对比三席盲审诊断结论",
+     "state": "done"
+    },
+    {
+     "id": "s2",
+     "goal": "等待允许重启树莓派采样服务",
+     "state": "pending"
+    }
+   ]
+  }
+ ],
+ "heartbeat": {
+  "review": {
+   "state": "ok",
+   "reason": "已更新工作室关注项与傍晚降雨提醒",
+   "at": "2026-12-30T03:13:30.276Z",
+   "done": "2026-12-30T03:13:30.276Z"
+  },
+  "daily": {
+   "state": "ok",
+   "reason": "今日复盘等待夜间",
+   "at": "2026-12-29T20:31:30.276Z",
+   "done": "2026-12-29T20:31:30.276Z"
+  },
+  "enrichment": {
+   "state": "ok",
+   "reason": "已归档 4 条新对话线索",
+   "at": "2026-12-30T02:39:30.276Z",
+   "done": "2026-12-30T02:39:30.276Z"
+  },
+  "preparation": {
+   "state": "ok",
+   "reason": "已预热近期温室与租约相关记忆",
+   "at": "2026-12-30T03:06:30.276Z",
+   "done": "2026-12-30T03:06:30.276Z"
+  }
+ },
+ "nextReview": "2026-12-30T03:57:30.276Z",
+ "chat": {
+  "sessionId": "sess_preview_main"
+ }
+}

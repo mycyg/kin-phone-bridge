@@ -3,16 +3,22 @@ package dev.kinbridge.network
 import kotlinx.serialization.json.*
 import java.io.IOException
 
+internal typealias ToolCall = Pair<String, JsonObject>
+
 /** Accumulate wire text. Partial reference prefixes are held until the next delta. */
-internal class ReplyStream {
+
+internal class ReplyStream(initial: String = "", afterSeq: Long? = null) {
+    private val reached = mutableListOf<ToolCall>()
+    val tools: List<ToolCall> get() = reached.toList()
+    val canResume get() = !buffer.hasPending
     private var pendingEvent: String? = null
     private var buffer = StreamingRefBuffer()
-    private val wire = StringBuilder()
+    private val wire = StringBuilder(initial)
     var userSeq: Long? = null
         private set
     var assistantSeq: Long? = null
         private set
-    var lastFrameSeq: Long? = null
+    var lastFrameSeq: Long? = afterSeq
         private set
     var completed: Boolean = false
         private set
@@ -44,12 +50,22 @@ internal class ReplyStream {
         fun value(key: String) = (event[key] as? JsonPrimitive)?.contentOrNull
         val type = name ?: value("type") ?: value("event")
         if (value("type") == "error" || value("event") == "error" || value("ok") == "false") throw IOException("发送失败")
-        value("seq")?.toLongOrNull()?.let { lastFrameSeq = it }
+        value("seq")?.toLongOrNull()?.let {
+            if (it <= (lastFrameSeq ?: -1L)) return wire.toString()
+            lastFrameSeq = it
+        }
         val seq = (value("sessionSeq") ?: value("session_seq"))?.toLongOrNull()
         val role = value("role")
         if (role == "assistant") assistantSeq = seq ?: assistantSeq
         else userSeq = userSeq ?: value("userSeq")?.toLongOrNull() ?: seq
         if (role == "user") return wire.toString()
+        if (type == "tool") {
+            // The host puts the name where the words of an answer stand.
+            (value("name") ?: value("tool") ?: value("text"))?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+                reached += name to (event["arguments"] as? JsonObject ?: event["args"] as? JsonObject ?: JsonObject(emptyMap()))
+            }
+            return wire.toString()
+        }
         val delta = value("delta") ?: value("chunk") ?: value("token")
         val text = value("reply") ?: value("text") ?: value("content") ?: value("answer")
         val isTerminal = type in listOf("done", "final", "complete")

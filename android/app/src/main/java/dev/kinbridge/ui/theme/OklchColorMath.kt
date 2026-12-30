@@ -299,7 +299,7 @@ object OklchColorMath {
     @Volatile
     private var lastResolved: Resolved? = null
 
-    // ---- sRGB ------------------------------------------------------------------------------------
+    // sRGB
 
     /** sRGB transfer, encoded 0..1 to linear light. */
     fun srgbToLinear(v: Double): Double = if (v <= 0.04045) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
@@ -318,7 +318,7 @@ object OklchColorMath {
         return max(x / y, y / x)
     }
 
-    // ---- OKLCH -----------------------------------------------------------------------------------
+    // OKLCH
 
     fun rgbToOklch(c: Rgb255): Oklch {
         val r = linear(c.r)
@@ -383,7 +383,7 @@ object OklchColorMath {
         return at
     }
 
-    // ---- Palettes --------------------------------------------------------------------------------
+    // Palettes
 
     /** The hue of shadows: the person's second hue, or their hue leaning towards the sky. */
     fun shadeOf(hue: Double, secondOwn: Boolean, hue2: Double): Double =
@@ -478,7 +478,7 @@ object OklchColorMath {
         swatch("lamp", "Lit window", Season.WINTER, "#ffb877", "#6c6f9e"),
     )
 
-    // ---- Inside ----------------------------------------------------------------------------------
+    // Inside
 
     private fun swatch(id: String, name: String, season: Season, a: String, b: String): SwatchSpec {
         val first = Rgb255.fromHex(a)

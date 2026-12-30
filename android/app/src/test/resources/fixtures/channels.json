@@ -1,0 +1,28 @@
+{
+ "wechat": {
+  "baseUrl": "https://api.wechat.org",
+  "cdnBaseUrl": "https://cdn.wechat.example.com",
+  "userId": "@kin_companion_bot",
+  "status": {
+   "state": "connected"
+  }
+ },
+ "feishu": {
+  "appId": "A07EXAMPLE99",
+  "domain": "https://open.feishu.cn",
+  "replyInThread": true,
+  "status": {
+   "state": "connected"
+  }
+ },
+ "voice": {
+  "provider": "deepseek",
+  "voiceId": "stella"
+ },
+ "hearing": {
+  "python": "/usr/local/bin/python3",
+  "model": "whisper-small",
+  "ffmpeg": "/usr/local/bin/ffmpeg"
+ },
+ "hasDeepSeekKey": true
+}

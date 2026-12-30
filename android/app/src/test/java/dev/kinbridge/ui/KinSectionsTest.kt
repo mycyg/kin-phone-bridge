@@ -2,7 +2,9 @@ package dev.kinbridge.ui
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.unit.Density
-import dev.kinbridge.ui.screens.sheetInsets
+import dev.kinbridge.ui.actions.TalkRequests
+import dev.kinbridge.ui.actions.StudioRequests
+import dev.kinbridge.ui.glass.sheetInsets
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,9 +18,20 @@ class KinSectionsTest {
     }
 
     @Test fun roomRequestsUseWorkIdAndRestoreTree() {
-        assertEquals(listOf("steward/checkpoints", "skills/recipes"), roomExtras)
-        assertEquals(mapOf("workId" to "w1"), workIdQuery("w1"))
-        assertEquals(payload("""{"workId":"w1","tree":"c1"}"""), restoreCheckpointBody("w1", "c1"))
+        val asks = listOf(StudioRequests.points(Ref("w1")), StudioRequests.recipes(Ref("w1")))
+        assertEquals(listOf("steward/checkpoints", "skills/recipes"), asks.map { it.route })
+        for (ask in asks) assertEquals(mapOf("workId" to "w1"), ask.query)
+        assertEquals(payload("""{"workId":"w1","tree":"c1"}"""), StudioRequests.goBack("w1", "c1").body)
+    }
+
+    @Test fun privateRefreshDropsTheEarlierRoomAndResults() {
+        val state = KinUiState(studio = StudioState(selectedTaskId = "w1", roomDraft = "旧内容"))
+            .withSection("work", payload("""{"tasks":[{"id":"w1","label":"旧内容","state":"running","generation":7,"result":"旧内容"}]}"""), 0)
+        val hidden = state.withSection("studioActive", payload("""[{"id":"w1","state":"running","tainted":true,"needsApproval":true,"generation":7}]"""), 0)
+        assertEquals(7, hidden.work.tasks.single().generation)
+        assertTrue(hidden.work.tasks.single().needsYou)
+        assertFalse(hidden.work.toString().contains("旧内容"))
+        assertFalse(hidden.studio.toString().contains("旧内容"))
     }
 
     @Test fun onlyTodaysLatestSnapshotUpdatesAffect() {
@@ -71,7 +84,7 @@ class KinSectionsTest {
         val ref = "@kin-ref:" + "b".repeat(32)
         val history = (1..21).map { ShutterTurnUi(if (it % 2 == 1) "user" else "assistant", it.toString()) } +
             ShutterTurnUi("assistant", "仅显示", ref)
-        val body = whisperBody("本次提问", history)
+        val body = TalkRequests.whisper("本次提问", history).body!!
         val turns = body.rows("history")
         assertEquals(setOf("text", "history"), body.keys)
         assertEquals("本次提问", body.str("text"))
@@ -82,7 +95,7 @@ class KinSectionsTest {
         assertTrue(turns.all { it.keys == setOf("role", "text") })
         assertFalse(body.toString().contains("仅显示"))
         assertFalse(turns.any { it.str("text") == "本次提问" })
-        assertTrue(whisperBody("首次提问", emptyList()).rows("history").isEmpty())
+        assertTrue(TalkRequests.whisper("首次提问", emptyList()).body!!.rows("history").isEmpty())
     }
 
     @Test fun mixedSnapshotsRetainIndependentPresenceAndOwnerValues() {
@@ -96,7 +109,7 @@ class KinSectionsTest {
         assertTrue(state.presence.owner.doNotReadToday)
         assertNull(state.presence.owner.energy)
         assertEquals(listOf("示例"), state.presence.owner.load?.signals)
-        assertEquals("9秒后", state.presence.nextThinks.single().countdown)
+        assertEquals("马上", state.presence.nextThinks.single().countdown)
     }
 
     @Test fun currentRoomRestrictionsOverrideAnOlderApprovalAndSurviveListRefresh() {
@@ -205,7 +218,7 @@ class KinSectionsTest {
         response.applyImpressionRefresh("a", { status = it }) { loads++; error("离线") }
         assertEquals(2, loads)
         assertEquals("中断", status.failedReason)
-        assertEquals("整理失败：中断\n印象加载失败：离线", status.message)
+        assertEquals("整理失败：中断\n没读到，再试一次", status.message)
     }
 
     @Test fun progressCompletionAndSkippedRefreshRemainDistinct() {
@@ -254,13 +267,5 @@ class KinSectionsTest {
         assertEquals("早起", changed.text)
         assertTrue(changed.pendingSuggestions.isEmpty())
         assertEquals(contact, edited.almanac.people.last())
-        for ((accept, action) in listOf(true to "accept_suggestion", false to "dismiss_suggestion")) {
-            assertEquals(payload("""{"action":"$action","personId":"a","id":"x"}"""),
-                impressionEditSuggestionBody(owner.id, item.id, accept))
-            for (id in listOf("q", "r")) {
-                assertEquals(payload("""{"action":"$action","personId":"b","id":"y","suggestionId":"$id"}"""),
-                    impressionEditSuggestionBody(contact.id, "y", accept, id))
-            }
-        }
     }
 }

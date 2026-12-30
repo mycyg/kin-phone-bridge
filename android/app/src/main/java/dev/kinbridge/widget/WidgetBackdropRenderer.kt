@@ -1,56 +1,77 @@
 package dev.kinbridge.widget
 
-import android.content.Context
-import android.graphics.*
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.util.LruCache
 import androidx.core.graphics.ColorUtils
-import dev.kinbridge.ui.glass.computeRimAngleDeg
-import dev.kinbridge.ui.theme.*
-import java.io.File
-import java.io.IOException
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
-object WidgetBackdropRenderer {
+/** The quiet glass the words of a window stand on: the colours of the hour, a little light from the side of the sun, a fine edge. */
+internal object WidgetBackdropRenderer {
+    /** Enough for soft light; the edge is drawn a little wider for it. */
+    private const val PxPerDp = 1.5f
+    private const val RadiusDp = 26f
+    private val made = LruCache<String, Bitmap>(6)
+
     @Synchronized
-    fun render(context: Context, s: WidgetSnapshot, compact: Boolean): Bitmap {
-        val root = File(context.cacheDir, "widgets").apply { mkdirs() }
-        val key = "${s.sceneSlug}-${s.hourBucket}-${s.weatherSlug.slug}"
-        val file = File(root, "$key-${if (compact) "square" else "wide"}.png")
-        if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
-        val scene = sceneFromSlug(s.sceneSlug)
-        val sky = DaylightSky(s.solarAltitude, ScreenPos(s.solarX.toDouble(), s.solarY.toDouble()))
-        val palette = scene.lookAt(sky, s.hourBucket.toDouble(), WeatherCatalog.weatherOf(s.weatherSlug)).ui ?: SeasonPalettes.of(scene.season)
-        val width = if (compact) 300 else 600
-        val bitmap = Bitmap.createBitmap(width, 300, Bitmap.Config.ARGB_8888)
+    fun render(look: WidgetLook, rimAngleDeg: Float, widthDp: Float, heightDp: Float): Bitmap {
+        val width = (widthDp.coerceIn(60f, 640f) * PxPerDp).toInt()
+        val height = (heightDp.coerceIn(60f, 480f) * PxPerDp).toInt()
+        val key = "${look.key}-${rimAngleDeg.toInt()}-$width-$height"
+        made.get(key)?.let { return it }
+        return paint(look, rimAngleDeg, width, height).also { made.put(key, it) }
+    }
+
+    private fun paint(look: WidgetLook, rimAngleDeg: Float, width: Int, height: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val dp = 2f
-        val bounds = RectF(dp / 2, dp / 2, width - dp / 2, 300 - dp / 2)
-        val radius = 24 * dp
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val edge = 1.1f * PxPerDp
+        val bounds = RectF(edge / 2, edge / 2, width - edge / 2, height - edge / 2)
+        val radius = RadiusDp * PxPerDp
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         fun surface(shader: Shader) {
             paint.shader = shader
             canvas.drawRoundRect(bounds, radius, radius, paint)
         }
-        val plane = palette.plane.toArgbInt()
-        val depth = ColorUtils.blendARGB(palette.depth.toArgbInt(), palette.canvas.toArgbInt(), .6f)
-        val spec = palette.spec.toArgbInt()
-        surface(LinearGradient(0f, 0f, width.toFloat(), 300f, plane, depth, Shader.TileMode.CLAMP))
-        surface(LinearGradient(0f, 0f, 0f, 146f, ColorUtils.setAlphaComponent(spec, 34),
-            ColorUtils.setAlphaComponent(spec, 0), Shader.TileMode.CLAMP))
-        val angle = Math.toRadians(computeRimAngleDeg(s.solarX, s.solarY).toDouble())
-        val dx = sin(angle).toFloat() * width / 2
-        val dy = -cos(angle).toFloat() * 150
+        val p = look.palette
+        val plane = p.plane.toArgbInt()
+        val depth = p.depth.toArgbInt()
+        val spec = p.spec.toArgbInt()
+        val lum = p.lum.toArgbInt()
+        // The words stand in the middle and below: there it is darkest, whatever the hour.
+        surface(
+            LinearGradient(
+                0f, 0f, 0f, height.toFloat(),
+                intArrayOf(ColorUtils.blendARGB(plane, depth, 0.30f), ColorUtils.blendARGB(plane, depth, 0.10f), ColorUtils.blendARGB(plane, p.canvas.toArgbInt(), 0.5f)),
+                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
+            ),
+        )
+        val angle = Math.toRadians(rimAngleDeg.toDouble())
+        val dx = sin(angle).toFloat()
+        val dy = -cos(angle).toFloat()
+        val far = hypot(width.toFloat(), height.toFloat())
+        surface(
+            RadialGradient(
+                width / 2f - dx * width * 0.55f, height / 2f - dy * height * 0.75f, far * 0.55f,
+                ColorUtils.setAlphaComponent(lum, 44), ColorUtils.setAlphaComponent(lum, 0), Shader.TileMode.CLAMP,
+            ),
+        )
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = dp
-        surface(LinearGradient(width / 2 - dx, 150 - dy, width / 2 + dx, 150 + dy,
-            intArrayOf(spec, ColorUtils.setAlphaComponent(spec, 56), ColorUtils.setAlphaComponent(palette.lum.toArgbInt(), 36)),
-            floatArrayOf(0f, .36f, 1f), Shader.TileMode.CLAMP))
-        try {
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            root.listFiles()?.filter { !it.name.startsWith("$key-") }?.forEach { it.delete() }
-        } catch (e: IOException) {
-            android.util.Log.w("KinWidgets", "无法缓存桌面背景", e)
-        }
+        paint.strokeWidth = edge
+        surface(
+            LinearGradient(
+                width / 2f - dx * far / 2, height / 2f - dy * far / 2, width / 2f + dx * far / 2, height / 2f + dy * far / 2,
+                intArrayOf(ColorUtils.setAlphaComponent(spec, 210), ColorUtils.setAlphaComponent(spec, 62), ColorUtils.setAlphaComponent(lum, 74)),
+                floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP,
+            ),
+        )
         return bitmap
     }
 }

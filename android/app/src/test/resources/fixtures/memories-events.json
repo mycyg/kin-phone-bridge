@@ -1,0 +1,70 @@
+{
+ "events": [
+  {
+   "id": "ev_greenhouse",
+   "title": "温室传感器夜间丢数排查",
+   "text": "从发现凌晨读数缺口到三席盲审定位重试退避与低温电池压降",
+   "revision": 3,
+   "occurred_at": "2026-12-29T03:31:30.276Z",
+   "updated_at": "2026-12-30T03:13:30.276Z",
+   "aliases": [
+    "树莓派传感器",
+    "poller.patch"
+   ],
+   "summaryState": "ready",
+   "summaryText": "已完成三席盲审与补丁编写，待重启验证。",
+   "narrative": [
+    {
+     "text": "凌晨 02:00 后连续出现 3 次采样缺口",
+     "basis": "log"
+    },
+    {
+     "text": "Codex 提交 poller.patch，Gemini 补充低温电压证据",
+     "basis": "studio"
+    }
+   ],
+   "conclusions": [
+    {
+     "text": "采用 3 次退避重试并更换耐低温电池"
+    }
+   ],
+   "pending": [
+    {
+     "text": "等待允许重启 greenhouse-poller.service"
+    }
+   ],
+   "corrections": [],
+   "unresolved": [],
+   "memberCount": 5
+  },
+  {
+   "id": "ev_ui_polish",
+   "title": "Living Glass 视觉与工作室交互重构",
+   "text": "打磨烟熏玻璃材质、PC Studio 空间层次与移动端动态窗景",
+   "revision": 2,
+   "occurred_at": "2026-12-29T15:31:30.276Z",
+   "updated_at": "2026-12-30T03:21:30.276Z",
+   "summaryState": "ready",
+   "summaryText": "正在桌面沙箱中迭代 PC Studio 与全站视觉质感。",
+   "narrative": [
+    {
+     "text": "确立四季实景 + 实时天色 + 烟熏玻璃的设计语言",
+     "basis": "design"
+    }
+   ],
+   "conclusions": [
+    {
+     "text": "保留所有现有功能并在视觉上对齐 PC Studio 方案"
+    }
+   ],
+   "pending": [
+    {
+     "text": "优化工作室共识图与左侧任务轨层级"
+    }
+   ],
+   "corrections": [],
+   "unresolved": [],
+   "memberCount": 3
+  }
+ ]
+}

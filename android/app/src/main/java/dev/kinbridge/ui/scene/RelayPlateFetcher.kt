@@ -9,7 +9,7 @@ import dev.kinbridge.data.local.ScenePlateCacheDao
 import dev.kinbridge.data.local.ScenePlateCacheEntity
 import dev.kinbridge.network.ConnectivityMonitor
 import dev.kinbridge.network.KinRelayClient
-import dev.kinbridge.network.RelayException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,75 +25,61 @@ class RelayPlateFetcher(
     private val dao: ScenePlateCacheDao,
     private val connectivity: ConnectivityMonitor,
     private val relay: KinRelayClient,
-    private val fallback: PlateFetcher? = AssetPlateFetcher(context.assets),
+    private val scope: CoroutineScope,
+    private val own: PlateFetcher? = AssetPlateFetcher(context.assets),
 ) : PlateFetcher {
     private val root = File(context.cacheDir, "scenes")
 
     override suspend fun fetch(scene: SceneId, layer: PlateLayer, allowHardware: Boolean) =
-        load(scene, layer.fileName) { fallback?.fetch(scene, layer, allowHardware) }
+        local(scene, layer.fileName) { own?.fetch(scene, layer, allowHardware) }
 
     override suspend fun fetchSharedSeeds(allowHardware: Boolean) =
-        load(null, "seeds.webp") { fallback?.fetchSharedSeeds(allowHardware) }
+        local(null, "seeds.webp") { own?.fetchSharedSeeds(allowHardware) }
 
-    private suspend fun load(scene: SceneId?, name: String, asset: suspend () -> Bitmap?) =
+    private suspend fun local(scene: SceneId?, name: String, bundled: suspend () -> Bitmap?): Bitmap? =
         withContext(Dispatchers.IO) {
-            disk.withLock {
-                try {
-                    cachedOrDownload(scene, name) ?: asset()
-                } catch (e: IOException) {
-                    Log.w("ScenePlates", "场景暂时不可用", e)
-                    asset()
-                } finally {
-                    withContext(NonCancellable) { prune() }
+            val id = scene?.slug ?: "shared"
+            val key = if (scene == null) "shared/$name" else "mobile/$id/$name"
+            val target = File(root, key)
+            val cached = if (target.isFile) BitmapFactory.decodeFile(target.path) else null
+            val image = cached ?: bundled()
+            suspend fun refresh() {
+                val net = connectivity.state.value
+                if (!net.isValidatedInternet || !prefs.isConfigured()) return
+                if (net.isMetered && (prefs.meterSaveMode || scene != null && id != prefs.sceneId)) return
+                disk.withLock {
+                    val part = File(root, "$key.part")
+                    try {
+                        val old = dao.get(key)
+                        val tag = old?.etag?.takeIf { cached != null && old.complete && old.totalBytes == target.length() }
+                        // A partial response may refer to another version. Never append it to the live image.
+                        if (part.exists() && !part.delete()) throw IOException("场景缓存暂时无法更新")
+                        val result = relay.downloadResumable(platePath(scene?.slug, name), part, target, tag, validate = { file ->
+                            BitmapFactory.decodeFile(file.path)?.let { it.recycle(); true } ?: false
+                        })
+                        val now = System.currentTimeMillis()
+                        target.setLastModified(now)
+                        dao.upsert(ScenePlateCacheEntity(key, id, name, "mobile", result.etag, key,
+                            result.bytesDownloaded, result.bytesDownloaded, true, now))
+                        prune()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("ScenePlates", "场景更新失败，继续使用本地画面", e)
+                    }
                 }
             }
-        }
-
-    private suspend fun cachedOrDownload(scene: SceneId?, name: String): Bitmap? {
-        val id = scene?.slug ?: "shared"
-        val key = if (scene == null) "shared/$name" else "mobile/$id/$name"
-        val target = File(root, key)
-        val part = File(root, "$key.part")
-        val old = dao.get(key)
-        var etag = old?.etag
-        suspend fun record(complete: Boolean) {
-            val file = if (complete) target else part
-            val now = System.currentTimeMillis()
-            file.setLastModified(now)
-            dao.upsert(ScenePlateCacheEntity(key, id, name, "mobile", etag, key, file.length(),
-                if (complete) file.length() else old?.totalBytes ?: 0L, complete, now))
-        }
-        if (target.exists()) {
-            if (old == null || old.complete && old.totalBytes == target.length()) {
-                BitmapFactory.decodeFile(target.path)?.let {
-                    record(true)
-                    return it
+            if (image == null) {
+                refresh()
+                if (target.isFile) BitmapFactory.decodeFile(target.path) else null
+            } else {
+                scope.launch(Dispatchers.IO) {
+                    connectivity.state.first { it.isValidatedInternet }
+                    refresh()
                 }
+                image
             }
-            target.delete()
-            old?.let { dao.delete(it) }
         }
-        val net = connectivity.state.value
-        if (!net.isValidatedInternet || !prefs.isConfigured()) return null
-        if (net.isMetered && (prefs.meterSaveMode || (scene != null && id != prefs.sceneId))) return null
-        val path = platePath(scene?.slug, name)
-        try {
-            etag = relay.downloadResumable(path, part, target, etag) { etag = it }.etag
-        } catch (e: RelayException.HttpError) {
-            if (e.code != 416 || !part.delete()) throw e
-            etag = relay.downloadResumable(path, part, target) { etag = it }.etag
-        } catch (e: IllegalArgumentException) {
-            throw IOException("请检查中继地址和证书指纹", e)
-        } finally {
-            if (part.exists()) withContext(NonCancellable) { record(false) }
-        }
-        val image = BitmapFactory.decodeFile(target.path)
-        if (image == null) {
-            target.delete()
-            dao.get(key)?.let { dao.delete(it) }
-        } else record(true)
-        return image
-    }
 
     // Serialize with downloads. Evict whole cold scenes before individual layers of an oversized scene.
     private suspend fun prune() {

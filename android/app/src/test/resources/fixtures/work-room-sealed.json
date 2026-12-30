@@ -1,0 +1,60 @@
+{
+ "workId": "work_lease_review",
+ "generation": 1,
+ "events": [
+  {
+   "seq": 1,
+   "generation": 1,
+   "batchId": "batch_lease_sealed",
+   "seatIndex": 0,
+   "seatTotal": 3,
+   "seatOutcome": "ok",
+   "runId": "run_l_c",
+   "specialistId": "claude",
+   "kind": "speech",
+   "message": "第 14 条的物业费随 CPI 浮动没有写封顶比例，建议补充「年度累计不超过 3%」的上限，并确认押金退还时限为退房后 14 个工作日内。",
+   "chain": [
+    "claude"
+   ],
+   "artifact_ids": [],
+   "timestamp": "2026-12-30T03:11:30.276Z"
+  },
+  {
+   "seq": 2,
+   "generation": 1,
+   "batchId": "batch_lease_sealed",
+   "seatIndex": 1,
+   "seatTotal": 3,
+   "seatOutcome": "ok",
+   "runId": "run_l_x",
+   "specialistId": "codex",
+   "kind": "speech",
+   "message": "逐条核对了第 8 条维修责任与第 14 条调价公式：家电自然老化由房东承担写得明确，但提前解约违约金未区分 60 天提前通知情形。",
+   "chain": [
+    "codex"
+   ],
+   "artifact_ids": [],
+   "timestamp": "2026-12-30T03:12:30.276Z"
+  },
+  {
+   "seq": 3,
+   "generation": 1,
+   "batchId": "batch_lease_sealed",
+   "seatIndex": 2,
+   "seatTotal": 3,
+   "seatOutcome": "ok",
+   "runId": "run_l_g",
+   "specialistId": "gemini",
+   "kind": "speech",
+   "message": "整体条款对租客友好度中等偏上，唯独第 14 条 CPI 联动与第 19 条宠物附加押金建议在签字前邮件确认。",
+   "chain": [
+    "gemini"
+   ],
+   "artifact_ids": [],
+   "timestamp": "2026-12-30T03:13:30.276Z"
+  }
+ ],
+ "oldestSeq": 1,
+ "newestSeq": 3,
+ "hasMore": false
+}

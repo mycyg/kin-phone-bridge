@@ -161,7 +161,7 @@ float3 paneLight(float2 frag, float2 p, float2 b, float r, float d) {
         c = mix(c, float3(0.30, 0.35, 0.42) * uDay, uGlaze * grown * 0.60);
     }
 
-    // The light along the lip, on the side of the sun, with a faint answer opposite.
+    // The light along the lip, on the side of the sun, with a faint answer pixelsite.
     float lip = smoothstep(-2.0 * uDp, -0.3 * uDp, d);
     float facing = dot(n, uSunDir);
     c += uSpec * lip * (0.03 + 0.20 * pow(max(facing, 0.0), 2.0));

@@ -1,0 +1,29 @@
+{
+ "status": {
+  "enabled": true,
+  "adapter": "wx4_sqlcipher",
+  "ready": true,
+  "syncing": false,
+  "key_configured": true,
+  "last_sync_at": "2026-12-30T03:17:30.276Z",
+  "last_eventize_at": "2026-12-30T02:59:30.276Z",
+  "last_consolidate_at": "2026-12-30T00:31:30.276Z",
+  "last_error": null,
+  "warnings": [],
+  "stats": {
+   "conversations_total": 12,
+   "conversations_query": 4,
+   "conversations_memory": 2,
+   "messages_indexed": 1840,
+   "messages_visible": 1840,
+   "episodes_total": 64,
+   "episodes_visible": 64,
+   "pending_episodes": 0,
+   "events_visible": 3,
+   "events_total": 3,
+   "events_ongoing": 2,
+   "file_links_total": 18,
+   "file_links_visible": 18
+  }
+ }
+}

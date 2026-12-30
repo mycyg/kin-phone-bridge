@@ -1,6 +1,8 @@
 package dev.kinbridge.ui.glass
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -9,11 +11,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.kinbridge.ui.theme.LivingGlassColors
+import dev.kinbridge.ui.theme.LivingGlassTheme
 import dev.kinbridge.ui.theme.SurfaceMode
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -24,6 +32,9 @@ import kotlin.math.sin
 /** The rim angle when the light stands straight above: brightest along the top. */
 const val DefaultRimAngleDeg: Float = 180f
 
+/** What parts one thing from the next where a gap is not enough. */
+val LivingGlassColors.hair: Color get() = spec.copy(alpha = 0.11f)
+
 /**
  * The angle of the light along a glass rim, for a sun at [sunX], [sunY] on the picture (0..1, y
  * down). Same convention as a CSS linear gradient: 180 runs from top to bottom, and the bright end
@@ -32,6 +43,12 @@ const val DefaultRimAngleDeg: Float = 180f
 fun computeRimAngleDeg(sunX: Float, sunY: Float): Float =
     (Math.toDegrees(atan2((sunX - 0.5f).toDouble(), (0.62f - sunY).toDouble())) + 180.0).toFloat()
 
+/** Words that stand on moving light, or on the place itself, carry a breath of shade with them. */
+@Composable
+@ReadOnlyComposable
+fun TextStyle.onLight(): TextStyle =
+    copy(shadow = Shadow(LivingGlassTheme.colors.void.copy(alpha = 0.55f), Offset.Zero, 9f * LocalDensity.current.density))
+
 /** A hairline of light around the glass, brightest where the sun is. */
 fun Modifier.livingGlassRim(
     colors: LivingGlassColors,
@@ -39,15 +56,11 @@ fun Modifier.livingGlassRim(
     cornerRadius: Dp,
     strokeWidth: Dp = 1.dp,
 ): Modifier = drawWithCache {
-    val width = strokeWidth.toPx()
+    val line = EdgeLine(size, cornerRadius.toPx(), strokeWidth.toPx())
     val brush = rimBrush(colors, rimAngleDeg, size)
-    val stroke = Stroke(width)
-    val inset = Offset(width / 2f, width / 2f)
-    val inner = Size((size.width - width).coerceAtLeast(0f), (size.height - width).coerceAtLeast(0f))
-    val corner = CornerRadius(insetRadius(cornerRadius.toPx(), size, width / 2f))
     onDrawWithContent {
         drawContent()
-        drawRoundRect(brush = brush, topLeft = inset, size = inner, cornerRadius = corner, style = stroke)
+        line.draw(this, brush)
     }
 }
 
@@ -59,94 +72,86 @@ fun Modifier.livingGlassSurface(
     cornerRadius: Dp,
     isFloating: Boolean = false,
 ): Modifier = clip(RoundedCornerShape(cornerRadius))
-    .glassFill(colors, surfaceFill(colors, surfaceMode, isFloating), surfaceMode, rimAngleDeg)
+    .glassFill(colors, surfaceFill(colors, surfaceMode, isFloating), rimAngleDeg)
     .livingGlassRim(colors, rimAngleDeg, cornerRadius)
 
-/** A hollow in the glass: tracks, inputs. Darker under its upper lip. */
+/** A hollow in the glass, for what one writes in or pours into. Darker under its upper lip. */
 fun Modifier.glassWell(colors: LivingGlassColors, cornerRadius: Dp): Modifier =
     clip(RoundedCornerShape(cornerRadius)).drawWithCache {
+        val lip = 3.5.dp.toPx()
         val shade = Brush.verticalGradient(
-            0.00f to colors.void.copy(alpha = 0.66f),
-            0.30f to colors.void.copy(alpha = 0.44f),
-            1.00f to colors.void.copy(alpha = 0.34f),
+            listOf(colors.void.copy(alpha = 0.30f), colors.void.copy(alpha = 0f)), startY = 0f, endY = lip,
         )
-        val hairline = HairlinePaint(size, cornerRadius.toPx(), 1.dp.toPx())
-        val line = colors.spec.copy(alpha = 0.09f)
+        val line = EdgeLine(size, cornerRadius.toPx(), 1.dp.toPx())
         onDrawBehind {
-            drawRect(shade)
-            drawRoundRect(line, hairline.topLeft, hairline.size, hairline.corner, hairline.stroke)
+            drawRect(colors.void.copy(alpha = 0.30f))
+            drawRect(shade, size = Size(size.width, lip))
+            line.draw(this, colors.hair)
         }
     }
 
 /** A key that stands a little above the glass. */
 fun Modifier.glassKey(colors: LivingGlassColors, cornerRadius: Dp): Modifier =
     clip(RoundedCornerShape(cornerRadius)).drawWithCache {
-        val body = lerp(colors.lifted, colors.depth, 0.18f).copy(alpha = 0.72f)
-        val sheen = Brush.verticalGradient(
-            0.00f to colors.spec.copy(alpha = 0.11f),
-            0.42f to colors.spec.copy(alpha = 0.02f),
-            1.00f to colors.spec.copy(alpha = 0f),
-        )
-        val hairline = HairlinePaint(size, cornerRadius.toPx(), 1.dp.toPx())
-        val line = Brush.verticalGradient(
-            0.00f to colors.spec.copy(alpha = 0.30f),
-            0.55f to colors.spec.copy(alpha = 0.08f),
-            1.00f to colors.lum.copy(alpha = 0.16f),
-        )
+        val body = Brush.verticalGradient(listOf(colors.spec.copy(alpha = 0.13f), colors.spec.copy(alpha = 0.06f)))
+        val edge = topLight(colors.spec.copy(alpha = 0.29f), colors.spec.copy(alpha = 0.13f))
+        val line = EdgeLine(size, cornerRadius.toPx(), 1.dp.toPx())
         onDrawBehind {
             drawRect(body)
-            drawRect(sheen)
-            drawRoundRect(line, hairline.topLeft, hairline.size, hairline.corner, style = hairline.stroke)
+            line.draw(this, edge)
         }
     }
 
 /** The drop of light that marks what is chosen. One per group; it slides, it is never repeated. */
 fun Modifier.glassLens(colors: LivingGlassColors, cornerRadius: Dp): Modifier =
-    clip(RoundedCornerShape(cornerRadius)).drawWithCache {
-        val body = Brush.verticalGradient(
-            0.00f to lerp(colors.lum, colors.spec, 0.40f).copy(alpha = 0.24f),
-            0.55f to colors.lum.copy(alpha = 0.13f),
-            1.00f to colors.lum.copy(alpha = 0.22f),
-        )
-        val hairline = HairlinePaint(size, cornerRadius.toPx(), 1.dp.toPx())
-        val line = Brush.verticalGradient(
-            0.00f to colors.spec.copy(alpha = 0.52f),
-            0.45f to colors.spec.copy(alpha = 0.12f),
-            1.00f to colors.lum.copy(alpha = 0.40f),
-        )
+    lightBelow(colors.lum, cornerRadius, 0.34f).clip(RoundedCornerShape(cornerRadius)).drawWithCache {
+        val body = Brush.verticalGradient(listOf(colors.lum.copy(alpha = 0.30f), colors.lum.copy(alpha = 0.14f)))
+        val edge = topLight(lerp(colors.lum, colors.spec, 0.60f).copy(alpha = 0.72f), colors.lum.copy(alpha = 0.46f))
+        val line = EdgeLine(size, cornerRadius.toPx(), 1.dp.toPx())
         onDrawBehind {
             drawRect(body)
-            drawRoundRect(line, hairline.topLeft, hairline.size, hairline.corner, style = hairline.stroke)
+            line.draw(this, edge)
         }
     }
 
-/** The one solid action on a screen: a key with the light of the place in it. */
+/**
+ * The lens under one line of a list: there while the line is touched. [light] is 0..1 and read while
+ * drawing; above 1 it flares, for the moment in which the choice is made.
+ */
+internal fun Modifier.rowLens(colors: LivingGlassColors, cornerRadius: Dp, isDanger: Boolean = false, light: () -> Float): Modifier = drawWithCache {
+    val hue = if (isDanger) colors.danger else colors.lum
+    val body = Brush.verticalGradient(listOf(hue.copy(alpha = if (isDanger) 0.22f else 0.30f), hue.copy(alpha = if (isDanger) 0.18f else 0.14f)))
+    val edge = topLight(lerp(hue, colors.spec, if (isDanger) 0.2f else 0.6f).copy(alpha = 0.66f), hue.copy(alpha = 0.42f))
+    val line = EdgeLine(size, cornerRadius.toPx(), 1.dp.toPx())
+    val round = CornerRadius(insetRadius(cornerRadius.toPx(), size, 0f))
+    onDrawBehind {
+        val shown = light()
+        if (shown <= 0.01f) return@onDrawBehind
+        val alpha = shown.coerceAtMost(1f)
+        drawRoundRect(body, cornerRadius = round, alpha = alpha)
+        if (shown > 1f) drawRoundRect(hue, cornerRadius = round, alpha = (shown - 1f) * 0.22f)
+        line.draw(this, edge, alpha)
+    }
+}
+
+/** The one solid action on a screen: a key full of the light of the place. */
 fun Modifier.glassSolidAction(colors: LivingGlassColors, cornerRadius: Dp): Modifier =
-    clip(RoundedCornerShape(cornerRadius)).drawWithCache {
-        val body = Brush.verticalGradient(
-            0f to lerp(colors.spec, colors.lum, 0.62f),
-            1f to lerp(colors.depth, colors.lum, 0.90f),
-        )
-        val hairline = HairlinePaint(size, cornerRadius.toPx(), 1.dp.toPx())
-        val line = Brush.verticalGradient(
-            0.00f to colors.spec.copy(alpha = 0.85f),
-            0.50f to colors.spec.copy(alpha = 0.10f),
-            1.00f to colors.spec.copy(alpha = 0.24f),
-        )
+    lightBelow(colors.lum, cornerRadius, 0.42f).clip(RoundedCornerShape(cornerRadius)).drawWithCache {
+        val body = Brush.verticalGradient(listOf(lerp(colors.spec, colors.lum, 0.62f), lerp(colors.depth, colors.lum, 0.90f)))
+        val edge = topLight(colors.spec.copy(alpha = 0.85f), colors.spec.copy(alpha = 0.18f))
+        val line = EdgeLine(size, cornerRadius.toPx(), 1.dp.toPx())
         onDrawBehind {
             drawRect(body)
-            drawRoundRect(line, hairline.topLeft, hairline.size, hairline.corner, style = hairline.stroke)
+            line.draw(this, edge)
         }
     }
-
-// ---- Shared with the other glass pieces --------------------------------------------------------------
 
 /** What a pane is filled with. A sheet lets less through than a pane, since one reads on it. */
 internal fun surfaceFill(
     colors: LivingGlassColors,
     mode: SurfaceMode,
     isFloating: Boolean,
-    clearAlpha: Float = if (isFloating) 0.60f else 0.46f,
+    clearAlpha: Float = if (isFloating) 0.58f else 0.46f,
 ): Color = when (mode) {
     SurfaceMode.CLEAR -> colors.plane.copy(alpha = clearAlpha)
     SurfaceMode.FROSTED -> colors.plane.copy(alpha = if (isFloating) 0.76f else 0.68f)
@@ -154,23 +159,12 @@ internal fun surfaceFill(
 }
 
 /** [fill], with light falling across it from the side of the sun. */
-internal fun Modifier.glassFill(
-    colors: LivingGlassColors,
-    fill: Color,
-    mode: SurfaceMode,
-    rimAngleDeg: Float,
-): Modifier = drawWithCache {
-    val strength = when (mode) {
-        SurfaceMode.CLEAR -> 0.07f
-        SurfaceMode.FROSTED -> 0.045f
-        SurfaceMode.SOLID -> 0.025f
-    }
+internal fun Modifier.glassFill(colors: LivingGlassColors, fill: Color, rimAngleDeg: Float): Modifier = drawWithCache {
     val sheen = directionalBrush(
-        size,
-        rimAngleDeg,
-        0.00f to colors.spec.copy(alpha = strength),
-        0.34f to colors.spec.copy(alpha = 0f),
-        1.00f to colors.spec.copy(alpha = 0f),
+        size, rimAngleDeg,
+        0.00f to colors.lum.copy(alpha = 0.11f),
+        0.46f to colors.lum.copy(alpha = 0f),
+        1.00f to colors.lum.copy(alpha = 0f),
     )
     onDrawBehind {
         drawRect(fill)
@@ -202,10 +196,33 @@ internal fun directionalBrush(size: Size, angleDeg: Float, vararg stops: Pair<Fl
 internal fun insetRadius(radiusPx: Float, size: Size, insetPx: Float): Float =
     (min(radiusPx, min(size.width, size.height) / 2f) - insetPx).coerceAtLeast(0f)
 
-/** The measurements of a line just inside a rounded edge, worked out once per size. */
-private class HairlinePaint(bounds: Size, radiusPx: Float, widthPx: Float) {
-    val topLeft = Offset(widthPx / 2f, widthPx / 2f)
-    val size = Size((bounds.width - widthPx).coerceAtLeast(0f), (bounds.height - widthPx).coerceAtLeast(0f))
-    val corner = CornerRadius(insetRadius(radiusPx, bounds, widthPx / 2f))
-    val stroke = Stroke(widthPx)
+/** Light that catches the upper edge and runs out within a few dp. */
+private fun topLight(top: Color, rest: Color): Brush = Brush.verticalGradient(0f to top, 0.18f to rest, 1f to rest)
+
+/** The light a bright piece of glass throws under itself. */
+private fun Modifier.lightBelow(colour: Color, cornerRadius: Dp, strength: Float): Modifier = drawWithCache {
+    val spread = 12.dp.toPx()
+    val glow = Brush.radialGradient(
+        0f to colour.copy(alpha = strength), 0.62f to colour.copy(alpha = strength * 0.5f), 1f to colour.copy(alpha = 0f),
+        center = Offset.Zero, radius = 1f,
+    )
+    val round = minOf(cornerRadius.toPx(), size.height / 2f)
+    onDrawBehind {
+        withTransform({
+            translate(size.width / 2f, size.height / 2f + round * 0.28f)
+            scale(size.width / 2f + spread, size.height / 2f + spread, Offset.Zero)
+        }) { drawCircle(glow, 1f, Offset.Zero) }
+    }
+}
+
+/** A line just inside a rounded edge, measured once per size. */
+internal class EdgeLine(bounds: Size, radiusPx: Float, widthPx: Float) {
+    private val topLeft = Offset(widthPx / 2f, widthPx / 2f)
+    private val size = Size((bounds.width - widthPx).coerceAtLeast(0f), (bounds.height - widthPx).coerceAtLeast(0f))
+    private val corner = CornerRadius(insetRadius(radiusPx, bounds, widthPx / 2f))
+    private val stroke = Stroke(widthPx)
+
+    fun draw(scope: DrawScope, brush: Brush, alpha: Float = 1f) = scope.drawRoundRect(brush, topLeft, size, corner, alpha, stroke)
+
+    fun draw(scope: DrawScope, colour: Color) = scope.drawRoundRect(colour, topLeft, size, corner, stroke)
 }

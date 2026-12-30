@@ -12,6 +12,7 @@ val KIN_REF_REGEX = Regex("@kin-ref:[0-9a-fA-F]{32}")
 /** Hand only complete tokens to the resolver, keeping a possible suffix until the next chunk. */
 class StreamingRefBuffer {
     private var pending = ""
+    val hasPending get() = pending.isNotEmpty()
 
     fun append(chunk: String): String {
         val text = pending + chunk

@@ -50,11 +50,22 @@ data class LivingGlassColors(
     val wax2: Color get() = Wax2
     val waxInk: Color get() = WaxInk
 
-    // Specialists: a mark's stroke colour, never a fill.
+    // Helpers: the fine line around the glass of each, and the light inside it.
     val whoClaude: Color get() = WhoClaude
     val whoCodex: Color get() = ink
     val whoAgy: Color get() = WhoAgy
     val whoGemini: Color get() = WhoGemini
+    val whoDeepSeek: Color get() = WhoDeepSeek
+    val litClaude: Color get() = lamp(LitClaude)
+    val litCodex: Color get() = lamp(LitCodex)
+    val litAgy: Color get() = lamp(LitAgy)
+    val litGemini: Color get() = lamp(LitGemini)
+    val litDeepSeek: Color get() = lamp(LitDeepSeek)
+    /** Line and light for those you added yourself. */
+    val whoOthers: List<Pair<Color, Color>> get() = WhoOthers.map { (line, light) -> line to lamp(light) }
+
+    /** The light inside a helper is mostly theirs, and a little of the light of the moment, so that it belongs into every season. */
+    private fun lamp(light: Color): Color = lerp(light, lum, 0.3f)
 
     /** A sheet nothing shows through: 74% plane and 26% depth, so it still belongs to the place. */
     fun opaqueSheetColor(): Color = lerp(depth, plane, 0.74f)
@@ -70,6 +81,15 @@ data class LivingGlassColors(
         private val WhoClaude = Color(0xFFD97757)
         private val WhoAgy = Color(0xFF6FB7A8)
         private val WhoGemini = Color(0xFF8A9BF5)
+        private val WhoDeepSeek = Color(0xFF6BB8DC)
+        private val LitClaude = Color(0xFFF2A07F)
+        private val LitCodex = Color(0xFFE6EEF0)
+        private val LitAgy = Color(0xFF8BDCC6)
+        private val LitGemini = Color(0xFF9DB4FB)
+        private val LitDeepSeek = Color(0xFF7FD0E8)
+        private val WhoOthers = listOf(
+            Color(0xFFD8B56C) to Color(0xFFE9C98A), Color(0xFFC08FD6) to Color(0xFFD6A8E6), Color(0xFF9CC56F) to Color(0xFFB9DC8F),
+        )
 
         // The hex values live once, in SeasonPalettes, where the plain JVM tests can reach them.
         val Summer: LivingGlassColors = SeasonPalettes.Summer.toLivingGlassColors()

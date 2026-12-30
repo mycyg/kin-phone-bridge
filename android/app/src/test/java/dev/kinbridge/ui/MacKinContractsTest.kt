@@ -1,8 +1,8 @@
 package dev.kinbridge.ui
 
+import dev.kinbridge.ui.actions.ShelfRequests
+import dev.kinbridge.ui.actions.StudioRequests
 import dev.kinbridge.ui.scene.platePath
-import dev.kinbridge.ui.screens.creationPath
-import dev.kinbridge.ui.screens.isSealedLetter
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.*
@@ -12,8 +12,8 @@ class MacKinContractsTest {
     @Test fun relayRequestsUseMobileTierAndMacFieldNames() {
         assertEquals("scene/plate/lake/sky.webp?tier=m", platePath("lake", "sky.webp"))
         assertEquals("scene/shared/seeds.webp", platePath(null, "seeds.webp"))
-        assertEquals(payload("""{"reflection_id":"d","text":"reply"}"""), diaryReplyBody("d", "reply"))
-        val query = workFileQuery("t", "lake/card.md")
+        assertEquals(payload("""{"reflection_id":"d","text":"reply"}"""), ShelfRequests.answerDiary(Ref("d"), "reply").body)
+        val query = StudioRequests.file("t", "lake/card.md").query
         assertEquals(mapOf("id" to "t", "file" to "lake/card.md"), query)
         for (params in listOf(query, mapOf("path" to "lake/card.md"))) {
             val file = KinUiState().withSection("work/file", payload("""{"text":"card"}"""), 0, params)
@@ -85,20 +85,20 @@ class MacKinContractsTest {
             """{"explorations":["a"],"findings":["b"],"wishes":["c"]}"""))
         assertEquals(listOf("a", "b"), outings("outing",
             """{"outing":{"exploration":{"current":null,"last":{"text":"a"}},"creation":{"current":{"text":"b"}}}}"""))
-        val row = KinUiState().withSection("creations", payload("""{"creations":[{"id":"lake-run","summary":"card",
-            "artifacts":[{"path":"lake/postcard.md","name":"postcard","bytes":42}]}]}"""), 0).almanac.creations.single()
-        assertEquals("lake/postcard.md", row.creationPath())
+        val row = KinUiState().withSection("creations", payload("""{"creations":[{"id":"lake-run","title":"明信片","summary":"card",
+            "artifacts":[{"path":"lake/postcard.md","name":"postcard","bytes":42}]}]}"""), 0).shelf.creations.single()
+        assertEquals("lake/postcard.md", row.files.single().ref.raw)
         assertEquals("card", row.text)
     }
 
     @Test fun readLetterBodySurvivesMetadataRefreshById() {
         val list = payload("""{"letters":[{"id":"a","opened":true},{"id":"b","sealed":true}]}""")
-        val initial = KinUiState().withSection("letters", list, 0).almanac
-        assertFalse(initial.letters.first().isSealedLetter())
-        assertTrue(initial.letters.last().isSealedLetter())
+        val read = KinUiState().withSection("letters", list, 0)
+        assertEquals(listOf(false, true), read.shelf.letters.map { it.sealedUntil != null })
+        val initial = read.almanac
         for (key in listOf("text", "content", "body")) {
-            val read = initial.letters.withReadLetter("a", payload("""{"$key":"note"}"""))
-            val refreshed = KinUiState(almanac = initial.copy(letters = read))
+            val letters = initial.letters.withReadLetter("a", payload("""{"$key":"note"}"""))
+            val refreshed = KinUiState(almanac = initial.copy(letters = letters))
                 .withSection("letters", list, 0).withSection("pagesPreview", list, 0)
             assertEquals(listOf("note", ""), refreshed.almanac.letters.map { it.text })
         }

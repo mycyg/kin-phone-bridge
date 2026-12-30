@@ -28,6 +28,18 @@ class OutboxProcessorTest {
         var confirmedSeq: Long? = null
         val writes = mutableListOf<Pair<String, Boolean>>()
 
+        override suspend fun claim(item: OutboxItemEntity, now: Long): Boolean {
+            val row = get(item.clientRequestId) ?: return false
+            if (row !in pending(now)) return false
+            save(row.copy(status = "SENDING"))
+            return true
+        }
+        override suspend fun cancelHeld(id: String, now: Long): Boolean {
+            val row = get(id) ?: return false
+            if (row.status != "QUEUED" || (row.undoUntilMs ?: 0) <= now) return false
+            queue.remove(id)
+            return true
+        }
         override suspend fun get(id: String) = queue[id]
         override suspend fun pending(now: Long) =
             queue.values.filter { it.status in setOf("QUEUED", "SENDING") && it.nextRetryAtMs <= now }
@@ -61,7 +73,7 @@ class OutboxProcessorTest {
     private val draft = """{"text":"示例草稿"}"""
 
     @Test fun interruptedReplyIsStoredOnceAndOnlyDoneCompletesTheOutbox() = runTest {
-        val streaming = MutableStateFlow<Pair<String, String>?>(null)
+        val streaming = MutableStateFlow<Writing?>(null)
         val ack = """{"type":"ack","seq":0,"text":""}"""
         val delta = """{"type":"delta","seq":1,"text":"半句@kin-ref:ab"}"""
         val attempts = listOf(
@@ -73,7 +85,7 @@ class OutboxProcessorTest {
             attempts.next().receiveChatReply(item.clientRequestId, store, streaming)
         }
         val id = processor.enqueueAndSend("CHAT_SEND", "app/chat/send", draft)
-        assertEquals("FAILED", store.get(id)?.status)
+        assertEquals("QUEUED", store.get(id)?.status)
         assertEquals(listOf("半句" to true), store.writes)
         assertEquals("STREAMING_PARTIAL", store.messages.values.single().status)
         assertNull(streaming.value)
@@ -99,8 +111,8 @@ class OutboxProcessorTest {
         assertEquals(id, UUID.fromString(id).toString())
         val failed = checkNotNull(store.get(id))
         assertEquals(2, failed.attemptCount)
-        assertEquals("FAILED", failed.status)
-        assertEquals("没送到，再试一次", failed.lastError)
+        assertEquals("QUEUED", failed.status)
+        assertEquals("没连上，过一会儿再试", failed.lastError)
         assertEquals(draft, failed.payloadJson)
         processor.flushPending()
         assertEquals(2, ids.size)
@@ -115,7 +127,7 @@ class OutboxProcessorTest {
         val processor = OutboxProcessor(store) { throw RelayException.MacOffline(90.0) }
         val id = processor.enqueueAndSend("DIARY_REPLY", "diary/reply", draft, existingRequestId = "draft-1")
         assertEquals("draft-1", id)
-        assertEquals("Mac 离线，已保留草稿", store.get(id)?.lastError)
+        assertEquals("家里的电脑没应声，过一会儿再试", store.get(id)?.lastError)
         assertEquals(draft, store.get(id)?.payloadJson)
     }
 
@@ -134,7 +146,7 @@ class OutboxProcessorTest {
         processor.retryItem(id)
         assertEquals(1, attempts)
         assertEquals("CONFLICT", store.get(id)?.status)
-        assertEquals("桌面端刚更新了房间状态，请确认后重发", item.lastError)
+        assertEquals("刚刚有变动，看一眼再试", item.lastError)
         assertEquals(draft, item.payloadJson)
         assertEquals(3, item.expectedGeneration)
         assertEquals(5, item.expectedSeatRev)
@@ -230,6 +242,7 @@ class OutboxProcessorTest {
         processor.flushPending(maxAttemptsPerPass = 1)
         assertEquals(listOf("id-10", "id-20"), order)
         assertTrue(store.queue.values.all { it.status == "QUEUED" && it.attemptCount == 1 })
+        store.queue.replaceAll { _, row -> row.copy(nextRetryAtMs = 0) }
         processor.flushPending()
         assertEquals(listOf("id-10", "id-20", "id-10", "id-20"), order)
         assertTrue(store.queue.isEmpty())
@@ -320,8 +333,10 @@ class OutboxProcessorTest {
         assertEquals(0, reconcileChatTurns(store, listOf(turns.last().copy(text = "迟到片段")), false, partial = true))
         assertEquals(1, reconcileChatTurns(store, listOf(failedTurn), protectDrafts = false))
         assertEquals("补发", store.message("c")?.text)
+        assertEquals(setOf("send-2"), store.queue.keys)
+        reconcileChatTurns(store, listOf(ReconcileTurn(13, "send-2", "assistant", "好的")), false)
         assertTrue(store.queue.isEmpty())
-        assertEquals(3, store.messages.size)
+        assertEquals(4, store.messages.size)
         assertEquals("示例回答", store.message("a")?.text)
         assertEquals(11L, store.message("a")?.sessionSeq)
         assertEquals("send-1", store.message("b")?.clientRequestId)
@@ -400,7 +415,7 @@ class OutboxProcessorTest {
     }
 
     @Test fun httpFailuresRespectTheRetryBudget() = runTest {
-        for ((code, expected) in listOf(400 to 1, 403 to 1, 408 to 2, 429 to 2, 500 to 2)) {
+        for ((code, expected) in listOf(400 to 1, 401 to 1, 403 to 1, 408 to 2, 429 to 1, 500 to 2, 503 to 1, 504 to 1)) {
             var attempts = 0
             val processor = OutboxProcessor(store) {
                 attempts++
@@ -410,7 +425,105 @@ class OutboxProcessorTest {
             val id = processor.enqueueAndSend("CHAT_SEND", "app/chat/send", draft)
             assertEquals(expected, attempts)
             assertEquals(expected, store.get(id)?.attemptCount)
-            assertEquals("FAILED", store.get(id)?.status)
+            assertEquals(if (code in setOf(429, 503, 504)) "QUEUED" else "FAILED", store.get(id)?.status)
         }
+    }
+    @Test fun whatWasDoneBeforeTheAppWentAwayIsSentAndNeverAskedAbout() = runTest {
+        var trouble: IOException? = IOException()
+        val sent = mutableListOf<String>()
+        val processor = OutboxProcessor(store) { item -> sent += item.endpoint; trouble?.let { throw it }; null }
+        fun due(id: String) { store.queue[id] = store.queue.getValue(id).copy(nextRetryAtMs = 0, undoUntilMs = 0) }
+        processor.keep("one", "calendar", """{"removeDaily":"d"}""", Long.MAX_VALUE)
+        processor.flushPending()
+        assertEquals("whoever kept it sends it first", emptyList<String>(), sent)
+        due("one")
+        assertFalse(processor.flushKept())
+        assertEquals("tried once and kept", listOf("QUEUED" to 1), store.queue.values.map { it.status to it.attemptCount })
+        trouble = null
+        due("one")
+        assertTrue(processor.flushKept())
+        assertEquals(listOf("calendar", "calendar"), sent)
+        assertFalse("it has left from here", processor.take("one"))
+
+        processor.keep("two", "calendar", "{}", Long.MAX_VALUE)
+        assertTrue(processor.take("two"))
+        assertTrue(store.queue.isEmpty())
+        for (no in listOf(RelayException.Conflict("{}"), RelayException.Forbidden("no"), RelayException.HttpError(404, "{}"))) {
+            trouble = no
+            processor.keep("three", "calendar", "{}", Long.MAX_VALUE)
+            due("three")
+            processor.flushPending()
+            assertEquals(if (no is RelayException.Conflict) "CONFLICT" else "FAILED", store.get("three")?.status)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { processor.keep("four", "chat/ephemeral", """{"ephemeral":true}""", 0) } }
+    }
+
+    @Test fun backgroundSendsOnlyDueRows() = runTest {
+        val sent = mutableListOf<String>()
+        val processor = OutboxProcessor(store) { item -> sent += item.kind; null }
+        store.save(OutboxItemEntity("draft", "CHAT_SEND", "app/chat/send", draft, null, null, 0, null, "QUEUED", 1, Long.MAX_VALUE))
+        processor.keep("one", "calendar", "{}", Long.MAX_VALUE)
+        store.queue["one"] = store.queue.getValue("one").copy(nextRetryAtMs = 0, undoUntilMs = 0)
+        assertFalse(processor.flushKept())
+        assertEquals(listOf("HELD"), sent)
+        assertEquals(setOf("draft"), store.queue.keys)
+    }
+
+    @Test fun herAnswerStandsOnceAndKeepsItsAddress() = runTest {
+        val id = "00000000-0000-4000-8000-000000000001"
+        store.messages["user:$id"] = ChatMessageEntity("user:$id", null, id, "user", "在吗", "PENDING", 1, 1)
+        // The way the stream leaves it: under the name of the question, without a place.
+        reconcileChatTurns(store, listOf(ReconcileTurn(null, id, "assistant", "在", tools = listOf("kin_recall", "web_search"))), protectDrafts = false)
+        val turns = parseTurns(Json.parseToJsonElement("""{"sessionId":"app","turns":[
+            {"role":"user","text":"在吗","sessionSeq":42,"messageId":"m42","sendKey":"r$id"},
+            {"role":"assistant","text":"在。","sessionSeq":43,"messageId":"m43","sendKey":"e43"}]}"""))
+        repeat(2) { reconcileChatTurns(store, turns, protectDrafts = false) }
+        assertEquals(listOf("user" to "m42", "assistant" to "m43"), store.messages.values.map { it.role to it.messageId })
+        val answer = store.messages.values.last()
+        assertEquals(listOf("在。", "app", "kin_recall\nweb_search", 43L), listOf(answer.text, answer.sessionId, answer.tools, answer.sessionSeq))
+    }
+
+
+    @Test fun concurrentWakeAndForegroundClaimOnlyOneRow() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var calls = 0
+        val processor = OutboxProcessor(store) {
+            calls++
+            entered.complete(Unit)
+            release.await()
+            null
+        }
+        processor.keep("once", "calendar", "{}", 0)
+        val front = async { processor.deliver("once", null) }
+        entered.await()
+        val worker = async { processor.flushKept() }
+        assertFalse(processor.take("once"))
+        release.complete(Unit)
+        front.await()
+        assertTrue(worker.await())
+        assertEquals(1, calls)
+    }
+
+    @Test fun separateSessionsAndAssistantMessagesKeepTheirOwnRows() = runTest {
+        for (session in listOf("a", "b")) {
+            val turns = listOf(
+                ReconcileTurn(1, "same", "user", "问", messageId = "u", sessionId = session),
+                ReconcileTurn(2, "same", "assistant", "一", messageId = "m1", sessionId = session),
+                ReconcileTurn(3, "same", "assistant", "二", messageId = "m2", sessionId = session),
+            )
+            repeat(2) { reconcileChatTurns(store, turns, protectDrafts = false) }
+        }
+        assertEquals(6, store.messages.size)
+        assertEquals(setOf("a", "b"), store.messages.values.map { it.sessionId }.toSet())
+    }
+
+    @Test fun resumeIgnoresReplayedFramesAndRetainsEarlierText() = runTest {
+        val saved = ChatMessageEntity("a", null, "request", "assistant", "前", "STREAMING_PARTIAL", 1, 1, lastFrameSeq = 1)
+        store.upsert(saved)
+        flowOf("""{"type":"delta","seq":1,"text":"前"}""", """{"type":"delta","seq":2,"text":"后"}""",
+            """{"type":"done","seq":3,"text":""}""").receiveChatReply("request", store, MutableStateFlow(null), saved)
+        assertEquals("前后", store.messages.values.single().text)
+        assertEquals(3L, store.messages.values.single().lastFrameSeq)
     }
 }

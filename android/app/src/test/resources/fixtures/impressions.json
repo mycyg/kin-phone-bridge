@@ -1,0 +1,72 @@
+{
+ "enabled": true,
+ "budget": 1800,
+ "people": [
+  {
+   "personId": "person:person_a",
+   "name": "Alex",
+   "revision": 6,
+   "refreshedAt": "2026-12-30T02:49:30.276Z",
+   "dirty": false,
+   "charCount": 312,
+   "budget": 1800,
+   "items": [
+    {
+     "id": "imp_1",
+     "personId": "person:person_a",
+     "bucket": "fact",
+     "text": "常驻温哥华基斯兰奴，喜欢海边散步和植物摄影",
+     "basis": "manual",
+     "updatedAt": "2026-12-26T19:31:30.276Z",
+     "pendingSuggestion": null
+    },
+    {
+     "id": "imp_2",
+     "personId": "person:person_a",
+     "bucket": "preference",
+     "text": "偏好暗色烟熏玻璃界面与低噪点自然动效",
+     "basis": "inferred",
+     "updatedAt": "2026-12-30T01:31:30.276Z",
+     "pendingSuggestion": {
+      "suggestedText": "偏好暗色烟熏玻璃界面、PC Studio 空间层次与克制细腻的物理弹簧动效",
+      "suggestedBucket": "preference",
+      "action": "update",
+      "reason": "最近一次设计讨论中补充了 PC Studio 与弹簧动效偏好",
+      "createdAt": "2026-12-30T03:16:30.276Z"
+     }
+    },
+    {
+     "id": "imp_3",
+     "personId": "person:person_a",
+     "bucket": "dated_cue",
+     "text": "周五前需确认续租合同第 14 条调价上限",
+     "asOf": "2026-12-30",
+     "expiresAt": "2027-01-03",
+     "basis": "inferred",
+     "updatedAt": "2026-12-30T02:46:30.276Z",
+     "pendingSuggestion": null
+    }
+   ]
+  },
+  {
+   "personId": "person:maya",
+   "name": "Maya",
+   "revision": 3,
+   "refreshedAt": "2026-12-29T21:31:30.276Z",
+   "dirty": true,
+   "charCount": 168,
+   "budget": 1800,
+   "items": [
+    {
+     "id": "imp_m1",
+     "personId": "person:maya",
+     "bucket": "fact",
+     "text": "平面与动效设计师，在温室自动化小组负责仪表盘视觉",
+     "basis": "inferred",
+     "updatedAt": "2026-12-29T03:31:30.276Z",
+     "pendingSuggestion": null
+    }
+   ]
+  }
+ ]
+}

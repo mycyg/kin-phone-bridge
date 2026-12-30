@@ -8,9 +8,12 @@ class PinnedHttpClientProvider {
     private var config: Pair<String, String>? = null
     private var baseClient: OkHttpClient? = null
 
+    fun clientFor(prefs: AppPrefs, readTimeoutSec: Long = 10L, writeTimeoutSec: Long = 10L): OkHttpClient =
+        clientFor(prefs.baseUrl, prefs.tlsPinForConnection(), readTimeoutSec, writeTimeoutSec)
+
     @Synchronized
-    fun clientFor(prefs: AppPrefs, readTimeoutSec: Long = 10L, writeTimeoutSec: Long = 10L): OkHttpClient {
-        val key = prefs.baseUrl to prefs.tlsPinForConnection()
+    fun clientFor(url: String, pin: String, readTimeoutSec: Long = 10L, writeTimeoutSec: Long = 10L): OkHttpClient {
+        val key = url to pin
         if (key != config) {
             val builder = OkHttpClient.Builder()
             if (key.second.isNotBlank()) {

@@ -1,0 +1,5 @@
+{
+ "runId": "run_agy_replay",
+ "text": "=== 专家实时输出回放 ===\n[08:30:12] Loaded poller.patch (+42 -9)\n[08:30:15] Replaying 14,400 samples from 02:00..06:00\n[08:30:22] 0 dropped frames after 3x backoff retry.\n",
+ "codePoints": 164
+}

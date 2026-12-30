@@ -350,7 +350,7 @@ object DaylightEngine {
         return STOPS.last()
     }
 
-    // ---- Shared with WeatherCatalog ----------------------------------------------------------------
+    // Shared with WeatherCatalog
 
     internal fun bytes(c: Rgb255): Vec3 = Vec3(c.r.toDouble(), c.g.toDouble(), c.b.toDouble())
 

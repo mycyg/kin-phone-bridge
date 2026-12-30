@@ -26,7 +26,18 @@ interface SnapshotDao {
 /** Only ordinary chat wire text belongs here. Never write Shutter turns or resolved references. */
 @Dao
 interface ChatMessageDao {
-    @Query("SELECT * FROM chat_messages ORDER BY createdAtMs, sessionSeq")
+    @Query("SELECT newestSeq FROM chat_sync_state WHERE sessionId = :session")
+    suspend fun cursor(session: String): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun advance(state: ChatSyncState)
+
+    @Query("SELECT sessionId FROM chat_sync_state ORDER BY rowid DESC LIMIT 1")
+    suspend fun activeSession(): String?
+
+    @Query("""SELECT * FROM chat_messages WHERE sessionId IS NULL OR NOT EXISTS (SELECT 1 FROM chat_sync_state)
+        OR sessionId = (SELECT sessionId FROM chat_sync_state ORDER BY rowid DESC LIMIT 1)
+        ORDER BY createdAtMs, sessionSeq""")
     fun observe(): Flow<List<ChatMessageEntity>>
 
     @Query("SELECT * FROM chat_messages WHERE localId = :localId")
@@ -35,8 +46,13 @@ interface ChatMessageDao {
     @Query("SELECT * FROM chat_messages WHERE role = :role AND (sessionSeq = :seq OR clientRequestId = :requestId)")
     suspend fun matching(role: String, seq: Long?, requestId: String?): List<ChatMessageEntity>
 
-    @Query("SELECT MAX(sessionSeq) FROM chat_messages WHERE status = 'CONFIRMED'")
-    suspend fun latestConfirmedSeq(): Long?
+    @Query("""SELECT * FROM chat_messages WHERE sessionSeq = :seq AND role = :role
+        AND sessionId IS :session LIMIT 1""")
+    suspend fun at(seq: Long, role: String, session: String?): ChatMessageEntity?
+
+    @Query("""SELECT clientRequestId FROM chat_messages WHERE sessionId IS :session AND role = 'user'
+        AND sessionSeq < :seq ORDER BY sessionSeq DESC LIMIT 1""")
+    suspend fun precedingUser(session: String?, seq: Long): String?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: ChatMessageEntity)
@@ -59,9 +75,19 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox_queue WHERE clientRequestId = :id")
     suspend fun get(id: String): OutboxItemEntity?
 
-    // An interrupted process can leave SENDING rows. Reuse their original id on recovery.
+    @Query("DELETE FROM outbox_queue WHERE clientRequestId = :id AND status = 'QUEUED' AND undoUntilMs > :now")
+    suspend fun cancelHeld(id: String, now: Long): Int
+
+    @Query("""UPDATE outbox_queue SET status = 'SENDING' WHERE clientRequestId = :id
+        AND status = 'QUEUED' AND nextRetryAtMs <= :now AND (undoUntilMs IS NULL OR undoUntilMs <= :now)""")
+    suspend fun claim(id: String, now: Long): Int
+
+    @Query("UPDATE outbox_queue SET status = 'QUEUED' WHERE clientRequestId = :id AND status = 'SENDING'")
+    suspend fun recover(id: String): Int
+
     @Query("""
         SELECT * FROM outbox_queue WHERE status IN ('QUEUED', 'SENDING') AND nextRetryAtMs <= :now
+        AND (undoUntilMs IS NULL OR undoUntilMs <= :now)
         ORDER BY createdAtMs, rowid
     """)
     suspend fun pending(now: Long): List<OutboxItemEntity>

@@ -1,0 +1,32 @@
+{
+ "event": {
+  "event_id": "tgev_01",
+  "title": "温室温度探头校准讨论",
+  "status": "ongoing",
+  "summary": "小组确认采用 3 次重试补丁并本周内更换低温电池。",
+  "key_decisions": [
+   "优先部署 poller.patch",
+   "备选 2 颗低温 CR2032"
+  ],
+  "open_items": [
+   "重启后核查 24 小时丢包率"
+  ],
+  "related_files": [
+   "poller.patch"
+  ],
+  "conv_names": [
+   "温室自动化小组"
+  ],
+  "first_at": "2026-12-28T05:56:54.718Z",
+  "last_at": "2026-12-30T05:26:54.718Z",
+  "revision": 2,
+  "timeline": [
+   {
+    "at": "2026-12-30T05:26:54.718Z",
+    "note": "Maya 确认仪表盘告警阈值为 4.5°C",
+    "conv_name": "温室自动化小组",
+    "source": "auto"
+   }
+  ]
+ }
+}

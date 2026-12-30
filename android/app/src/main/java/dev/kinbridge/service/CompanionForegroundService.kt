@@ -34,6 +34,7 @@ import dev.kinbridge.network.ToyManualDeltaDto
 import dev.kinbridge.network.ToyPollResponseDto
 import dev.kinbridge.network.ToySessionStartDto
 import dev.kinbridge.ui.MainActivity
+import dev.kinbridge.ui.Words
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,9 +49,9 @@ import java.util.concurrent.ConcurrentHashMap
  * On-demand Android Foreground Service for active BLE toy play (NOT running 24/7!).
  *
  * Supports:
- * - FUNF 啵啵贝 / 啵啵贝 Pro (SOSEXY) via BLE GATT (BleToyController)
- * - VIOTEC V217 / Lotye (洛蒂) via non-connectable 128-bit UUID BLE advertising (ViotecAdvertController)
- * - Optional Watch S5 0x180D HR broadcast
+ * - SOSEXY 啵啵贝 Pro via BLE GATT (BleToyController)
+ * - VIOTEC V217 洛蒂 via non-connectable 128-bit UUID BLE advertising (ViotecAdvertController)
+ * - Optional Xiaomi Watch S5 0x180D HR broadcast
  * - 20s HTTP long-poll to VPS with ConnectivityManager instant Wi-Fi<->5G recovery
  * - Local waveform engine (250ms for GATT, 1200ms advertiser-safe for VIOTEC)
  * - 10s command TTL, 25s dead-man safety ramp-down/stop, local safety caps, human-always-wins override
@@ -353,7 +354,7 @@ class CompanionForegroundService : Service() {
                     },
                     onFailure = { err ->
                         CompanionStateHolder.update {
-                            it.copy(vpsConnected = false, vpsMessage = "连接 VPS 失败：${err.message?.take(60)}")
+                            it.copy(vpsConnected = false, vpsMessage = Words.sayError(err))
                         }
                         CompanionStateHolder.log("VPS 握手失败，${backoffMs / 1000}s 后重试")
                         delay(backoffMs)

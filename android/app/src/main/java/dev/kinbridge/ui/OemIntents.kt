@@ -28,16 +28,16 @@ object OemIntents {
         Oem.OPPO_OPLUS -> "OPPO / 一加 / 真我"
         Oem.VIVO -> "vivo / iQOO"
         Oem.SAMSUNG -> "三星"
-        Oem.GENERIC -> "Android"
+        Oem.GENERIC -> if (Build.MANUFACTURER.equals("google", true)) "Google Pixel" else "Android"
     }
 
     fun recentsLockHint() = when (detect()) {
-        Oem.XIAOMI -> "在最近任务中长按伴侣桥卡片，点锁形图标。省电策略选「无限制」。"
-        Oem.HUAWEI_HONOR -> "在最近任务中下拉伴侣桥卡片锁定。在应用启动管理里允许后台活动。"
-        Oem.OPPO_OPLUS -> "在最近任务中点伴侣桥右上角菜单，选「锁定」。在耗电管理里允许后台运行。"
-        Oem.VIVO -> "在最近任务中下拉伴侣桥卡片锁定，再到后台耗电管理中允许后台高耗电。"
-        Oem.SAMSUNG -> "在最近任务中点伴侣桥图标，选择「保持打开」，并移出休眠应用列表。"
-        Oem.GENERIC -> "在应用信息中允许后台运行。如果最近任务支持锁定，可锁定伴侣桥卡片。"
+        Oem.XIAOMI -> "在最近任务中长按Kin卡片，点锁形图标。省电策略选「无限制」。"
+        Oem.HUAWEI_HONOR -> "在最近任务中下拉Kin卡片锁定。在应用启动管理里允许后台活动。"
+        Oem.OPPO_OPLUS -> "在最近任务中点Kin右上角菜单，选「锁定」。在耗电管理里允许后台运行。"
+        Oem.VIVO -> "在最近任务中下拉Kin卡片锁定，再到后台耗电管理中允许后台高耗电。"
+        Oem.SAMSUNG -> "在最近任务中点Kin图标，选择「保持打开」，并移出休眠应用列表。"
+        Oem.GENERIC -> "在应用信息中允许后台运行。如果最近任务支持锁定，可锁定Kin卡片。"
     }
 
     private fun details(context: Context) =

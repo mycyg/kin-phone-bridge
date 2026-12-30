@@ -1,0 +1,34 @@
+{
+ "creations": [
+  {
+   "id": "cr_01",
+   "plan_id": "plan_create_01",
+   "title": "四季光色与雨滴折射卡片集",
+   "step_goal": "整理春夏秋冬 6 组自然场景的主色与雾面对比度参数",
+   "summary": "用 OKLCH 色域校准了晴/雨/雪/雾四类天气下的文字可读性，并附带可直接预览的交互卡片。",
+   "finished_at": "2026-12-29T12:11:30.276Z",
+   "artifacts": [
+    {
+     "path": "season-palette-cards.html",
+     "name": "season-palette-cards.html",
+     "bytes": 18420
+    }
+   ]
+  },
+  {
+   "id": "cr_02",
+   "plan_id": "plan_create_02",
+   "title": "温哥华海岸植物散步手账",
+   "step_goal": "把最近一周拍到的云杉、蒲公英与苔藓做成图文页",
+   "summary": "收录了 6 种海风植物的花期与气味笔记。",
+   "finished_at": "2026-12-27T18:51:30.276Z",
+   "artifacts": [
+    {
+     "path": "coastal-botanical-notes.md",
+     "name": "coastal-botanical-notes.md",
+     "bytes": 9640
+    }
+   ]
+  }
+ ]
+}

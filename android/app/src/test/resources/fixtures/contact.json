@@ -1,0 +1,66 @@
+{
+ "rules": {
+  "enabled": true,
+  "quietStart": 23,
+  "quietEnd": 8,
+  "maxPerDay": 4,
+  "minGapMinutes": 45,
+  "waitForReply": true,
+  "timeZone": "America/Vancouver"
+ },
+ "status": {
+  "person:person_a": {
+   "state": "ready",
+   "reason": "今天还可以主动联系 2 次",
+   "at": "2026-12-30T03:19:30.276Z"
+  }
+ },
+ "activity": {
+  "person:person_a": {
+   "heard": "2026-12-30T02:53:30.276Z",
+   "via": "app",
+   "answered": "2026-12-30T02:54:30.276Z",
+   "reached": [
+    "2026-12-30T03:19:30.276Z"
+   ]
+  }
+ },
+ "alerts": [],
+ "deliveries": [
+  {
+   "id": "del_01",
+   "kind": "contact",
+   "key": "app",
+   "recipient": "person:person_a",
+   "name": "Alex",
+   "transport": "app",
+   "to": {
+    "chat": "main",
+    "kind": "direct"
+   },
+   "partCount": 1,
+   "sent": [
+    {
+     "state": "accepted"
+    }
+   ],
+   "state": "accepted",
+   "at": "2026-12-30T03:19:30.276Z",
+   "acceptedAt": "2026-12-30T03:19:30.276Z"
+  }
+ ],
+ "people": {
+  "person:person_a": {
+   "name": "Alex",
+   "group": false
+  },
+  "person:maya": {
+   "name": "Maya",
+   "group": false
+  },
+  "group:greenhouse": {
+   "name": "温室自动化小组",
+   "group": true
+  }
+ }
+}

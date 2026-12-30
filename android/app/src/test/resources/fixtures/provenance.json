@@ -1,0 +1,61 @@
+{
+ "sessionId": "sess_preview_main",
+ "messageId": "msg_kin_102",
+ "replyTextLength": 148,
+ "redactedCount": 0,
+ "alignmentState": "lexical",
+ "items": [
+  {
+   "id": "mem_01",
+   "kind": "fact",
+   "tier": "direct",
+   "text": "温室传感器部署在树莓派上，采用 I2C 采样并由 CR2032 备电",
+   "who": "你私下跟她说",
+   "at": "2026-12-27T05:31:46.872Z",
+   "basis": "direct",
+   "quiet": false,
+   "memorable": true,
+   "excludedInSession": false,
+   "actions": {
+    "canCorrect": true,
+    "canQuiet": true,
+    "canDelete": true,
+    "canExcludeInSession": true
+   }
+  },
+  {
+   "id": "mem_02",
+   "kind": "preference",
+   "tier": "window",
+   "text": "出门遇雨时习惯带那把深绿色折叠伞",
+   "who": "你私下跟她说",
+   "at": "2026-12-24T04:11:46.872Z",
+   "basis": "direct",
+   "quiet": false,
+   "memorable": false,
+   "excludedInSession": false,
+   "actions": {
+    "canCorrect": true,
+    "canQuiet": true,
+    "canDelete": true,
+    "canExcludeInSession": true
+   }
+  }
+ ],
+ "spans": [
+  {
+   "start": 0,
+   "end": 18,
+   "memoryId": "mem_01",
+   "confidence": "high",
+   "method": "lexical"
+  },
+  {
+   "start": 112,
+   "end": 138,
+   "memoryId": "mem_02",
+   "confidence": "high",
+   "method": "lexical"
+  }
+ ]
+}

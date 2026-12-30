@@ -1,0 +1,90 @@
+{
+ "wishes": [
+  {
+   "id": "wish_01",
+   "status": "wanted",
+   "kind": "create",
+   "topic": "做一个四季风声与雨滴频率对照卡片",
+   "content": "整理一份能直接试听的雨声/风声调色板",
+   "strength": 0.78
+  },
+  {
+   "id": "wish_02",
+   "status": "in_progress",
+   "kind": "explore",
+   "topic": "翻翻最近一周的新闻与前端动效灵感",
+   "content": "看看弹簧阻尼和光学折射玻璃有没有新写法",
+   "strength": 0.62
+  }
+ ],
+ "explorations": [
+  {
+   "source_id": "exp_1",
+   "at": "2026-12-30T01:56:46.434Z",
+   "title": "梳理 WebGL2 光学玻璃与弹簧参数参考",
+   "text": "重点对比了 1px 光唇高光与多层背景模糊的层次感。",
+   "state": "done"
+  }
+ ],
+ "findings": [
+  {
+   "id": "f1",
+   "result": {
+    "summary": "暗色烟熏玻璃下保持 0.14–0.18 描边透明度最显通透。"
+   }
+  }
+ ],
+ "plans": [
+  {
+   "id": "plan_01",
+   "title": "傍晚前完成温室传感器补丁验证",
+   "goal": "确认补丁加载后连续 2 小时不再丢数",
+   "status": "active",
+   "updated_at": "2026-12-30T03:16:30.276Z",
+   "steps": [
+    {
+     "id": "s1",
+     "goal": "对比三席盲审诊断结论",
+     "state": "done"
+    },
+    {
+     "id": "s2",
+     "goal": "等待允许重启树莓派采样服务",
+     "state": "pending"
+    }
+   ]
+  }
+ ],
+ "controls": {
+  "paused": false,
+  "directions": [
+   "WebGL2 光学玻璃材质",
+   "弹簧微动效参考",
+   "植物与气象科普"
+  ],
+  "frequency": "balanced",
+  "minIntervalMinutes": 120,
+  "interests": [
+   {
+    "tag": "动效设计",
+    "kind": "craft",
+    "strength": 0.88
+   },
+   {
+    "tag": "气象与天象",
+    "kind": "nature",
+    "strength": 0.76
+   },
+   {
+    "tag": "树莓派传感",
+    "kind": "tech",
+    "strength": 0.65
+   }
+  ]
+ },
+ "cadence": {
+  "state": "waiting",
+  "reason": "距离下次出门探索还有约 1 小时",
+  "next_at": "2026-12-30T04:33:46.434Z"
+ }
+}

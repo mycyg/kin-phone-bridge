@@ -4,9 +4,10 @@ import androidx.room.withTransaction
 import dev.kinbridge.data.local.ChatMessageEntity
 import dev.kinbridge.data.local.KinLocalDatabase
 import dev.kinbridge.data.local.OutboxItemEntity
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.firstOrNull
+import dev.kinbridge.ui.Words
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -23,9 +24,17 @@ data class ReconcileTurn(
     val role: String,
     val text: String,
     val createdAtMs: Long? = null,
+    val messageId: String? = null,
+    val sessionId: String? = null,
+    val tools: List<String> = emptyList(),
+    val kind: String? = null,
+    val blocksJson: String? = null,
+    val attachmentsJson: String? = null,
+    val lastFrameSeq: Long? = null,
 )
 
 interface ChatMergeStore {
+    suspend fun precedingUser(session: String?, seq: Long): String? = null
     suspend fun matching(role: String, seq: Long?, requestId: String?): List<ChatMessageEntity>
     suspend fun upsert(message: ChatMessageEntity)
     suspend fun delete(message: ChatMessageEntity)
@@ -33,6 +42,8 @@ interface ChatMergeStore {
 }
 
 interface OutboxStore : ChatMergeStore {
+    suspend fun claim(item: OutboxItemEntity, now: Long): Boolean
+    suspend fun cancelHeld(id: String, now: Long): Boolean
     suspend fun get(id: String): OutboxItemEntity?
     suspend fun pending(now: Long): List<OutboxItemEntity>
     suspend fun save(item: OutboxItemEntity)
@@ -42,21 +53,42 @@ interface OutboxStore : ChatMergeStore {
 
 fun interface OutboxTransport {
     suspend fun send(item: OutboxItemEntity): Long?
+    suspend fun command(item: OutboxItemEntity): JsonObject? {
+        send(item)
+        return null
+    }
 }
 
-class RoomOutboxStore(private val db: KinLocalDatabase) : OutboxStore {
+class RoomOutboxStore(
+    private val db: KinLocalDatabase,
+    private val schedule: (String, Long) -> Unit = { _, _ -> },
+) : OutboxStore {
     private val queue = db.outboxDao()
     private val chat = db.chatMessageDao()
+
+    override suspend fun cancelHeld(id: String, now: Long) = queue.cancelHeld(id, now) == 1
+    override suspend fun claim(item: OutboxItemEntity, now: Long) = db.withTransaction {
+        if (item.status == "SENDING") queue.recover(item.clientRequestId)
+        queue.claim(item.clientRequestId, now) == 1
+    }
 
     override suspend fun get(id: String) = queue.get(id)
     override suspend fun pending(now: Long) = queue.pending(now)
 
-    override suspend fun save(item: OutboxItemEntity) = db.withTransaction {
-        queue.upsert(item)
-        if (item.kind == "CHAT_SEND") {
-            val status = if (item.status in setOf("FAILED", "CONFLICT")) "FAILED" else "PENDING"
-            chat.markUser(item.clientRequestId, status, null, System.currentTimeMillis())
+    override suspend fun save(item: OutboxItemEntity) {
+        db.withTransaction {
+            queue.upsert(item)
+            if (item.kind == "CHAT_SEND") {
+                val status = if (item.status in setOf("FAILED", "CONFLICT")) "FAILED" else "PENDING"
+                val now = System.currentTimeMillis()
+                val id = item.clientRequestId
+                if (item.attemptCount == 0 && chat.get("user:$id") == null) {
+                    val text = (item.requestBody()["text"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                    chat.upsert(ChatMessageEntity("user:$id", null, id, "user", text, status, now, now))
+                } else chat.markUser(id, status, null, now)
+            }
         }
+        if (item.status == "QUEUED") schedule(item.clientRequestId, item.nextRetryAtMs)
     }
 
     override suspend fun complete(item: OutboxItemEntity, sessionSeq: Long?) = db.withTransaction {
@@ -66,6 +98,7 @@ class RoomOutboxStore(private val db: KinLocalDatabase) : OutboxStore {
         }
     }
 
+    override suspend fun precedingUser(session: String?, seq: Long) = chat.precedingUser(session, seq)
     override suspend fun matching(role: String, seq: Long?, requestId: String?) = chat.matching(role, seq, requestId)
     override suspend fun upsert(message: ChatMessageEntity) = chat.upsert(message)
     override suspend fun delete(message: ChatMessageEntity) = chat.delete(message)
@@ -92,52 +125,105 @@ internal fun OutboxItemEntity.requestBody(): JsonObject = buildJsonObject {
     }
 }
 
+/** An answer while it comes in. */
+internal data class Writing(val requestId: String, val wire: String, val tools: List<ToolCall>)
+
 class RelayOutboxTransport(
     private val relay: KinRelayClient,
     private val store: OutboxStore? = null,
+    private val reconcile: suspend () -> Unit = {},
 ) : OutboxTransport {
-    internal val streaming = MutableStateFlow<Pair<String, String>?>(null)
+    internal val streaming = kotlinx.coroutines.flow.MutableStateFlow<Writing?>(null)
+
+    override suspend fun command(item: OutboxItemEntity): JsonObject {
+        val id = item.clientRequestId
+        val raw = relay.postJson(item.endpoint, item.requestBody().toString(), id)
+        if (runCatching { Json.parseToJsonElement(raw) }.getOrNull() !is JsonObject)
+            throw RelayException.HttpError(400, "无法确认消息")
+        val result = dev.kinbridge.ui.payload(raw)
+        if (result["ok"].toString() == "false" || result["success"].toString() == "false" ||
+            result["error"] is kotlinx.serialization.json.JsonPrimitive && result["error"] != kotlinx.serialization.json.JsonNull)
+            throw RelayException.HttpError(400, raw)
+        if (item.endpoint in setOf("chat/message-memory", "memories/action")) relay.sensitiveRefResolver.clear()
+        return result
+    }
 
     override suspend fun send(item: OutboxItemEntity): Long? {
-        val payload = item.requestBody().toString()
-        if (item.kind != "CHAT_SEND") {
-            relay.postJson(item.endpoint, payload, item.clientRequestId)
-            return null
+        val id = item.clientRequestId
+        if (item.attemptCount > 0 || item.status == "SENDING") {
+            reconcile()
+            if (store != null && store.get(id) == null) return null
         }
-        return relay.streamNdjson(item.endpoint, payload, item.clientRequestId)
-            .receiveChatReply(item.clientRequestId, store, streaming)
+        val previous = store?.matching("assistant", null, id)?.firstOrNull { it.status == "STREAMING_PARTIAL" && it.lastFrameSeq != null }
+        val payload = buildJsonObject {
+            item.requestBody().forEach { (key, value) -> put(key, value) }
+            previous?.lastFrameSeq?.let { put("afterSeq", it) }
+        }
+        return try {
+            relay.streamNdjson(item.endpoint, payload.toString(), id).receiveChatReply(id, store, streaming, previous)
+        } catch (e: RelayException.HttpError) {
+            // The previous Host rejects afterSeq before starting a turn. Its replay starts at frame zero.
+            if (previous == null || e.code != 400 || "请检查消息和附件" !in e.body) throw e
+            relay.streamNdjson(item.endpoint, item.requestBody().toString(), id).receiveChatReply(id, store, streaming)
+        }
     }
 }
 
 internal suspend fun Flow<String>.receiveChatReply(
-    requestId: String, store: OutboxStore?, streaming: MutableStateFlow<Pair<String, String>?>,
+    requestId: String, store: OutboxStore?, streaming: MutableStateFlow<Writing?>, previous: ChatMessageEntity? = null,
 ): Long? {
-    val stream = ReplyStream()
+    val stream = ReplyStream(previous?.text.orEmpty(), previous?.lastFrameSeq)
+    fun turn(text: String) = ReconcileTurn(stream.assistantSeq, requestId, "assistant", text,
+        tools = (previous?.tools?.lines().orEmpty() + stream.tools.map { it.first }).distinct(),
+        lastFrameSeq = stream.lastFrameSeq.takeIf { stream.canResume })
     try {
         firstOrNull { line ->
-            streaming.value = requestId to stream.accept(line)
+            streaming.value = Writing(requestId, stream.accept(line), stream.tools)
             stream.completed
         }
         val wire = stream.finish()
-        if (wire.isNotBlank()) {
-            store?.confirm(ReconcileTurn(stream.assistantSeq, requestId, "assistant", wire))
-        }
+        if (wire.isNotBlank()) store?.confirm(turn(wire))
         return stream.userSeq
-    } catch (e: IOException) {
-        // Keep only visible wire text, without a buffered fragment of a private reference.
-        val partial = streaming.value?.second
-        if (!partial.isNullOrBlank()) {
-            store?.confirm(ReconcileTurn(stream.assistantSeq, requestId, "assistant", partial), partial = true)
-        }
+    } catch (e: Exception) {
+        val partial = streaming.value?.wire
+        if (!partial.isNullOrBlank()) withContext(NonCancellable) { store?.confirm(turn(partial), partial = true) }
         throw e
     } finally {
         streaming.value = null
     }
 }
 
+private const val HELD = "HELD"
 /** Only durable commands may be queued. Shutter and resolved reference text stay in memory. */
 class OutboxProcessor(private val store: OutboxStore, private val transport: OutboxTransport) {
-    private val sending = Mutex()
+    // All foreground and WorkManager passes in this process share the lock. A SENDING
+    // row seen inside it is a previous interrupted call, never another live sender.
+    private companion object { val sending = Mutex() }
+
+    suspend fun keep(id: String, endpoint: String, payloadJson: String, until: Long) {
+        val body = Json.parseToJsonElement(payloadJson).jsonObject
+        require(!body.isShutter() && !endpoint.substringBefore('?').trimEnd('/').endsWith("chat/ephemeral"))
+        store.save(OutboxItemEntity(id, HELD, endpoint, payloadJson, body["expectedGeneration"]?.toString()?.toIntOrNull(),
+            body["expectedSeatRev"]?.toString()?.toIntOrNull(), 0, null, "QUEUED", System.currentTimeMillis(), until,
+            undoUntilMs = until, expectedRevision = body["expectedRevision"]?.toString()?.toLongOrNull()))
+    }
+
+    // Cancellation must not wait behind a long-running chat.
+    suspend fun take(id: String) = store.cancelHeld(id, System.currentTimeMillis())
+
+    suspend fun deliver(id: String, anew: (suspend () -> String)?): JsonObject? = sending.withLock {
+        val item = store.get(id) ?: return@withLock null
+        if (item.status == "QUEUED" && item.nextRetryAtMs <= System.currentTimeMillis())
+            return@withLock dispatch(item, 1, report = true, anew = anew)
+        val left = store.get(id) ?: return@withLock null
+        if (left.status == "CONFLICT") throw RelayException.Conflict("{}")
+        throw IOException(left.lastError)
+    }
+
+    suspend fun flushKept(): Boolean {
+        flushPending()
+        return store.pending(Long.MAX_VALUE).isEmpty()
+    }
 
     suspend fun enqueueAndSend(
         kind: String,
@@ -169,38 +255,56 @@ class OutboxProcessor(private val store: OutboxStore, private val transport: Out
 
     suspend fun retryItem(clientRequestId: String) = sending.withLock {
         val original = store.get(clientRequestId) ?: return@withLock
-        if (original.status == "CONFLICT" && original.endpoint == "work/tell") return@withLock
-        val item = original.copy(status = "QUEUED", attemptCount = 0, lastError = null, nextRetryAtMs = 0)
+        if (original.status !in setOf("FAILED", "QUEUED") || original.undoUntilMs != null && original.undoUntilMs > System.currentTimeMillis()) return@withLock
+        val item = original.copy(status = "QUEUED", lastError = null, nextRetryAtMs = 0)
         store.save(item)
         dispatch(item, 2)
     }
 
-    private suspend fun dispatch(original: OutboxItemEntity, maxAttempts: Int) {
+    private suspend fun dispatch(original: OutboxItemEntity, maxAttempts: Int, report: Boolean = false, anew: (suspend () -> String)? = null): JsonObject? {
         var item = original
         repeat(maxAttempts) {
-            store.save(item.copy(status = "SENDING"))
+            if (!store.claim(item, System.currentTimeMillis())) return null
+            var answer: JsonObject? = null
             val seq = try {
-                transport.send(item)
-            } catch (e: RelayException.Conflict) {
-                store.save(item.copy(status = "CONFLICT", lastError = "桌面端刚更新了房间状态，请确认后重发"))
-                return
+                if (item.kind == "CHAT_SEND") transport.send(item)
+                else {
+                    if (anew != null) {
+                        item = item.copy(payloadJson = anew())
+                        store.save(item.copy(status = "SENDING"))
+                    }
+                    answer = transport.command(item)
+                    null
+                }
             } catch (e: IOException) {
+                if (store.get(item.clientRequestId) == null) return null
                 val attempts = item.attemptCount + 1
-                val permanent = e is RelayException.Forbidden ||
-                    (e is RelayException.HttpError && e.code in 400..499 && e.code !in setOf(408, 429))
-                val failed = permanent || attempts >= 2
+                val code = (e as? RelayException.HttpError)?.code
+                val conflict = e is RelayException.Conflict || code == 409
+                val permanent = e is RelayException.Forbidden || conflict ||
+                    (code != null && code in 400..499 && code !in setOf(408, 429))
+                val deferred = !permanent && (item.kind == HELD || code in setOf(429, 503, 504) ||
+                    e is RelayException.MacOffline || e !is RelayException && it + 1 == maxAttempts)
+                val wait = (e as? RelayException.HttpError)?.retryAfterMs ?: (1000L shl attempts.coerceAtMost(9))
                 item = item.copy(
-                    status = if (failed) "FAILED" else "QUEUED",
+                    status = when {
+                        conflict -> "CONFLICT"
+                        permanent || !deferred && it + 1 == maxAttempts && maxAttempts > 1 -> "FAILED"
+                        else -> "QUEUED"
+                    },
+                    nextRetryAtMs = if (deferred) System.currentTimeMillis() + wait else 0,
                     attemptCount = attempts,
-                    lastError = if (e is RelayException.MacOffline) "Mac 离线，已保留草稿" else "没送到，再试一次",
+                    lastError = Words.sayError(e, Words.Doing.SEND),
                 )
                 store.save(item)
-                if (failed) return
+                if (report) throw e
+                if (permanent || deferred) return null
                 return@repeat
             }
             store.complete(item, seq)
-            return
+            return answer
         }
+        return null
     }
 }
 
@@ -208,16 +312,30 @@ internal suspend fun reconcileChatTurns(
     store: ChatMergeStore, turns: List<ReconcileTurn>, protectDrafts: Boolean, partial: Boolean = false,
 ): Int {
     var count = 0
+    var asked: String? = null
     for (turn in turns) {
-        val matches = store.matching(turn.role, turn.sessionSeq, turn.clientRequestId)
+        if (turn.role == "user") asked = turn.clientRequestId
+        else if (asked == null && turn.sessionSeq != null) asked = store.precedingUser(turn.sessionId, turn.sessionSeq)
+        // The host names her answer after its place, the phone after the question it was given to: before both are one, it stands there twice.
+        fun compatible(row: ChatMessageEntity): Boolean {
+            if (row.sessionId != turn.sessionId && !(row.sessionId == null && row.clientRequestId != null &&
+                    (row.clientRequestId == turn.clientRequestId || row.clientRequestId == asked))) return false
+            if (row.messageId != null && turn.messageId != null) return row.messageId == turn.messageId
+            return row.sessionSeq == null || turn.sessionSeq == null || row.sessionSeq == turn.sessionSeq
+        }
+        val matches = store.matching(turn.role, turn.sessionSeq, turn.clientRequestId).filter(::compatible).ifEmpty {
+            if (turn.role == "user" || asked == null) emptyList() else store.matching(turn.role, null, asked).filter { it.sessionSeq == null && compatible(it) }
+        }
         if (protectDrafts && turn.role == "user" && matches.any { it.status in setOf("PENDING", "FAILED") }) continue
         if (partial && matches.any { it.status == "CONFIRMED" }) continue
         val local = matches.firstOrNull { it.status != "CONFIRMED" } ?: matches.firstOrNull()
         matches.filter { it != local }.forEach { store.delete(it) }
         val confirmed = turn.confirmed(local)
         store.upsert(if (partial) confirmed.copy(status = "STREAMING_PARTIAL") else confirmed)
-        if (!protectDrafts && turn.role == "user") {
-            confirmed.clientRequestId?.let { store.deleteChatOutbox(it) }
+        if (!protectDrafts && !partial && turn.role == "assistant" && turn.kind in setOf(null, "assistant")) {
+            // A user echo alone does not prove that her reply finished.
+            asked?.let { store.deleteChatOutbox(it) }
+            turn.clientRequestId?.let { store.deleteChatOutbox(it) }
         }
         count++
     }
@@ -227,10 +345,14 @@ internal suspend fun reconcileChatTurns(
 private fun ReconcileTurn.confirmed(local: ChatMessageEntity?): ChatMessageEntity {
     val now = System.currentTimeMillis()
     return ChatMessageEntity(
-        localId = local?.localId ?: "$role:${sessionSeq ?: clientRequestId}",
+        localId = local?.localId ?: "${sessionId.orEmpty()}:$role:${messageId ?: sessionSeq ?: clientRequestId}",
         sessionSeq = sessionSeq ?: local?.sessionSeq,
         clientRequestId = clientRequestId ?: local?.clientRequestId,
         role = role, text = text, status = "CONFIRMED",
         createdAtMs = createdAtMs ?: local?.createdAtMs ?: now, updatedAtMs = now,
+        messageId = messageId ?: local?.messageId, sessionId = sessionId ?: local?.sessionId,
+        kind = kind ?: local?.kind, blocksJson = blocksJson ?: local?.blocksJson,
+        attachmentsJson = attachmentsJson ?: local?.attachmentsJson, lastFrameSeq = lastFrameSeq,
+        tools = tools.joinToString("\n").ifEmpty { local?.tools },
     )
 }

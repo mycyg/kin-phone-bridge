@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import dev.kinbridge.data.AppPrefs
 import dev.kinbridge.network.AlertItemDto
+import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.openKinIntent
 
 object AlertNotifications {
@@ -22,11 +23,26 @@ object AlertNotifications {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannels(
             listOf(
-                NotificationChannel(STUDIO, "工作室确认", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(STUDIO, "工作室", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(PROACTIVE, "Kin 的消息", NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
     }
+
+    /** What may stand on a locked screen: that something happened, not what. */
+    internal fun says(alert: AlertItemDto): String {
+        val matter = if (alert.tainted) "有件私密的事" else "有件事"
+        return when (alert.kind) {
+            "approval" -> if (alert.tainted) "工作室有件私密的事等你点头" else matter + "等你点头"
+            "question" -> matter + "想问你"
+            "task_completed", "task_done" -> matter + "做完了"
+            "weather_warn" -> "天气有变，看一眼"
+            else -> "Kin 有话跟你说"
+        }
+    }
+    /** What it is about, where that may be said at all. A period is never named. */
+    internal fun hint(alert: AlertItemDto): String? =
+        alert.titleHint?.takeUnless { alert.purpose == "period" || alert.cycleId != null || alert.cycleIdSnake != null || alert.tainted || it.isBlank() || "@kin-ref:" in it }?.let(Words::discreet)
 
     // A worker and a Studio long poll can race. Only advance the cursor past unseen items.
     @Synchronized
@@ -42,15 +58,8 @@ object AlertNotifications {
                 val studio = alert.kind in setOf("approval", "question", "task_completed", "task_done")
                 val channel = if (studio) STUDIO else PROACTIVE
                 val title = if (studio) "Kin 工作室" else "Kin"
-                val generic = when {
-                    alert.kind == "task_completed" || alert.kind == "task_done" -> "任务已结束"
-                    alert.tainted && studio -> "工作室有一项私密任务等待确认"
-                    alert.kind == "approval" -> "有一项任务等待确认"
-                    alert.kind == "question" -> "有一个问题等你回答"
-                    alert.kind == "weather_warn" -> "有新的天气预警"
-                    else -> "有一条新消息"
-                }
-                val hint = alert.titleHint?.takeUnless { alert.tainted || it.isBlank() || "@kin-ref:" in it }
+                val generic = says(alert)
+                val hint = hint(alert)
                 val open = PendingIntent.getActivity(
                     context, alert.alertId.hashCode(),
                     openKinIntent(context, when {
@@ -70,7 +79,7 @@ object AlertNotifications {
                 } else {
                     builder.setVisibility(Notification.VISIBILITY_PUBLIC)
                 }
-                manager.notify(alert.alertId, 1, builder.build())
+                manager.notify(if (studio) alert.targetId ?: alert.alertId else alert.alertId, 1, builder.build())
             }
             prefs.lastAlertId = alert.alertId
         }

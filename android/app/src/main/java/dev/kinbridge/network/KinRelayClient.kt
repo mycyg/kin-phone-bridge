@@ -30,11 +30,12 @@ import java.io.FileOutputStream
 import java.io.IOException
 import kotlin.coroutines.resumeWithException
 
+/** What it says is for a log; a screen asks [dev.kinbridge.ui.Words.sayError]. */
 sealed class RelayException(message: String) : IOException(message) {
-    class MacOffline(val lastSeenSec: Double? = null) : RelayException("Mac 离线")
-    class Conflict(val body: String) : RelayException("房间状态已更新")
-    class Forbidden(val detail: String) : RelayException("访问被拒绝")
-    class HttpError(val code: Int, val body: String) : RelayException("HTTP $code")
+    class MacOffline(val lastSeenSec: Double? = null) : RelayException("The computer at home is offline")
+    class Conflict(val body: String) : RelayException("Somebody else was faster")
+    class Forbidden(val detail: String) : RelayException("Not allowed")
+    class HttpError(val code: Int, val body: String, val retryAfterMs: Long? = null) : RelayException("HTTP $code")
 }
 
 internal fun JsonObject.hotScreenRev() = this["rev"]?.jsonPrimitive?.longOrNull
@@ -79,7 +80,7 @@ class KinRelayClient(
         requestId: String? = null,
         ephemeral: Boolean = false,
     ): Request.Builder {
-        if (!prefs.isConfigured()) throw IOException("请先配置伴侣桥")
+        if (!prefs.isConfigured()) throw IOException("No relay is set up")
         val url = "${prefs.baseUrl}/api/v1/app/".toHttpUrl().newBuilder().addPathSegments(path.substringBefore('?'))
         if ('?' in path) url.encodedQuery(path.substringAfter('?'))
         query.forEach { (key, value) -> url.addQueryParameter(key, value) }
@@ -98,13 +99,19 @@ class KinRelayClient(
         val error = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
         val detail = error?.get("detail")
         val data = detail as? JsonObject ?: error
+        val retry = header("Retry-After")?.let { raw ->
+            raw.toLongOrNull()?.times(1000) ?: runCatching {
+                java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant().toEpochMilli() - System.currentTimeMillis()
+            }.getOrNull()
+        }?.coerceAtLeast(0L)
         throw when (code) {
             409 -> RelayException.Conflict(text)
             403 -> RelayException.Forbidden((detail as? JsonPrimitive)?.contentOrNull ?: text)
             503 -> if (data?.get("error")?.jsonPrimitive?.contentOrNull == "mac_offline") {
                 RelayException.MacOffline(data["mac_last_seen_sec"]?.jsonPrimitive?.doubleOrNull)
-            } else RelayException.HttpError(code, text)
-            else -> RelayException.HttpError(code, text)
+            } else RelayException.HttpError(code, text, retry)
+            else -> RelayException.HttpError(code, text, retry)
         }
     }
 
@@ -128,7 +135,8 @@ class KinRelayClient(
         }
     }
 
-    private suspend fun execute(builder: Request.Builder, timeout: Long = 30L): String =
+    /** The relay waits half a minute for the computer at home. Waiting a little longer than that, one learns why there is no answer. */
+    private suspend fun execute(builder: Request.Builder, timeout: Long = 35L): String =
         clientProvider.clientFor(prefs, timeout, timeout).newCall(builder.build()).awaitBody {
             it.checkSuccess()
             it.body?.string().orEmpty()
@@ -140,16 +148,13 @@ class KinRelayClient(
         clientRequestId: String? = null,
     ): String = execute(request(relayPath(subpath), query, clientRequestId))
 
-    suspend fun deleteJson(subpath: String, query: Map<String, String>): String =
-        execute(request(relayPath(subpath), query).delete())
-
     // Preserve binary previews and speech in memory. JSON responses already describe their encoding.
     suspend fun getPreview(subpath: String, query: Map<String, String>, bodyJson: String? = null): String {
         val builder = request(relayPath(subpath), query)
         if (bodyJson != null) builder.post(bodyJson.toRequestBody(jsonMedia))
         return clientProvider.clientFor(prefs, 60).newCall(builder.build()).awaitBody { response ->
             response.checkSuccess()
-            val body = response.body ?: throw IOException("没有收到文件")
+            val body = response.body ?: throw IOException("No file in the answer")
             val type = body.contentType()
             if (type?.subtype?.contains("json") == true) return@awaitBody body.string()
             kotlinx.serialization.json.buildJsonObject {
@@ -187,7 +192,7 @@ class KinRelayClient(
         launch {
             call.execute().use { response ->
                 response.checkSuccess()
-                val source = response.body?.source() ?: throw IOException("没有收到回复")
+                val source = response.body?.source() ?: throw IOException("No answer")
                 while (true) {
                     val line = source.readUtf8Line() ?: break
                     if (line.isNotBlank()) send(line)
@@ -214,28 +219,35 @@ class KinRelayClient(
         partFile: File,
         targetFile: File,
         existingEtag: String? = null,
+        validate: (File) -> Boolean = { true },
         onEtag: (String?) -> Unit = {},
     ): DownloadResult {
         val offset = partFile.length()
         val req = request(relayPath(subpath)).header("Accept-Encoding", "identity")
+        if (offset == 0L && existingEtag != null && targetFile.isFile) req.header("If-None-Match", existingEtag)
         if (offset > 0) {
             req.header("Range", "bytes=$offset-")
             if (existingEtag != null) req.header("If-Range", existingEtag)
         }
         return clientProvider.clientFor(prefs, 60).newCall(req.build()).awaitBody { response ->
+            if (response.code == 304 && targetFile.isFile) return@awaitBody DownloadResult(targetFile, existingEtag, targetFile.length())
             response.checkSuccess()
             val append = response.code == 206
-            val body = response.body ?: throw IOException("下载内容为空")
+            val body = response.body ?: throw IOException("Nothing to download")
             val range = response.header("Content-Range")
-            if (append && range?.startsWith("bytes $offset-") != true) throw IOException("续传位置不一致")
-            if (!append && response.code != 200) throw IOException("下载响应异常")
+            if (append && range?.startsWith("bytes $offset-") != true) throw IOException("The download goes on at another place")
+            if (!append && response.code != 200) throw IOException("An odd answer to a download")
             val etag = response.header("ETag") ?: existingEtag?.takeIf { append }
             onEtag(etag)
             partFile.parentFile?.mkdirs()
             FileOutputStream(partFile, append).use { body.byteStream().copyTo(it) }
             val total = if (append) range?.substringAfter('/')?.toLongOrNull() else body.contentLength()
-            if (total != null && total >= 0 && partFile.length() != total) throw IOException("文件尚未下载完整")
-            if (!partFile.renameTo(targetFile)) throw IOException("无法保存下载文件")
+            if (total != null && total >= 0 && partFile.length() != total) throw IOException("The download was cut short")
+            if (!validate(partFile)) {
+                partFile.delete()
+                throw IOException("图片不完整")
+            }
+            if (!partFile.renameTo(targetFile)) throw IOException("The download could not be kept")
             DownloadResult(targetFile, etag, targetFile.length())
         }
     }

@@ -1,0 +1,291 @@
+{
+ "work": [
+  {
+   "id": "work_greenhouse",
+   "label": "温室传感器持续丢数排查与补丁",
+   "generation": 2,
+   "swarm": true,
+   "team": true,
+   "folder": "/workspace/greenhouse-pi",
+   "state": "running",
+   "started": "2026-12-29T22:31:30.276Z",
+   "progress": "Codex 已写好 3 次退避重试补丁并跑通回放，等待允许重启采样服务",
+   "configVersion": 4,
+   "allowedSpecialists": [
+    "claude",
+    "codex",
+    "agy",
+    "gemini"
+   ],
+   "spokenSpecialists": [
+    "claude",
+    "codex",
+    "agy",
+    "gemini"
+   ],
+   "enableWorktrees": true,
+   "auditMode": "cross-specialist",
+   "pendingApprovalCount": 1,
+   "roomCount": 9,
+   "blindBatches": [
+    {
+     "batchId": "batch_diag_01",
+     "generation": 2,
+     "seatTotal": 3,
+     "okCount": 3,
+     "sealed": false,
+     "unsealedAt": "2026-12-29T23:31:30.276Z"
+    }
+   ],
+   "unsealedBatches": {
+    "batch_diag_01": "2026-12-29T23:31:30.276Z"
+   },
+   "seatStates": [
+    {
+     "specialistId": "claude",
+     "mode": "kin-approve",
+     "seatRev": 2
+    },
+    {
+     "specialistId": "codex",
+     "mode": "human-approve",
+     "seatRev": 3
+    },
+    {
+     "specialistId": "agy",
+     "mode": "auto",
+     "seatRev": 1
+    },
+    {
+     "specialistId": "gemini",
+     "mode": "auto",
+     "seatRev": 1
+    }
+   ],
+   "doing": [
+    {
+     "runId": "run_agy_replay",
+     "specialistId": "agy",
+     "state": "running",
+     "role": "audit",
+     "startedAt": "2026-12-30T03:13:30.276Z",
+     "lastActivityAt": "2026-12-30T03:30:30.276Z",
+     "waits": [],
+     "progress": {
+      "text": "正在用昨晚低温日志回放验证 poller.patch",
+      "count": 14,
+      "at": 1798601475276
+     }
+    }
+   ],
+   "activeRuns": [
+    {
+     "runId": "run_agy_replay",
+     "specialistId": "agy",
+     "generation": 2,
+     "role": "audit",
+     "startedAt": "2026-12-30T03:13:30.276Z",
+     "state": "running",
+     "lastActivityAt": "2026-12-30T03:30:30.276Z",
+     "progress": {
+      "text": "正在用昨晚低温日志回放验证 poller.patch",
+      "count": 14,
+      "at": 1798601475276
+     }
+    }
+   ],
+   "waiting": [
+    {
+     "id": "appr_restart_pi",
+     "tool": "ssh_exec",
+     "summary": "Codex 请求重启温室树莓派上的传感器采集服务",
+     "detail": "systemctl restart greenhouse-poller.service\n（加载 poller.patch，期间读数会暂停约 10 秒）"
+    }
+   ],
+   "asks": [
+    {
+     "kind": "approval",
+     "id": "appr_restart_pi",
+     "tool": "ssh_exec",
+     "summary": "Codex 请求重启温室树莓派上的传感器采集服务",
+     "detail": "systemctl restart greenhouse-poller.service\n（加载 poller.patch，期间读数会暂停约 10 秒）"
+    }
+   ],
+   "files": [
+    {
+     "name": "poller.patch",
+     "path": "poller.patch",
+     "size": 2840,
+     "mtimeMs": 1798601070276
+    },
+    {
+     "name": "night-voltage-report.md",
+     "path": "night-voltage-report.md",
+     "size": 4120,
+     "mtimeMs": 1798600590276
+    },
+    {
+     "name": "replay-summary.json",
+     "path": "replay-summary.json",
+     "size": 1560,
+     "mtimeMs": 1798601430276
+    }
+   ],
+   "allowRules": [
+    {
+     "id": "rule_1",
+     "tool": "read_file",
+     "pattern": "/workspace/greenhouse-pi/**",
+     "summary": "允许读取温室项目目录",
+     "createdAt": 1798597890276
+    }
+   ]
+  },
+  {
+   "id": "work_lease_review",
+   "label": "周五前核对公寓续租合同条款",
+   "generation": 1,
+   "swarm": true,
+   "folder": "/workspace/docs/lease-2026",
+   "state": "running",
+   "started": "2026-12-30T02:44:30.276Z",
+   "progress": "独立盲审已完成 3 席，等待你拂去霜雾揭晓结论",
+   "configVersion": 4,
+   "allowedSpecialists": [
+    "claude",
+    "codex",
+    "gemini"
+   ],
+   "spokenSpecialists": [
+    "claude",
+    "codex",
+    "gemini"
+   ],
+   "pendingApprovalCount": 0,
+   "roomCount": 4,
+   "blindBatches": [
+    {
+     "batchId": "batch_lease_sealed",
+     "generation": 1,
+     "seatTotal": 3,
+     "okCount": 3,
+     "sealed": true
+    }
+   ],
+   "asks": [
+    {
+     "kind": "question",
+     "askId": "ask_lease_pet",
+     "specialistId": "kin",
+     "question": "第 14 条写着续租后物业费涨幅随 CPI 浮动，需要我把上限条款草拟进回复邮件吗？"
+    }
+   ],
+   "files": [
+    {
+     "name": "lease-highlights.md",
+     "path": "lease-highlights.md",
+     "size": 3290,
+     "mtimeMs": 1798600290276
+    }
+   ]
+  },
+  {
+   "id": "work_winter_heat",
+   "label": "冬季温室恒温 5°C 自动策略模拟",
+   "generation": 1,
+   "swarm": true,
+   "folder": "/workspace/greenhouse-pi",
+   "state": "running",
+   "started": "2026-12-30T03:22:30.276Z",
+   "progress": "Gemini 正在编写夜间热容曲线模拟脚本",
+   "configVersion": 4,
+   "allowedSpecialists": [
+    "gemini",
+    "codex"
+   ],
+   "spokenSpecialists": [
+    "gemini"
+   ],
+   "roomCount": 2,
+   "doing": [
+    {
+     "runId": "run_gem_heat",
+     "specialistId": "gemini",
+     "state": "running",
+     "role": "work",
+     "startedAt": "2026-12-30T03:22:30.276Z",
+     "lastActivityAt": "2026-12-30T03:30:30.276Z",
+     "waits": [],
+     "progress": {
+      "text": "正在拟合 12 月寒潮能耗曲线…",
+      "count": 6,
+      "at": 1798601480276
+     }
+    }
+   ],
+   "files": []
+  },
+  {
+   "id": "work_photo_sort",
+   "label": "按人物整理 2019 年旅行相册",
+   "generation": 1,
+   "swarm": false,
+   "folder": "/workspace/photos/2019",
+   "state": "running",
+   "started": "2026-12-30T03:18:30.276Z",
+   "progress": "已整理 1,210 / 3,310 张照片",
+   "configVersion": 4,
+   "allowedSpecialists": [
+    "agy"
+   ],
+   "roomCount": 2,
+   "files": []
+  },
+  {
+   "id": "work_lisbon",
+   "label": "里斯本慢节奏长周末行程单",
+   "generation": 1,
+   "swarm": true,
+   "scratch": true,
+   "folder": "临时工作区",
+   "state": "done",
+   "started": "2026-12-28T11:31:30.276Z",
+   "ended": "2026-12-28T12:11:30.276Z",
+   "result": "已整理四天行程，每天只留一个主角地点与两家顺路咖啡馆。",
+   "gateVerdict": "pass",
+   "roomCount": 5,
+   "files": [
+    {
+     "name": "lisbon-4-days.md",
+     "path": "lisbon-4-days.md",
+     "size": 5120,
+     "mtimeMs": 1798515090276
+    }
+   ]
+  },
+  {
+   "id": "work_archived_1",
+   "label": "上季度电费账单核对归档",
+   "generation": 1,
+   "scratch": true,
+   "folder": "临时工作区",
+   "state": "done",
+   "started": "2026-12-23T11:31:30.276Z",
+   "ended": "2026-12-23T12:21:30.276Z",
+   "archivedAt": "2026-12-26T19:31:30.276Z",
+   "result": "核对无误，峰谷电价切换节省了 14%。",
+   "files": []
+  }
+ ],
+ "total": 6,
+ "hasMore": false,
+ "summary": {
+  "priorityWorkId": "work_greenhouse",
+  "running": 4,
+  "waiting": 2,
+  "issue": 0,
+  "attention": 2,
+  "total": 5
+ },
+ "notices": []
+}

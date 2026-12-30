@@ -1,0 +1,94 @@
+{
+ "configVersion": 4,
+ "kinHostReadAccess": "workspace-watch",
+ "wechatBrokerMode": "brokered",
+ "kinApprovalPolicy": "safe-auto",
+ "kinMasterMemoryRecall": true,
+ "specialistMcp": true,
+ "specialistPeerAsk": "via-kin",
+ "swarmSentinel": true,
+ "swarmEnabled": true,
+ "enableGitWorktrees": true,
+ "autoCleanupWorktrees": true,
+ "maxWorktreesPerWork": 4,
+ "externalWorkRoot": "/workspace/worktrees",
+ "applyToCreation": true,
+ "quotaAwareDispatch": true,
+ "showSpecialistQuota": true,
+ "claudeCnDesensitize": true,
+ "claudeSensitiveTerms": [
+  "内部项目代号"
+ ],
+ "claudeDesensitizeModel": "gpt-5.4-mini",
+ "maxGlobalSlots": 6,
+ "maxSlotsPerWork": 4,
+ "backendSlots": {
+  "claude-cli": 3,
+  "codex-cli": 2,
+  "agy-cli": 2,
+  "dsh-route": 4,
+  "kin-ephemeral": 2
+ },
+ "workTotalBudgetSec": 3600,
+ "maxBackendLaunchesPerWork": 16,
+ "roomRelayLimit": 8,
+ "maxRelayDepth": 3,
+ "orchestrationPrinciple": "复杂方案先多席独立盲审再交汇，编码修改交由独立工作树验证后合入。",
+ "specialists": [
+  {
+   "id": "claude",
+   "displayName": "Claude",
+   "enabled": true,
+   "backend": "claude-cli",
+   "approvalMode": "kin-approve",
+   "model": "claude-opus-4-6",
+   "reasoningEffort": "high",
+   "strengths": "架构设计、视觉审美、细腻文案与交互推导",
+   "weaknesses": "大仓批量脚本略慢",
+   "notes": "适合 UI/UX 设计与盲审主笔"
+  },
+  {
+   "id": "codex",
+   "displayName": "Codex",
+   "enabled": true,
+   "backend": "codex-cli",
+   "approvalMode": "human-approve",
+   "model": "gpt-5.4",
+   "reasoningEffort": "high",
+   "strengths": "代码审查、边界排查、精准补丁与端到端验证",
+   "weaknesses": "创意发散偏保守",
+   "notes": "适合系统级修 bug 与回归门禁"
+  },
+  {
+   "id": "agy",
+   "displayName": "AGY",
+   "enabled": true,
+   "backend": "agy-cli",
+   "approvalMode": "auto",
+   "model": "gemini-2.5-pro",
+   "reasoningEffort": "medium",
+   "strengths": "多工具编排与长日志回放验证",
+   "weaknesses": "长文排版偏精简",
+   "notes": "负责日志回放与并行探索"
+  },
+  {
+   "id": "gemini",
+   "displayName": "Gemini",
+   "enabled": true,
+   "backend": "dsh-route",
+   "approvalMode": "auto",
+   "model": "gemini-2.5-pro",
+   "reasoningEffort": "high",
+   "strengths": "长上下文交叉比对与异常发现",
+   "weaknesses": "工具链依赖宿主代理",
+   "notes": "擅长从长日志发现独见线索"
+  }
+ ],
+ "masterRoute": [
+  {
+   "provider": "openai",
+   "model": "gpt-5.4",
+   "effort": "medium"
+  }
+ ]
+}

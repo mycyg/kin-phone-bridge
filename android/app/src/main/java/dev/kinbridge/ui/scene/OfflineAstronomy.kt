@@ -132,8 +132,6 @@ object OfflineAstronomy {
 
     private class Crossing(val ms: Long, val isRising: Boolean)
 
-    // ---- Positions ---------------------------------------------------------------------------------
-
     fun sunAt(ms: Long, lat: Double, lon: Double): HorizontalCoords = horizontal(sun(days(ms)), ms, lat, lon)
 
     fun moonAt(ms: Long, lat: Double, lon: Double): HorizontalCoords = horizontal(moon(days(ms)), ms, lat, lon)
@@ -171,8 +169,6 @@ object OfflineAstronomy {
         )
         return limbAngle(s, m) - parallactic
     }
-
-    // ---- A local day -------------------------------------------------------------------------------
 
     /**
      * The sky at [nowMs] and through the local day around it, from 00:00 to 24:00 in [zoneId]. That
@@ -252,8 +248,6 @@ object OfflineAstronomy {
             sun.any { visible(if (it.isRising) it.ms - 1 else it.ms + 1) } ||
             moon.any { visible(if (it.isRising) it.ms + 1 else it.ms - 1) }
     }
-
-    // ---- Searching ---------------------------------------------------------------------------------
 
     /**
      * The two ends of the day and every high and low between them. From one to the next the altitude
@@ -351,8 +345,6 @@ object OfflineAstronomy {
         }
         return null
     }
-
-    // ---- The series --------------------------------------------------------------------------------
 
     /** Days since noon on the first of January 2000. */
     private fun days(ms: Long): Double = ms / DAY_MS.toDouble() - 0.5 + 2440588.0 - 2451545.0

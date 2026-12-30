@@ -1,5 +1,6 @@
 package dev.kinbridge.widget
 
+import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.theme.WeatherSlug
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,93 +20,133 @@ class WidgetPrivacyAndUpdaterTest {
         assertFalse(WidgetPrivacyFilter.containsSensitiveRef(null))
         assertEquals("有一项任务等待确认", WidgetPrivacyFilter.redactStudioTitle(privateRef, false))
         assertEquals("有一项任务等待确认", WidgetPrivacyFilter.redactStudioTitle(" ", false))
-        assertEquals("工作室有一项私密任务等待确认", WidgetPrivacyFilter.redactStudioTitle(privateRef, true))
-        assertEquals("工作室有一项私密任务等待确认", WidgetPrivacyFilter.redactStudioTitle("示例", true))
+        assertEquals("工作室有件私密的事等你点头", WidgetPrivacyFilter.redactStudioTitle(privateRef, true))
+        assertEquals("工作室有件私密的事等你点头", WidgetPrivacyFilter.redactStudioTitle("示例", true))
         assertEquals("隐藏", WidgetPrivacyFilter.redactText("示例", true, "隐藏"))
         assertEquals("公开", WidgetPrivacyFilter.redactText("公开", false, "隐藏"))
     }
 
-    @Test fun snapshotUsesNextFutureReminderAndHighestPriorityApproval() {
+    private fun at(ms: Long) = Instant.ofEpochMilli(now + ms).toString()
+    private fun entry(title: String, ms: Long, more: String = "") = """{"id":"$title","kind":"reminder","title":"$title","at":"${at(ms)}"$more}"""
+
+    @Test fun snapshotUsesNextFutureReminderAndWhatWaitsForAWord() {
         val result = snapshot(
-            """{"mood":{"feeling":"轻快","valence":0.7},"thought":"看云","heartbeat":{"nextReviewAt":${now + 60000}}}""",
-            """{"location":{"city":"示例城"},"weather":{"now":{"weather35":"小雪","tempC":2},"warnings":["降温"]}}""",
-            """[{"reminders":[{"title":"过期","at":${now - 1}},
-               {"title":"晚些","at":${now + 30000}},{"title":"完成","done":true,"at":${now + 1}},
-               {"title":"散步","at":${now + 5000}},{"title":"阅读","at":${now + 10000}}]}]""",
-            """{"work":[{"id":"a","state":"running","workers":[{},{}],"asks":[{"id":"1","summary":"整理","priority":1}]},
-               {"id":"b","pending_approvals":[{"id":"2","summary":"检查","priority":5}]},{"state":"done"}]}""")
+            """{"affect":{"feeling":{"text":"轻快"}},"whisper":{"reason":"看云","at":"${at(-60000)}"}}""",
+            """{"location":{"city":"示例城"},"now":{"weather35":"小雪","tempC":2},"warnings":[{"id":"w","headline":"降温"}]}""",
+            """[${entry("过期", -1)},${entry("晚些", 30000)},${entry("完成", 1, ""","done":true""")},${entry("散步", 5000)},${entry("阅读", 10000)}]""",
+            """[{"id":"a","label":"整理","state":"running"},{"id":"b","label":"核对","state":"running","asks":[{"id":"2","kind":"approval","summary":"检查"}]}]""")
         assertEquals("轻快", result.feeling)
-        assertEquals("看云", result.latestThought)
-        assertEquals("回顾 · 1分钟后", result.nextThink)
-        assertEquals("示例城", result.city)
+        assertEquals("看云", result.thought)
+        assertEquals("示例城 · 小雪 2° · 有预警", result.place)
         assertEquals(WeatherSlug.LIGHT_SNOW, result.weatherSlug)
-        assertEquals("2°", result.temperature)
-        assertTrue(result.hasWarning)
         assertEquals("散步", result.nextReminder)
-        assertEquals(2, result.activeTasks)
-        assertEquals(2, result.workerCount)
-        assertEquals(2, result.pendingAsks)
-        assertEquals("检查", result.approvalSummary)
-        assertEquals("b", result.taskId)
-        assertTrue(result.sunUp)
-        assertTrue(result.sunrise.startsWith("06:"))
-        assertTrue(result.sunset.startsWith("18:"))
-        assertTrue(result.moonPhase.isNotBlank())
+        assertEquals("今天 12:00", result.nextWhen)
+        assertTrue(result.task?.text.orEmpty().endsWith("检查"))
+        assertEquals("核对", result.task?.line)
+        assertEquals(true, result.task?.waits)
+        assertEquals("b", result.task?.taskId)
+        assertTrue(result.solarAltitude > 0)
+    }
+
+    @Test fun aWindowSaysWhoAsksOrWhatIsBeingDone() {
+        val asks = """{"id":"b","label":"温室补丁","state":"running","asks":[{"id":"2","summary":"检查","specialistId":"codex"}]}"""
+        val waiting = snapshot(s = """[{"id":"a","label":"相册","state":"running"},$asks]""").task
+        assertEquals("Codex 想检查", waiting?.text)
+        assertEquals("温室补丁", waiting?.line)
+        assertEquals("X", waiting?.letter)
+        val busy = snapshot(s = """[{"id":"a","label":"相册","state":"running"}]""").task
+        assertEquals("相册", busy?.text)
+        assertEquals(false, busy?.waits)
+        assertEquals("a", busy?.taskId)
+        assertNull(snapshot(s = """[{"id":"a","label":"相册","state":"completed"}]""").task)
+        val secret = snapshot(s = """[{"id":"a","label":"相册","state":"running","tainted":true}]""").task
+        assertEquals("正在做一件私密的事", secret?.text)
+        assertNull(secret?.taskId)
+    }
+
+    @Test fun whatHasNoContentIsNotThere() {
+        val empty = snapshot()
+        assertEquals(listOf(null, null, null, null, null, null), listOf(empty.feeling, empty.thought, empty.place, empty.nextWhen, empty.nextReminder, empty.task))
+        assertEquals("安静而清醒", oneFeeling("安静而清醒，有点惦记温室的补丁"))
+        assertNull(oneFeeling("今天从早上开始就一直在想着那件还没有做完的事"))
+        assertEquals("安静、专注", oneWord("安静、专注", room = 90f))
+        assertEquals("安静", oneWord("安静、专注", room = 40f))
+        assertEquals("安静", oneWord("安静而清醒", room = 60f))
+        assertNull(oneWord("安静", room = 20f))
+    }
+
+    @Test fun aPeriodIsNeverNamedWhoeverMentionsIt() {
+        val hidden = Words.discreet("生理期快来了")
+        val result = snapshot(
+            """{"affect":{"feeling":{"text":"有点累"}},"whisper":{"reason":"她的生理期快来了，备好热水袋"}}""", c = "[${entry("姨妈快来了", 5000)}]",
+            s = """[{"id":"a","label":"整理生理期记录","state":"running"}]""")
+        assertEquals("有点累", result.feeling)
+        assertNull(result.nextReminder)
+        assertEquals(hidden, result.thought)
+        assertEquals(hidden, result.task?.text)
+        assertFalse(Regex("生理期|姨妈").containsMatchIn(result.toString()))
     }
 
     @Test fun nextReminderCanBeOnAnotherDayInTheCachedWeek() {
-        val result = snapshot(c = """{"days":[{"date":"2026-03-19","reminders":["昨天"]},
-            {"date":"2026-03-20","reminders":[{"title":"过期","at":${now - 1}}]},
-            {"date":"2026-03-22","reminders":[{"title":"后来","at":${now + 172800000}}]},
-            {"date":"2026-03-21","reminders":[{"title":"阅读","at":${now + 90000000}},
-                {"title":"已做","done":true,"at":${now + 85000000}},{"title":"散步","at":${now + 86400000}},
-                {"title":"晚些","at":${now + 88000000}}]}]}""")
+        val result = snapshot(c = """{"calendar7d":[${entry("过期", -1)},${entry("后来", 172800000)},${entry("阅读", 90000000)},
+            ${entry("已做", 85000000, ""","done":true""")},${entry("散步", 86400000)},${entry("晚些", 88000000)}]}""")
         assertEquals("散步", result.nextReminder)
+        assertEquals("明天 12:00", result.nextWhen)
     }
 
-    @Test fun nestedPrivateFieldsDoNotReachAnyWidget() {
-        for (flag in listOf(""""ephemeral":true""", """"shutter":true""", """"mode":"shutter"""")) {
-            val top = snapshot("""{$flag,"feeling":"标记甲","thought":"标记乙"}""",
-                """{$flag,"city":"标记丙"}""", """{$flag,"reminders":[{"title":"标记丁"}]}""",
-                """{$flag,"tasks":[{"id":"标记戊","title":"标记己"}]}""")
-            val nested = snapshot("""{"mood":{$flag,"feeling":"标记甲"},"thought":{$flag,"text":"标记乙"}}""",
-                """{"location":{$flag,"city":"标记丙"}}""", """{"reminders":[{$flag,"title":"标记丁"}]}""",
-                """{"tasks":[{$flag,"id":"标记戊","title":"标记己"}],"approvals":[{$flag,"summary":"标记庚"}]}""")
-            assertFalse(top.toString().contains("标记"))
-            assertFalse(nested.toString().contains("标记"))
-        }
-        val result = snapshot(
-            """{"mood":{"tainted":true,"feeling":"隐藏甲"},"thought":{"tainted":true,"text":"隐藏乙"}}""",
-            """{"city":"隐藏丙@kin-ref:","weather35":"@kin-ref:abc"}""",
-            """{"reminders":[{"tainted":true,"title":"隐藏丁"}]}""",
-            """[{"id":"隐藏戊","title":"隐藏己","tainted":true,"asks":[{"summary":"隐藏庚"}]}]""")
-        assertFalse(result.toString().contains("隐藏"))
-        assertFalse(result.toString().contains("@kin-ref:"))
-        assertEquals(1, result.pendingAsks)
-        assertNull(result.taskId)
-        assertEquals("工作室有一项私密任务等待确认", result.approvalSummary)
+    @Test fun aCycleStaysAwayWhateverItIsCalled() {
+        fun next(vararg rows: String) = snapshot(c = """{"calendar7d":[${rows.joinToString(",")}]}""").nextReminder
+        val own = """{"id":"cycle:c","kind":"cycle","title":"小红","at":"${at(5000)}"}"""
+        val told = entry("周期预告：小红预计 2027-01-09 前后（窗口 2027-01-07 到 2027-01-11，约 28±2 天）", 6000)
+        assertEquals("散步", next(own, told, entry("散步", 90000)))
+        assertNull(next(own, told))
+        assertNull(next(entry("小红花", 1000, ""","purpose":"period""""), entry("明天", 2000, ""","cycleId":"c1"""")))
     }
 
     @Test fun privateTaskProtectsSeparateApprovalAndMalformedSnapshotsStayUsable() {
+        val result = snapshot("bad", s = """{"tasks":[{"id":"b","label":"公开任务"},{"id":"a","tainted":true}],"pendingApprovals":[{"taskId":"a","summary":"私密摘要"}]}""")
+        assertFalse(result.toString().contains("私密摘要"))
+        assertEquals("工作室有件私密的事等你点头", result.task?.text)
+        assertNull(result.task?.taskId)
+    }
+
+    /** Everything a window reads, with [flag] on each part of it and with [all] on the whole answer. */
+    private fun marked(flag: String, all: String = "") = snapshot(
+        """{$all"affect":{$flag"feeling":{"text":"标记甲"}},"whisper":{$flag"reason":"标记乙"}}""",
+        """{$all"location":{$flag"city":"标记丙"},"now":{"weather35":"多云"}}""",
+        """{$all"calendar7d":[{$flag"id":"1","kind":"reminder","title":"标记丁","at":"${at(5000)}"}]}""",
+        """{$all"studioActive":[{$flag"id":"标记戊","label":"标记己","state":"running","asks":[{$flag"id":"2","summary":"标记庚"}]}]}""",
+    )
+
+    @Test fun nestedPrivateFieldsDoNotReachAnyWidget() {
+        val open = marked("").toString()
+        for (part in "甲乙丙丁戊己庚") assertTrue("标记$part is read when nothing is private", open.contains("标记$part"))
+        for (flag in listOf(""""ephemeral":true,""", """"shutter":true,""", """"mode":"shutter",""", """"tainted":true,""")) {
+            assertFalse(flag, marked(flag).toString().contains("标记"))
+            assertFalse(flag, marked("", all = flag).toString().contains("标记"))
+        }
+        val result = marked(""""tainted":true,""")
+        assertNull(result.task?.taskId)
+        assertEquals("工作室有件私密的事等你点头", result.task?.text)
+    }
+
+    @Test fun referencesAndMalformedSnapshotsNeverReachAWindow() {
         val result = snapshot(
-            """{"thought":"@kin-ref:","feeling":"@kin-ref:abcd"}""", "bad",
-            """{"reminders":[{"title":"@kin-ref:"}]}""",
-            """{"tasks":[{"id":"b","title":"公开任务"},{"id":"a","tainted":true}],"pendingApprovals":[{"taskId":"a","summary":"私密摘要"}]}""")
+            """{"affect":{"feeling":{"text":"@kin-ref:abcd"}},"whisper":{"reason":"@kin-ref:"}}""", "bad",
+            """{"calendar7d":[{"id":"1","kind":"reminder","title":"@kin-ref:","at":"${at(5000)}"}]}""",
+            """{"tasks":[{"id":"@kin-ref:abc","label":"公开任务","state":"running"}],"pendingApprovals":[{"taskId":"a","summary":"私密摘要"}]}""")
         assertFalse(result.toString().contains("@kin-ref:"))
         assertFalse(result.toString().contains("私密摘要"))
-        assertEquals(1, result.pendingAsks)
-        assertNull(result.taskId)
-        assertEquals("工作室有一项私密任务等待确认", result.approvalSummary)
-        assertEquals(0, snapshot().activeTasks)
-        assertTrue(snapshot().moonPhase.isNotBlank())
+        assertNull(result.feeling)
+        assertNull(result.task?.taskId)
     }
 
     @Test fun refreshReadsCachedSectionsAndPublishesTheSelectedWeather() = runTest {
         val cache = mutableMapOf(
-            "ambient" to """{"location":{"city":"示例城","lat":0,"lon":179},"weather35":"小雪"}""",
-            "presence" to """{"thought":"样例"}""",
-            "calendar7d" to """{"reminders":[{"title":"散步","at":${now + 1000}}]}""",
-            "studioActive" to """{"tasks":[{"id":"t","title":"示例任务"}]}""",
+            "ambient" to """{"location":{"city":"示例城","lat":0,"lon":179},"now":{"weather35":"小雪"}}""",
+            "presence" to """{"whisper":{"reason":"样例"}}""",
+            "calendar7d" to """{"calendar7d":[${entry("散步", 1000)}]}""",
+            "studioActive" to """{"studioActive":[{"id":"t","label":"示例任务","state":"running"}]}""",
         )
         val reads = mutableListOf<String>()
         suspend fun refresh(follow: Boolean) = WidgetUpdater.refreshFrom(
@@ -115,17 +156,17 @@ class WidgetPrivacyAndUpdaterTest {
         assertEquals(cache.keys, reads.toSet())
         assertEquals(live, WidgetUpdater.latest.value)
         assertEquals("winter-1", live.sceneSlug)
-        assertEquals("样例", live.latestThought)
+        assertEquals("样例", live.thought)
         assertEquals("散步", live.nextReminder)
-        assertEquals("t", live.taskId)
+        assertEquals("t", live.task?.taskId)
         assertEquals(WeatherSlug.LIGHT_SNOW, live.weatherSlug)
-        assertFalse(live.sunUp)
-        cache["presence"] = """{"thought":"新样例"}"""
+        assertTrue(live.solarAltitude < 0)
+        cache["presence"] = """{"whisper":{"reason":"新样例"}}"""
         val manual = refresh(false)
-        assertEquals("新样例", manual.latestThought)
-        assertEquals(WeatherSlug.STORM_RAIN, manual.weatherSlug)
-        assertEquals("暴雨", manual.weather35)
-        assertTrue(manual.sunUp)
+        assertEquals("新样例", manual.thought)
+        assertEquals("the look follows the weather held", WeatherSlug.STORM_RAIN, manual.weatherSlug)
+        assertEquals("the words keep to what it is like outside", live.place, manual.place)
+        assertTrue(manual.solarAltitude > 0)
         assertEquals(manual, WidgetUpdater.latest.value)
     }
 }

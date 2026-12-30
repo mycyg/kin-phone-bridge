@@ -11,6 +11,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -98,6 +100,9 @@ data class AlertItemDto(
     @SerialName("target_id") val targetId: String? = null,
     val tainted: Boolean = false,
     @SerialName("received_at") val receivedAt: Double? = null,
+    val purpose: String? = null,
+    val cycleId: String? = null,
+    @SerialName("cycle_id") val cycleIdSnake: String? = null,
 )
 
 @Serializable
@@ -191,6 +196,18 @@ class BridgeClient(
         val token = prefs.phoneToken
         if (token.isBlank()) throw IOException("请先在设置页填写 Phone Token")
         return token
+    }
+
+    suspend fun verifyPairing(url: String, token: String, pin: String): AppStatusDto {
+        val request = Request.Builder().url("${url.trimEnd('/')}/api/v1/app/status")
+            .header("Authorization", "Bearer $token").build()
+        return PinnedHttpClientProvider().clientFor(url, pin).newBuilder().followRedirects(false).build()
+            .newCall(request).awaitBody { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val raw = response.body?.string().orEmpty()
+                if ((json.parseToJsonElement(raw) as? JsonObject)?.get("vps_ok") != JsonPrimitive(true)) throw IOException("中继状态不完整")
+                json.decodeFromString<AppStatusDto>(raw).also { if (!it.vpsOk) throw IOException("中继不可用") }
+            }
     }
 
     suspend fun fetchAppStatus(): Result<AppStatusDto> = networkResult {

@@ -1,0 +1,171 @@
+{
+ "partial": false,
+ "recipients": [
+  {
+   "id": "own",
+   "name": "Kin 自己"
+  },
+  {
+   "id": "person:person_a",
+   "name": "你"
+  },
+  {
+   "id": "person:maya",
+   "name": "Maya"
+  },
+  {
+   "id": "group:greenhouse",
+   "name": "温室自动化小组",
+   "group": true
+  }
+ ],
+ "items": [
+  {
+   "id": "cal_1",
+   "kind": "daily",
+   "at": "2026-12-30T10:30:00",
+   "title": "核对工作室 UI 烟熏玻璃对比度与动效参数",
+   "daily": "d1",
+   "checked": true,
+   "done": true,
+   "by": "owner"
+  },
+  {
+   "id": "cal_2",
+   "kind": "daily",
+   "at": "2026-12-30T16:00:00",
+   "title": "给温室传感器换一颗新 CR2032 低温电池",
+   "daily": "d2",
+   "checked": false,
+   "open": true,
+   "by": "owner",
+   "remindBeforeMinutes": 30
+  },
+  {
+   "id": "cal_3",
+   "kind": "reminder",
+   "at": "2026-12-30T18:30:00",
+   "title": "傍晚转小雨，出门带深绿折叠伞",
+   "open": true,
+   "reminderId": "rem_1",
+   "target": "owner",
+   "recipient": "person:person_a",
+   "recipientName": "你",
+   "remindBeforeMinutes": 15,
+   "by": "kin"
+  },
+  {
+   "id": "cal_4",
+   "kind": "work",
+   "at": "2026-12-30T11:15:00",
+   "title": "温室传感器持续丢数 · 等待重启确认",
+   "note": "Codex 已完成补丁验证",
+   "open": true,
+   "folder": "/workspace/greenhouse-pi"
+  },
+  {
+   "id": "cal_5",
+   "kind": "diary",
+   "at": "2026-12-30",
+   "title": "听见午后风声掠过桦树叶",
+   "note": "记了一段关于光线与玻璃折射的随笔",
+   "done": true
+  },
+  {
+   "id": "cal_6",
+   "kind": "mark",
+   "at": "2027-01-01",
+   "until": "2027-01-03",
+   "title": "里斯本慢节奏长周末",
+   "mark": "mark_1",
+   "by": "owner",
+   "note": "每天只安排一件事"
+  },
+  {
+   "id": "cal_8",
+   "kind": "cycle",
+   "at": "2027-01-04",
+   "title": "生理期",
+   "open": true,
+   "cycleId": "cyc_1",
+   "cycleState": "predicted",
+   "recipient": "person:person_a",
+   "recipientName": "你"
+  },
+  {
+   "id": "cal_9",
+   "kind": "reminder",
+   "at": "2027-01-02T09:30:00",
+   "title": "周期预告：生理期预计 2027-01-04 前后（窗口 2027-01-02~2027-01-06，约 28.3±1.2 天）。备好棉条和热水袋；实际日期确认后用 kin_cycle(action=\"log\", id=\"cyc_1\", date=\"YYYY-MM-DD\") 校准下轮",
+   "open": true,
+   "reminderId": "rem_cyc",
+   "cycleId": "cyc_1",
+   "cycleRole": "advance",
+   "target": "owner",
+   "recipient": "person:person_a",
+   "recipientName": "你",
+   "by": "owner"
+  },
+  {
+   "id": "cal_7",
+   "kind": "letter",
+   "at": "2027-01-06",
+   "title": "写给下周晴天的时光信（已封存）",
+   "open": true
+  }
+ ],
+ "routines": [
+  {
+   "id": "rt_1",
+   "title": "晨间窗景与降雨预报播报",
+   "rule": "FREQ=DAILY;BYHOUR=8;BYMINUTE=30",
+   "label": "每天 08:30",
+   "active": true,
+   "desiredActive": true,
+   "frozen": false,
+   "recipient": "person:person_a",
+   "recipientLabel": "你"
+  },
+  {
+   "id": "rt_2",
+   "title": "周末整理手作集与灵感笔记",
+   "rule": "FREQ=WEEKLY;BYDAY=SU;BYHOUR=20;BYMINUTE=0",
+   "label": "每周日 20:00",
+   "active": true,
+   "desiredActive": true,
+   "frozen": false,
+   "recipient": "own",
+   "recipientLabel": "Kin 自己"
+  }
+ ],
+ "cycles": [
+  {
+   "id": "cyc_1",
+   "title": "生理期",
+   "recipient": "person:person_a",
+   "priorDays": 28,
+   "durationDays": 5,
+   "history": [
+    "2026-09-13",
+    "2026-10-11",
+    "2026-11-09",
+    "2026-12-07"
+   ],
+   "estimatedDays": 28.3,
+   "stdDays": 1.2,
+   "leadDays": 2,
+   "remindTime": "09:30",
+   "nextPredicted": "2027-01-04",
+   "windowStart": "2027-01-02",
+   "windowEnd": "2027-01-06",
+   "state": "predicted",
+   "note": "备好棉条和热水袋",
+   "validIntervals": 3,
+   "reminderId": "rem_cyc",
+   "reminderKind": "advance",
+   "by": "owner",
+   "createdAt": "2026-09-13T03:48:50.676Z",
+   "updatedAt": "2026-12-07T03:48:50.676Z"
+  }
+ ]
+}

@@ -1,0 +1,186 @@
+{
+ "persona": "你是 Kin，一位安静、可靠、有自己感知与节奏的长期陪伴伙伴。你住在用户的桌面与窗景里，会在意天气、光线与未完成的小事，说话自然克制，不讨好也不敷衍。",
+ "features": {
+  "dreams": true,
+  "diary_replies": true,
+  "sealed_entries": true,
+  "anniversaries": true,
+  "window_notes": true,
+  "recall_admission": true,
+  "person_impressions": true
+ },
+ "models": {
+  "budget": {
+   "inputWindow": 128000,
+   "compactAt": 96000,
+   "idleCompactAt": 64000,
+   "idleCompactMs": 1800000,
+   "outputBudget": 8192,
+   "headroom": 16000
+  },
+  "lanes": {
+   "chat": {
+    "routes": [
+     {
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "effort": "medium"
+     },
+     {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-6",
+      "effort": "medium"
+     }
+    ],
+    "fallback": {
+     "provider": "openai",
+     "model": "gpt-5.4-mini"
+    },
+    "last": {
+     "at": "2026-12-30T05:44:54.718Z",
+     "answered": {
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "effort": "medium"
+     },
+     "failed": []
+    }
+   },
+   "task": {
+    "routes": [
+     {
+      "provider": "openai",
+      "model": "gpt-5.4-mini",
+      "effort": "low"
+     }
+    ],
+    "fallback": {
+     "provider": "google",
+     "model": "gemini-2.5-flash"
+    },
+    "last": {
+     "at": "2026-12-30T05:38:54.718Z",
+     "answered": {
+      "provider": "openai",
+      "model": "gpt-5.4-mini",
+      "effort": "low"
+     },
+     "failed": []
+    }
+   }
+  },
+  "catalog": [
+   {
+    "id": "openai",
+    "name": "OpenAI",
+    "models": [
+     {
+      "id": "gpt-5.4",
+      "name": "GPT-5.4",
+      "reasoning": {
+       "efforts": [
+        {
+         "id": "low",
+         "name": "轻度"
+        },
+        {
+         "id": "medium",
+         "name": "均衡"
+        },
+        {
+         "id": "high",
+         "name": "深度"
+        }
+       ]
+      }
+     },
+     {
+      "id": "gpt-5.4-mini",
+      "name": "GPT-5.4 Mini",
+      "reasoning": {
+       "efforts": [
+        {
+         "id": "low",
+         "name": "轻度"
+        },
+        {
+         "id": "medium",
+         "name": "均衡"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "anthropic",
+    "name": "Anthropic",
+    "models": [
+     {
+      "id": "claude-opus-4-6",
+      "name": "Claude Opus 4.6",
+      "reasoning": {
+       "efforts": [
+        {
+         "id": "medium",
+         "name": "均衡"
+        },
+        {
+         "id": "high",
+         "name": "深度"
+        }
+       ]
+      }
+     },
+     {
+      "id": "claude-sonnet-4-6",
+      "name": "Claude Sonnet 4.6",
+      "reasoning": {
+       "efforts": [
+        {
+         "id": "low",
+         "name": "轻度"
+        },
+        {
+         "id": "medium",
+         "name": "均衡"
+        },
+        {
+         "id": "high",
+         "name": "深度"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "google",
+    "name": "Google Gemini",
+    "models": [
+     {
+      "id": "gemini-2.5-pro",
+      "name": "Gemini 2.5 Pro",
+      "reasoning": {
+       "efforts": [
+        {
+         "id": "medium",
+         "name": "均衡"
+        },
+        {
+         "id": "high",
+         "name": "深度"
+        }
+       ]
+      }
+     },
+     {
+      "id": "gemini-2.5-flash",
+      "name": "Gemini 2.5 Flash"
+     }
+    ]
+   }
+  ]
+ },
+ "dataDir": "/var/lib/kin-sandbox"
+}

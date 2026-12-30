@@ -1,26 +1,32 @@
 package dev.kinbridge.widget
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.glance.*
-import androidx.glance.action.clickable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
-import androidx.glance.layout.*
-import androidx.glance.text.*
-import androidx.glance.unit.ColorProvider
+import androidx.glance.background
+import androidx.glance.layout.Box
+import androidx.glance.layout.ContentScale
+import androidx.glance.layout.fillMaxSize
 import dev.kinbridge.KinBridgeApp
-import dev.kinbridge.ui.*
-import dev.kinbridge.ui.theme.*
+import dev.kinbridge.ui.glass.computeRimAngleDeg
+import dev.kinbridge.ui.parseAmbient
+import dev.kinbridge.ui.payload
+import dev.kinbridge.ui.theme.weather35ToSlug
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -49,9 +55,8 @@ object WidgetUpdater {
             .parseAmbient().takeIf { followLocation }
         val snapshot = buildWidgetSnapshot(readSection("presence"), ambient, readSection("calendar7d"),
             readSection("studioActive"), sceneId, nowMs, place?.lat, place?.lon, zoneId)
-        val summary = if (followWeather) snapshot else weather35ToSlug(manualWeatherSlug).let {
-            snapshot.copy(weatherSlug = it, weather35 = slugToWeather35(it))
-        }
+        // Held weather changes the look of the window; the words keep to what it is like outside.
+        val summary = if (followWeather) snapshot else snapshot.copy(weatherSlug = weather35ToSlug(manualWeatherSlug))
         latest.value = summary
         summary
     }
@@ -70,33 +75,40 @@ object WidgetUpdater {
     }
 }
 
-abstract class KinWidget(private val compact: Boolean = false) : GlanceAppWidget() {
-    @Composable abstract fun Content(snapshot: WidgetSnapshot)
+/** What a window shows, with everything that takes a moment to paint. */
+internal class WidgetPicture(val snapshot: WidgetSnapshot, val look: WidgetLook, val rimAngleDeg: Float, val bead: Bitmap?)
+
+/**
+ * One of the three windows: quiet glass in the colours of the hour, as large as the launcher lets it be.
+ *
+ * @param hasBead her bead is in it, with the place outside.
+ */
+abstract class KinWidget(private val hasBead: Boolean = false) : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    @Composable internal abstract fun Content(picture: WidgetPicture)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = WidgetUpdater.read(context)
-        suspend fun render(snapshot: WidgetSnapshot) = withContext(Dispatchers.IO) {
-            WidgetBackdropRenderer.render(context, snapshot, compact)
-        }
-        val initialBitmap = render(initial)
+        val first = painted(context, WidgetUpdater.read(context))
         provideContent {
             val latest by WidgetUpdater.latest.collectAsState()
-            val snapshot = latest ?: initial
-            val bitmap by produceState(initialBitmap, snapshot.sceneSlug, snapshot.hourBucket, snapshot.weatherSlug) {
-                value = if (snapshot === initial) initialBitmap else render(snapshot)
-            }
-            Box(GlanceModifier.fillMaxSize().background(ImageProvider(bitmap), ContentScale.FillBounds)) {
-                Content(snapshot)
-            }
+            var picture by remember { mutableStateOf(first) }
+            LaunchedEffect(latest) { latest?.takeIf { it != picture.snapshot }?.let { picture = painted(context, it) } }
+            Window(picture)
         }
     }
-}
 
-@Composable internal fun GlanceModifier.open(target: String, taskId: String? = null): GlanceModifier =
-    clickable(actionStartActivity(openKinIntent(LocalContext.current, target, taskId)))
+    /** Glance composes on the main thread: the bead is painted before, on another. */
+    internal suspend fun painted(context: Context, snapshot: WidgetSnapshot): WidgetPicture = withContext(Dispatchers.Default) {
+        val look = WidgetLook(snapshot)
+        val rim = computeRimAngleDeg(snapshot.solarX, snapshot.solarY)
+        WidgetPicture(snapshot, look, rim, if (hasBead) WidgetBead.render(context, look, rim) else null)
+    }
 
-@Composable internal fun Line(value: String, size: Int = 12, bold: Boolean = false,
-                               modifier: GlanceModifier = GlanceModifier, lines: Int = 1) {
-    Text(value, modifier, style = TextStyle(color = ColorProvider(Color(0xFFF8F5EF)), fontSize = size.sp,
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal), maxLines = lines)
+    @Composable
+    internal fun Window(picture: WidgetPicture) {
+        val size = LocalSize.current
+        val glass = remember(picture, size) { WidgetBackdropRenderer.render(picture.look, picture.rimAngleDeg, size.width.value, size.height.value) }
+        Box(GlanceModifier.fillMaxSize().background(ImageProvider(glass), ContentScale.FillBounds)) { Content(picture) }
+    }
 }

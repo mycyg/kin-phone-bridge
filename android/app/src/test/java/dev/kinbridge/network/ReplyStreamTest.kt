@@ -93,4 +93,16 @@ class ReplyStreamTest {
         assertEquals("半句", stream.accept("""data: {"text":"半句"}"""))
         assertThrows(IOException::class.java) { stream.finish() }
     }
+    @Test fun toolsAreRememberedButNeverWrittenIntoTheReply() {
+        val stream = ReplyStream()
+        stream.accept("""{"type":"ack","seq":41,"turnId":"t"}""")
+        stream.accept("""{"type":"delta","text":"等我想想。"}""")
+        assertEquals("等我想想。", stream.accept("""{"type":"tool","text":"kin_recall"}"""))
+        stream.accept("event: tool")
+        stream.accept("""data: {"name":"web_search","arguments":{"query":"弹簧阻尼"}}""")
+        assertEquals("等我想想。有了。", stream.accept("""{"type":"delta","text":"有了。"}"""))
+        stream.accept("[DONE]")
+        assertEquals("等我想想。有了。", stream.finish())
+        assertEquals("她想了想以前的事，又查了查「弹簧阻尼」", dev.kinbridge.ui.Words.toolsSay(stream.tools))
+    }
 }

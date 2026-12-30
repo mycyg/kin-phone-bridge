@@ -1,0 +1,158 @@
+package dev.kinbridge.ui.screens.settings
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.kinbridge.data.LocationMode
+import dev.kinbridge.ui.KeepAlivePermissions
+import dev.kinbridge.ui.KinViewModel
+import dev.kinbridge.ui.PermissionStatusSummary
+import dev.kinbridge.ui.SettingsState
+import dev.kinbridge.ui.OemIntents
+import dev.kinbridge.ui.Words
+import dev.kinbridge.ui.glass.*
+import dev.kinbridge.ui.screens.PermissionActions
+import dev.kinbridge.ui.screens.Permissions
+import dev.kinbridge.ui.HousePage
+import dev.kinbridge.ui.screens.Words
+import dev.kinbridge.ui.screens.type
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Something Android has to allow.
+ *
+ * @property without what is missing as long as it does not, in one sentence.
+ * @property isNeeded whether anything that is switched on asks for it.
+ */
+internal enum class Leave(val label: String, val without: String) {
+    NOTICES("通知", "她发来的话，你会看不到"),
+    AWAKE("省电时别停掉 Kin", "手机一省电，她的话就会晚到"),
+    NEARBY("附近的蓝牙设备", "连不上陪伴设备和手表"),
+    WHERE("在哪里", "你说了让她知道在哪里，可手机没答应"),
+    WHERE_EXACTLY("准确的位置", "现在只说得出个大概"),
+    WHERE_ALWAYS("没开着的时候也知道在哪里", "只有打开 Kin 时才知道"),
+    APPS("看得到用了哪些应用", "她不知道你在用什么"),
+    ;
+
+    fun isGiven(given: PermissionStatusSummary): Boolean = when (this) {
+        NOTICES -> given.notifications
+        AWAKE -> given.batteryUnrestricted
+        NEARBY -> given.bluetooth
+        WHERE -> given.locationCoarse || given.locationFine
+        WHERE_EXACTLY -> given.locationFine
+        WHERE_ALWAYS -> given.locationBackground
+        APPS -> given.usageAccess
+    }
+
+    fun isNeeded(s: SettingsState): Boolean = when (this) {
+        NOTICES, AWAKE -> true
+        NEARBY -> s.companionFeatureEnabled
+        WHERE -> s.locationMode != LocationMode.OFF
+        WHERE_EXACTLY -> s.locationMode == LocationMode.FINE
+        WHERE_ALWAYS, APPS -> false
+    }
+}
+
+/** What she needs to reach you and does not have. */
+internal fun missingLeaves(s: SettingsState, given: PermissionStatusSummary): List<Leave> =
+    Leave.entries.filter { it.isNeeded(s) && !it.isGiven(given) && !(it == Leave.WHERE_EXACTLY && !Leave.WHERE.isGiven(given)) }
+
+/** The phone puts its question over the page; everything else is a switch in its settings. */
+private val Leave.isAskedHere: Boolean get() = this != Leave.AWAKE && this != Leave.APPS
+
+private const val QuestionMs = 700L
+
+/** Asks the phone for something. What was refused twice it does not ask again, and then only its settings lead there. */
+@Composable
+internal fun rememberAsking(): (Leave) -> Unit {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val actions = Permissions.current
+    val scope = rememberCoroutineScope()
+    return remember(context, view, actions) {
+        { leave ->
+            leave.ask(context, actions, KeepAlivePermissions.check(context))
+            if (leave.isAskedHere) scope.launch {
+                delay(QuestionMs)
+                val isUnasked = view.hasWindowFocus() && !leave.isGiven(KeepAlivePermissions.check(context))
+                if (isUnasked) OemIntents.openAppDetails(context)
+            }
+        }
+    }
+}
+
+private fun Leave.ask(context: Context, actions: PermissionActions, given: PermissionStatusSummary) = when (this) {
+    Leave.NOTICES -> actions.notices()
+    Leave.NEARBY -> actions.nearby()
+    Leave.AWAKE -> OemIntents.openBatteryUnrestricted(context)
+    Leave.WHERE -> actions.location(LocationMode.COARSE)
+    Leave.WHERE_EXACTLY -> actions.location(LocationMode.FINE)
+    Leave.WHERE_ALWAYS -> if (Leave.WHERE.isGiven(given)) actions.background() else actions.location(LocationMode.COARSE)
+    Leave.APPS -> OemIntents.openUsageAccessSettings(context)
+}
+
+/** 手机上的健康: what Android has to allow so that she can reach you. What is missing comes first; when nothing is, one sentence says so. */
+@Composable
+internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, back: () -> Unit) {
+    val context = LocalContext.current
+    val ask = rememberAsking()
+    LaunchedEffect(Unit) { vm.refreshPermissions() }
+    val given = s.permissions ?: remember { KeepAlivePermissions.check(context) }
+    val missing = missingLeaves(s, given)
+    HousePane(HousePage.PHONE.label, back) {
+        Column(Modifier.foundAs(Find.MISSING).padding(top = 6.dp, bottom = 14.dp), Arrangement.spacedBy(4.dp)) {
+            Words(
+                if (missing.isEmpty()) "都好，她随时找得到你。" else "还差${Words.howMany(missing.size, "样")}，她才找得到你。",
+                style = type.title2.copy(fontSize = 23.sp, lineHeight = 32.sp),
+            )
+            busy.forEach { Note(it) }
+        }
+        missing.forEach { leave ->
+            Hair()
+            Line(leave.label, note = leave.without + "。") { LivingGlassButton("去打开", { ask(leave) }) }
+        }
+        Part(Modifier.foundAs(Find.CHIMES)) {
+            GroupName("怎么叫你")
+            DoorLine("她主动说话的时候", { OemIntents.openChannelSettings(context, "kin_proactive") })
+            Hair()
+            DoorLine("有事等你点头的时候", { OemIntents.openChannelSettings(context, "kin_studio_approval") })
+            if (s.companionFeatureEnabled) {
+                Hair()
+                DoorLine("陪伴设备开着的时候", { OemIntents.openChannelSettings(context, "kin_companion_ble") })
+            }
+        }
+        Hair()
+        DoorLine("别让手机关掉她", { OemIntents.openAutostart(context) }, note = OemIntents.recentsLockHint())
+        Hair()
+        Fold("别的允许", Modifier.padding(top = 6.dp).showsWhatOpens()) {
+            (Leave.entries - missing.toSet()).forEach { leave ->
+                Row(
+                    Modifier.fillMaxWidth().glassClickable(16.dp) {
+                        // What has been given can only be taken back in the settings of the phone.
+                        if (leave.isGiven(given) && leave != Leave.APPS) OemIntents.openAppDetails(context) else ask(leave)
+                    }.heightIn(min = 48.dp).padding(vertical = 9.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
+                    Words(leave.label, Modifier.weight(1f), lineName)
+                    Note(if (leave.isGiven(given)) "给了" else "没给")
+                }
+            }
+            DoorLine("系统里的 Kin", { OemIntents.openAppDetails(context) })
+        }
+    }
+}

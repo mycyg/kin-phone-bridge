@@ -1,0 +1,39 @@
+{
+ "event": {
+  "id": "ev_greenhouse",
+  "title": "温室传感器夜间丢数排查",
+  "text": "从发现凌晨读数缺口到三席盲审定位重试退避与低温电池压降",
+  "revision": 3,
+  "occurred_at": "2026-12-29T03:31:30.276Z",
+  "updated_at": "2026-12-30T03:13:30.276Z",
+  "aliases": [
+   "树莓派传感器",
+   "poller.patch"
+  ],
+  "summaryState": "ready",
+  "summaryText": "已完成三席盲审与补丁编写，待重启验证。",
+  "narrative": [
+   {
+    "text": "凌晨 02:00 后连续出现 3 次采样缺口",
+    "basis": "log"
+   },
+   {
+    "text": "Codex 提交 poller.patch，Gemini 补充低温电压证据",
+    "basis": "studio"
+   }
+  ],
+  "conclusions": [
+   {
+    "text": "采用 3 次退避重试并更换耐低温电池"
+   }
+  ],
+  "pending": [
+   {
+    "text": "等待允许重启 greenhouse-poller.service"
+   }
+  ],
+  "corrections": [],
+  "unresolved": [],
+  "memberCount": 5
+ }
+}

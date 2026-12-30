@@ -62,11 +62,11 @@ class TelemetryWorker(
         return upload.fold(
             onSuccess = {
                 prefs.lastTelemetrySyncMs = System.currentTimeMillis()
-                prefs.lastTelemetryResult = "同步成功（电量 ${snapshot.device.batteryPct}%）"
+                prefs.lastTelemetryResult = "同步好了，电量 ${snapshot.device.batteryPct}%"
                 Result.success()
             },
             onFailure = { err ->
-                prefs.lastTelemetryResult = "同步失败：${err.message?.take(80) ?: "未知错误"}"
+                prefs.lastTelemetryResult = dev.kinbridge.ui.Words.sayError(err, dev.kinbridge.ui.Words.Doing.SEND)
                 if (runAttemptCount < 2) Result.retry() else Result.failure()
             },
         )

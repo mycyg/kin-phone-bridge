@@ -1,0 +1,60 @@
+{
+ "date": "2026-12-30",
+ "status": "ready",
+ "doNotReadToday": false,
+ "baselineDays": 14,
+ "baselineReady": true,
+ "telemetryFresh": true,
+ "telemetryAgeSec": 320,
+ "axes": {
+  "energy": {
+   "value": 0.72,
+   "band": "steady",
+   "confidence": "high",
+   "baselineDelta": 0.04,
+   "overriddenByOwner": false,
+   "signals": [
+    {
+     "key": "sleep",
+     "label": "昨晚睡眠 7.4 小时"
+    },
+    {
+     "key": "battery",
+     "label": "手机电量 76%"
+    }
+   ]
+  },
+  "company": {
+   "value": 0.64,
+   "band": "steady",
+   "confidence": "medium",
+   "baselineDelta": 0.02,
+   "overriddenByOwner": false,
+   "signals": [
+    {
+     "key": "chat",
+     "label": "近一小时有轻度对话"
+    }
+   ]
+  },
+  "load": {
+   "value": 0.45,
+   "band": "steady",
+   "confidence": "high",
+   "baselineDelta": -0.06,
+   "overriddenByOwner": false,
+   "signals": [
+    {
+     "key": "screen",
+     "label": "今日屏幕使用 2h 18m"
+    },
+    {
+     "key": "studio",
+     "label": "2 个任务等待确认"
+    }
+   ]
+  }
+ },
+ "reasoning": "今天节奏整体从容，屏幕负荷略低于平时均值，适合轻松聊聊或顺手批掉工作室里的两条确认。",
+ "updatedAt": "2026-12-30T03:26:30.276Z"
+}

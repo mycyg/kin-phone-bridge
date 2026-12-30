@@ -1,0 +1,13 @@
+{
+ "recipes": [
+  {
+   "id": "recipe_replay",
+   "title": "先回放，再重启",
+   "description": "改过采样之后，先用前一晚的日志走一遍",
+   "ready": true,
+   "filledCount": 3,
+   "totalSlots": 3
+  }
+ ],
+ "readyRecipes": []
+}

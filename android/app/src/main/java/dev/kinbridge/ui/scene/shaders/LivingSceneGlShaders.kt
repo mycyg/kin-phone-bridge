@@ -101,7 +101,15 @@ void main(){ vec2 c=uRayC*.5+.5, d=(c-uv)*uRay.x; float j=ign(gl_FragCoord.xy); 
   o=vec4(s/W*uRay.w,1.); }
 """
 
-    const val COMP = COMMON + """in vec2 uv; out vec4 o;
+    private const val REST = "//REST\n"
+
+    /**
+     * The glass pass without what is at [rest]: each entry names a uniform and the value it has all the time, such as
+     * "uRain 0.". A phone pays for the branches of a program even where it takes none of them.
+     */
+    fun comp(rest: List<String> = emptyList()): String = COMP.replace(REST, rest.joinToString("") { "#define $it\n" })
+
+    private const val COMP = COMMON + """in vec2 uv; out vec4 o;
 uniform sampler2D uS,uBloom,uL1,uL2,uL3,uL4,uL5,uRaysT,uPane;
 uniform float uScale, uHaze; uniform int uN; uniform vec4 uRect[9]; uniform vec4 uCard[9]; uniform float uPx, uExpo, uBloomK, uPaneK, uSat, uVig;
 uniform vec3 uLift, uGain; uniform vec2 uDiscPx, uKeyPx; uniform float uNightTint; uniform vec3 uTint; uniform float uGlassSat, uTintK, uRead, uFade, uLose; uniform sampler2D uPrev; uniform float uShade; uniform vec4 uShadeBox;
@@ -115,6 +123,7 @@ vec3 soft(vec2 p, float l){ if(l<1.) return dusk(mix(texture(uS,p).rgb,texture(u
     if(l<4.) return mix(tent(uL3,p),tent(uL4,p),l-3.);
     return mix(tent(uL4,p),tent(uL5,p),clamp(l-4.,0.,1.)); }
 uniform float uBeadSoft, uRimSoft, uBeadOpen, uBeadCap; uniform vec4 uBead, uBm, uBx; uniform vec3 uBabs, uSmoke; uniform sampler2D uLeaf; uniform float uCap, uSnow, uRain, uDrops, uMist, uHail, uGlaze, uBolt, uDust;
+//REST
 vec2 fold(vec2 x){ return 1.-abs(mod(x+1.,4.)-2.); }
 vec3 envS(vec3 d,float l){ d.z=max(d.z,.16); vec2 n=vec2(d.x/(uRes.x/uRes.y*uTan),d.y/uTan)/d.z; return soft(fold(n)*.5+.5,l); }
 float n3(vec3 p){ float z=floor(p.z), f=fract(p.z); f=f*f*(3.-2.*f); return mix(vn(p.xy+z*17.13),vn(p.xy+(z+1.)*17.13),f); }
@@ -374,7 +383,7 @@ void main(){
   if(uNight>0.&&uNightTint>0.&&dm<=0.&&uRead<.5) col=dusk(col);
   if(uBeadOn>.5&&uLamp>0.){ vec2 v=(px-uBead.xy)/uBead.z; v.y*=v.y>0.?.80:1.15;
     float r=length(v);
-    col*=1.+uRose*uLamp*uNight*2.6*exp(-pow(max(r-.6,0.)/1.15,2.)); }
+    col*=1.+uRose*uLamp*uNight*2.6*uBead.w*exp(-pow(max(r-.6,0.)/1.15,2.)); }
   if(uFly>0.){ vec2 p=vec2(uv.x*uRes.x/uRes.y,1.-uv.y);
     for(int k=0;k<3;k++){ float fk=float(k), n=k==0?17.:k==1?10.:6.;
     vec2 z=p*n+vec2(sin(uT*.10+fk)*.7,cos(uT*.08+fk*2.)*.5);
@@ -388,10 +397,10 @@ void main(){
     col+=vec3(.78,1.,.22)*bl*(1.6*ease(R,R*.35,d)+.30*exp(-d/(R*3.))*ease(.5,.22,length(f)))/uExpo*(k==2?.42:1.); } }
   if(uBeadOn>.5){ vec2 v=(px-uBead.xy)/uBead.z;
     float r=length(v);
-    if(r<2.2){ col*=1.-.17*ease(.05,.20,seen(vec2(uBead.x,uRes.y-uBead.y)/uRes))*exp(-pow(abs(r-1.41)/.19,2.));
-    col+=uRose*uBx.w/uExpo*(.050*exp(-max(r-1.,0.)/.16)*(.4+.6*ease(-.6,1.,v.y)));
+    if(r<2.2){ col*=1.-.17*uBead.w*ease(.05,.20,seen(vec2(uBead.x,uRes.y-uBead.y)/uRes))*exp(-pow(abs(r-1.41)/.19,2.));
+    col+=uRose*uBx.w*uBead.w/uExpo*(.050*exp(-max(r-1.,0.)/.16)*(.4+.6*ease(-.6,1.,v.y)));
     if(r<1.02){ float a;
-    vec3 b=bead(px,a);
+    vec3 b=bead(px,a); a*=uBead.w; /* she comes and goes: w is how much of her is there */
     col=mix(col,b,a); keep(a*ease(.98,.62,r)*.95*(1.-uBeadOpen*ease(.34,.62,v.y)),uBeadCap);
     tintK=0.; } if(r<1.35){ vec2 bg=v/max(r,1e-3);
     float bd=(r-1.)*uBead.z;
@@ -403,6 +412,8 @@ void main(){
   for(int i=0;i<uN;i++){
     vec4 R=uRect[i], K=uCard[i]; if(K.w<0.) K.w=-K.w*ease(.040,.100,seen(vec2(R.x,uRes.y-R.y)/uRes)); vec2 p=px-R.xy; float d=rr(p,R.zw,K.x);
     if(d>46.*uPx||K.w<=0.) continue;
+    if(K.y<0.){ /* a veil: out of focus, without an edge of its own */ float a=K.w*ease(0.,-10.*uPx,d)*ease(0.,-K.y,p.y+R.w);
+    if(a>0.){ col=mix(col,soft(uv,max(K.z,uLose*4.7))+texture(uRaysT,uv).rgb,a); keep(a,.24); } continue; }
     vec2 e=vec2(1.,0.);
     if(d>0.){ col*=1.-K.w*.42*exp(-d/(15.*uPx))*(.45+.55*clamp(p.y/R.w,-1.,1.));
     if(((uCap>0.||uRain>.3)&&d<16.*uPx)||((uHail>0.||uGlaze>0.)&&d<46.*uPx)){ vec2 g=normalize(vec2(rr(p+e.xy,R.zw,K.x)-rr(p-e.xy,R.zw,K.x), rr(p+e.yx,R.zw,K.x)-rr(p-e.yx,R.zw,K.x))+1e-5);
@@ -575,7 +586,7 @@ vec3 leafLight(vec3 rd,float shade,float lum,float hue,float back){ float mu=max
 
     private const val SPRING_1 = """vec2 sway(vec2 q,float g,float d){ float gust=vn(vec2(q.x*2.6-uT*.42,q.y*1.3+uT*.05)), ph=vn(q*vec2(7.,5.));
     return g*2.2*uWind*vec2(.0056*(gust*gust-.22)+.0012*sin(uT*1.5+ph*12.6),.0009*cos(uT*1.3+ph*9.)); }
-vec3 far(vec3 rd,vec3 m){ vec3 s = skyIn(normalize(vec3(rd.x,max(rd.y,.03),rd.z))); return mix(m,s,.9)*vec3(.88,.90,.94); }
+vec3 far(vec3 rd,vec3 m){ vec3 s = skyIn(normalize(vec3(rd.x,max(rd.y,.03),rd.z)),step(.035,rd.y)); return mix(m,s,.9)*vec3(.88,.90,.94); }
 vec3 grade(vec3 c,vec3 D,vec2 q,float d,vec3 rd){
     float az = atan(rd.x,-rd.z), side = ease(.12,.60,abs(az-atan(uSun.x,-uSun.z)))*uLow*(1.-uNight), hi = ease(.20,.40,uSun.y)*(1.-uNight);
     c *= mix(vec3(1.05,1.,.95),vec3(.87,.89,1.03),side);
@@ -592,7 +603,7 @@ vec3 grade(vec3 c,vec3 D,vec2 q,float d,vec3 rd){
     c = mix(c,mix(n,c*vec3(.34,.42,.56),fr),hi);
     c = mix(c,vec3(.18,.27,.30),.85*fr*ease(.14,.28,uSun.y)*(1.-uNight));
     float mi = ease(50.,130.,d)*exp(-pow(abs(rd.y-.012)/.015,2.))*ease(.42,.80,vn(vec2(az*6.5+uT*.012,2.3))+.28*vn(vec2(az*23.-uT*.02,9.)))*uLow;
-    c = mix(c,skyIn(normalize(vec3(rd.x,.03,rd.z)))*vec3(1.02,1.,1.),.82*mi);
+    if(mi>.002) c = mix(c,skyIn(normalize(vec3(rd.x,.03,rd.z)),0.)*vec3(1.02,1.,1.),.82*mi);
     return c;
 }
 """
@@ -604,7 +615,7 @@ vec3 grade(vec3 c,vec3 D,vec2 q,float d,vec3 rd){
     float fg = 1.-exp(-max(d-9.,0.)*uFogK), az = atan(rd.x,-rd.z)-atan(uSun.x,-uSun.z), fr = ease(.985,1.,D.r), hi = ease(.20,.34,uSun.y)*(1.-uNight), dull = clamp(uCloud*1.15,0.,1.);
     float mx = max(c.r,max(c.g,c.b)), mn = min(c.r,min(c.g,c.b));
     c *= 1.+hi*(1.-dull)*mix(-.20,1.15,ease(.50,.82,mn/max(mx,1e-4)))*(1.-fr)*ease(.97,.90,D.r);
-    vec3 hz = skyIn(normalize(vec3(rd.x,.03,rd.z))), sk = skyIn(normalize(vec3(rd.x,max(rd.y,.03),rd.z)));
+    vec3 hz = skyIn(normalize(vec3(rd.x,.03,rd.z)),0.), sk = max(fr,fg)>.002 ? skyIn(normalize(vec3(rd.x,max(rd.y,.03),rd.z)),step(.035,rd.y)) : hz;
     vec3 tn = mix(mix(vec3(.74,.90,1.16),vec3(1.,.99,.96),exp(-az*az/.09)),vec3(.95,1.,1.02),max(dull,.75*hi)), tg = mix(hz,sk,.8)*tn;
     c = mix(c,tg*mix(mix(vec3(.62,.74,.94),vec3(.9),exp(-az*az/.05)),vec3(.88),dull),fr*mix(.62,.34,ease(.03,.15,rd.y)));
     float mi = ease(75.,190.,d)*exp(-max(rd.y-.066,0.)/.034)*ease(.34,.10,uSun.y)*(.62+.76*vn(vec2(az*7.+uT*.01,rd.y*38.)));
@@ -697,14 +708,15 @@ vec3 data(vec2 q){
     return vec3(min(rp/max(al,.02),1.),swayMask,al);
 }
 uniform float uLow, uHalo; uniform vec3 uMid;
-vec3 skyIn(vec3 rd){ float h=clamp(rd.y,0.,1.), t=1.-exp(-h*uGrad); vec3 c=mix(mix(uHor,uMid,ease(0.,.52,t)),uZen,ease(.34,1.,t));
+/* Low over the horizon neither cirrus nor clouds can be told, so there only their light is worked out (veils 0.). */
+vec3 skyIn(vec3 rd,float veils){ float h=clamp(rd.y,0.,1.), t=1.-exp(-h*uGrad); vec3 c=mix(mix(uHor,uMid,ease(0.,.52,t)),uZen,ease(.34,1.,t));
   float a=acos(clamp(dot(rd,uSun),-1.,1.)), az=atan(rd.x,-rd.z)-atan(uSun.x,-uSun.z), el=asin(clamp(rd.y,-1.,1.)), clear=1.-ease(.25,.75,uCloud);
   vec3 ring=uSunC*(1.3*exp(-a*a/.0015)*clear+uGlow.x*.62*exp(-a/.060)+uGlow.y*1.25*exp(-a/.17)+uGlow.z*exp(-a/.5));
   float up=max(asin(clamp(uSun.y,-1.,1.)),0.), wide=exp(-az*az/.42), band=exp(-pow(max(el-.02,0.)/(.085+.55*up),1.35));
     vec3 peach=uSunC.r*vec3(1.,.66,.50), warm=mix(mix(uSunC,peach,.72),uSunC.r*vec3(1.,.50,.60),ease(.05,.85,abs(az))*.70+.30*ease(.03,.22,el));
   vec3 lie=uSunC*(1.5*exp(-a*a/.0013)+.40*exp(-a/.050))*clear+warm*(.60*band*wide+.13*band)*(.30+uGlow.y*.7+uGlow.z*2.)*(1.-.8*uNight);
     c+=mix(ring,lie,uLow);
-  if(clear>0.&&rd.y>.015){ vec2 q=rd.xz/(rd.y+.16);
+  if(veils>.5&&clear>0.&&rd.y>.015){ vec2 q=rd.xz/(rd.y+.16);
     q=mat2(.94,-.34,.34,.94)*q;
     float n=fbm(q*vec2(.42,2.6)+vec2(uT*.0025,7.)), f=vn(q*vec2(.30,.55)+3.7), m=ease(.47,.86,n)*ease(.34,.72,f)*ease(.02,.16,rd.y);
     vec3 lit=mix(uHor*1.05+uAmb*1.2,warm*.30+uHor*.62,uLow)+uSunC*.10*exp(-a/.35);
@@ -718,7 +730,8 @@ vec3 skyIn(vec3 rd){ float h=clamp(rd.y,0.,1.), t=1.-exp(-h*uGrad); vec3 c=mix(m
     float se=asin(clamp(uSun.y,-1.,1.)), dx=abs(az)-radians(22.6)/max(cos(se),.2);
     c+=exp(-pow(abs(el-se)/.030,2.))*exp(-pow(max(dx,0.)/.075,1.2))*ease(-.03,.004,dx)*uHalo*uSunC*vec3(1.2,.95,.85)*1.1*(1.-uNight); }
 #endif
-  return clouds(rd,c); }
+  return veils>.5?clouds(rd,c):c; }
+vec3 skyIn(vec3 rd){ return skyIn(rd,1.); }
 #ifdef STREAM
 vec2 onWater(vec3 rd){ return rd.xz*1.150/max(-rd.y,.012); }
 float chop(vec2 p,float t){ vec2 f=vec2(.050,1.0);
@@ -736,7 +749,7 @@ vec2 ripple(vec2 p,float t){ const float e=.012; float a=chop(p,t); return vec2(
 #ifdef STREAM
     vec2 wp=onWater(rd); wet=ease(.88,.97,D.g); if(wet>0.){ vec2 n=ripple(wp,uT); q+=wet*n*vec2(.00085,.00062)/(.35+length(wp)*.42); }
 #endif
-  q+=(1.-wet)*sway(q,D.g,exp2(D.r*8.)); D=data(q); float d=exp2(D.r*8.), al=D.b;
+  if(D.g>.002){ q+=(1.-wet)*sway(q,D.g,exp2(D.r*8.)); D=data(q); } float d=exp2(D.r*8.), al=D.b;
   float ia=1./max(al,.06); /* the pictures are stored already multiplied by coverage; undo that, or every edge against the sky turns dark */
   vec3 lit=(sq(texture(uPA,imageUV(q)).rgb)*3.*uPW.x+sq(texture(uPB,imageUV(q)).rgb)*2.*uPW.y+sq(texture(uPC,imageUV(q)).rgb)*3.*uPW.z)*ia, open=sq(texture(uPS,imageUV(q)).rgb)*ia;
 #ifdef STREAM
@@ -771,14 +784,15 @@ vec2 ripple(vec2 p,float t){ const float e=.012; float a=chop(p,t); return vec2(
     float up=ease(.02,-.05,el), n=fbm(q*vec2(46.,90.))+.35*vn(q*vec2(210.,260.));
     c=mix(c,lamp*.62,uWhite*(up*ease(.62,.92,n+uWhite*.42)*(1.-.6*D.g)+.30*D.g*ease(.55,.80,vn(q*vec2(150.,190.))))); }
 #endif
-  vec3 m=far(rd,skyIn(normalize(vec3(rd.x,.03,rd.z)))); c=mix(c,m,1.-exp(-max(d-uLight.z,0.)*uFogK));
+  float haze=1.-exp(-max(d-uLight.z,0.)*uFogK);
+  vec3 m=haze>.002||uMist.x>0.?far(rd,skyIn(normalize(vec3(rd.x,.03,rd.z)),0.)):c; c=mix(c,m,haze);
   if(uMist.x>0.){ float H=uMist.z, hi=uMist.y, lo=max(hi+rd.y*d,-1.), fall=hi-lo, a=exp(-hi/H), b=exp(-lo/H), thick=abs(fall)<.02?b:clamp((b-a)*H/fall,0.,2.5);
     vec2 g=rd.xz*d;
     float drift=.30+1.25*vn(g*vec2(.050,.028)+vec2(uT*.035,uT*.012))+.45*vn(g*vec2(.21,.12)+vec2(uT*.09,-uT*.03)-7.);
     float mu=max(dot(rd,uSun),0.);
     vec3 mc=mix(m*1.06,uAmb*5.2+uHor*.22,.52)+uSunC*(.05*pow(mu,3.)+.16*pow(mu,14.)); /* half horizon light, half the cool open sky */ c=mix(c,mc,.93*(1.-exp(-uMist.x*thick*drift*max(d-uMist.w,0.)*.040))); }
-  vec3 b=skyIn(rd); if(uNight>.01){ b+=starField(rd)*uStars*ease(.05,.22,el); b=moonDisc(rd,b); }
-    vec3 w=mix(b,c,al);
+  vec3 w=c; if(al<.998){ vec3 b=skyIn(rd); if(uNight>.01){ b+=starField(rd)*uStars*ease(.05,.22,el); b=moonDisc(rd,b); }
+    w=mix(b,c,al); }
 #ifdef ICE
     { vec2 p=(q-vec2(.6812,.5574))*vec2(1.6,1.);
     float door=ease(.0022,.0012,abs(p.x))*ease(.0040,.0028,abs(p.y));

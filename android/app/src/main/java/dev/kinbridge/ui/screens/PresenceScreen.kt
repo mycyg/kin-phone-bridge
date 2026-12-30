@@ -1,227 +1,249 @@
 package dev.kinbridge.ui.screens
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.kinbridge.ui.*
-import dev.kinbridge.ui.glass.*
-import dev.kinbridge.ui.scene.*
-import dev.kinbridge.ui.theme.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.time.*
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.roundToInt
+import dev.kinbridge.network.LinkState
+import dev.kinbridge.ui.AlmanacTab
+import dev.kinbridge.ui.HousePage
+import dev.kinbridge.ui.KinTab
+import dev.kinbridge.ui.KinUiState
+import dev.kinbridge.ui.KinViewModel
+import dev.kinbridge.ui.SettingsState
+import dev.kinbridge.ui.Words
+import dev.kinbridge.ui.art.HourMark
+import dev.kinbridge.ui.glass.Fades
+import dev.kinbridge.ui.glass.LocalShellSpace
+import dev.kinbridge.ui.scene.AstronomySnapshot
+import dev.kinbridge.ui.scene.GlassSceneState
+import dev.kinbridge.ui.scene.SceneFrameClock
+import dev.kinbridge.ui.screens.presence.*
+import dev.kinbridge.ui.theme.buildSkyAndMoon
+import java.time.ZoneId
+import kotlinx.coroutines.delay
 
-internal fun timeLabel(hour: Float): String {
-    val minutes = (hour * 60 + .0001f).toInt().mod(1440)
-    return String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)
-}
-internal fun timeAt(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
+/** Nothing has come so long: then it is said that nothing could be read. */
+private const val PatienceMs = 9_000L
 
-internal fun DayTimelineState.near(hour: Float) = events.mapNotNull { event ->
-    DaylightBandMath.hourAt(event.at, date, ZoneId.systemDefault())?.let { it to event }
-}.filter { it.first <= hour }.maxByOrNull { it.first }?.second
+/** 此刻: how things are right now. The bead with the time, what she says of herself, what is being done, and four instruments in a row. */
+@Composable
+internal fun PresenceScreen(
+    state: KinUiState, vm: KinViewModel, astronomy: AstronomySnapshot, glass: GlassSceneState, clock: SceneFrameClock, chrome: State<Float>,
+    outside: (Boolean) -> Unit, days: (AlmanacTab) -> Unit, companion: () -> Unit,
+) {
+    val now = astronomy.nowMs
+    val zone = remember(now) { ZoneId.systemDefault() }
+    val orbit = remember(astronomy, zone) { buildSkyAndMoon(astronomy, zone).orbit }
+    val drives = Drives(state.presence.intimacy, state.presence.energy, state.presence.boredom)
+    // The state changes in every frame while the ring is turned; what is said here does not.
+    val page = remember(state.now, state.days, state.work, state.house.health, drives, now, zone) {
+        Page(state.now, state.days, state.work, state.house.health, drives, now, zone)
+    }
+    val held = remember(state.settings.manualHour, state.settings.followWeather, state.settings.manualWeatherSlug) { state.settings.held() }
+    val marks = remember(state.days, now, zone) { state.days.marks(now, zone) }
+    // Never read before, and nothing to be had now: then the place outside is enough.
+    val link = state.connectivity.linkState
+    val knowsTheWay = state.settings.baseUrl.isNotBlank()
+    val isBare = !page.areDaysRead && page.tasks.isEmpty() && (!knowsTheWay || link == LinkState.PHONE_OFFLINE || link == LinkState.MAC_OFFLINE)
+    val ring = remember(marks) { marks.map { HourMark(it.hour, it.id, it.title) } }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable internal fun PresenceScreen(state: KinUiState, vm: KinViewModel, astronomy: AstronomySnapshot,
-    projection: SkyProjection, glass: GlassSceneState, clock: SceneFrameClock, chrome: State<Float>,
-    looking: Boolean, outside: (Boolean) -> Unit, days: (AlmanacTab) -> Unit, companion: () -> Unit) {
-    val p = state.presence
-    val a = p.ambient
-    val settings = state.settings
-    val zone = ZoneId.systemDefault()
-    val restOrbit = remember(astronomy, settings.manualHour) { buildSkyAndMoon(astronomy, zone, settings.manualHour).orbit }
-    val snapshot = p.dayTimeline.scrubHour?.let { p.dayTimeline.near(it) }
-    val fade = Modifier.graphicsLayer { alpha = chrome.value }
-    var warning by remember { mutableStateOf(false) }
-    val latestOutside by rememberUpdatedState(outside)
-    DisposableEffect(Unit) { onDispose { latestOutside(false); vm.scrubOrbit(null) } }
-    Column(Modifier.fillMaxSize().pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown()
-            try {
-                val held = withTimeoutOrNull(340L) {
-                    do {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed || change.isConsumed ||
-                            (change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull false
-                    } while (true)
-                }
-                if (held == null) {
-                    latestOutside(true)
-                    waitForUpOrCancellation()
-                }
-            } finally { latestOutside(false) }
+    val panes = remember { Panes() }
+    val deeds = rememberDeeds(vm, panes, state.settings, days)
+    val you = rememberYourDeeds(vm, panes, state.settings.companionFeatureEnabled, companion)
+    val scope = rememberCoroutineScope()
+    val turned = remember { TurnedHour(scope) { vm.scrubOrbit(it) } }
+    turned.held = state.settings.manualHour
+    DisposableEffect(turned) { onDispose { turned.drop() } }
+    var story by remember { mutableStateOf<DayMark?>(null) }
+    var chosenTask by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val space = LocalShellSpace.current
+    val larger = (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+    BoxWithConstraints(Modifier.fillMaxSize().looksOutside(outside)) {
+        val room = maxHeight - space.fieldTop
+        val cardHeight = cardHeight(room, larger)
+        val fits = Fits(room, cardHeight)
+        val bead: @Composable (Dp) -> Unit = { side ->
+            val hour = turned.hour
+            val line = if (hour != null) Words.sayShift(((hour - orbit.liveHour) * HourMs).toLong()) else page.her.sky?.let(Words::sayPlace)
+            Bead(
+                side, BeadWords(Words.sayDateLine(now, zone), hour ?: orbit.liveHour, line), orbit, ring, glass, { chrome.value },
+                onTurn = {
+                    turned.turn(it)
+                    clock.hurry(250)
+                },
+                onHome = turned::home, onMark = { mark -> story = marks.find { it.id == mark?.id } }, onTalk = { deeds.talk(null) }, onSpeak = { vm.setVoiceActive(true) },
+                onSky = if (hour == null && line != null) ({ panes.open(Pane.SKY) }) else null,
+            )
         }
-    }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(fade.fillMaxWidth().heightIn(min = 40.dp)) {
-            Strip {
-                if (a.warnings.isNotEmpty()) LivingGlassButton("天气预警 · ${a.warnings.size}", { warning = true }, icon = GlassIcons.Warning)
-                if (!settings.followWeather || settings.manualHour != null)
-                    Chip("恢复跟随实时天气", true) { vm.releaseManualWeatherPin() }
+        val below: @Composable () -> Unit = {
+            if (fits.words) {
+                Arrives(0, chrome) {
+                    HerWordsPane(
+                        remember(page.her.feeling, page.her.undertone) { herWords(page.her.feeling, page.her.undertone) }, story, turned.isTurned, isLate(page.isRead),
+                        panes.herWords, menu = { moodMenu(panes, panes.herWords, deeds) }, onWhy = { panes.open(Pane.MOOD, panes.herWords) },
+                        onStory = { told -> told.door?.tab?.let { deeds.openDays(it, null) } ?: deeds.openTask(state.work.tasks.find { it.ref == told.source }) }, onAgain = vm::refresh,
+                        nothing = if (isBare) Words.nothingYet(link) else null,
+                        onWay = if (isBare && !knowsTheWay) ({ vm.openHouse(HousePage.RELAY) }) else null,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
             }
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val side = minOf(maxWidth, maxHeight, 338.dp)
-            GlassBeadCanvas(Modifier.size(side), rimAngleDeg = Rim.current, orbit = restOrbit, glass = glass,
-                haptics = rememberLivingGlassHaptics(), onScrub = { vm.scrubOrbit(it); clock.hurry(250) },
-                onScrubEnd = { vm.scrubOrbit(null) }) {
-                Column(Modifier.size(side * .58f).clip(CircleShape).combinedClickable(
-                    onClick = { vm.setDetent(DialogueDetent.HALF) }, onLongClick = { vm.setVoiceActive(true) },
-                    onClickLabel = "和 Kin 聊聊", onLongClickLabel = "语音陪伴"),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Words(timeLabel(projection.localHour), style = type.numeralL.copy(fontSize = minOf(46f, side.value * .17f).sp),
-                        color = glassColors.spec, lines = 1)
-                    Words(if (p.dayTimeline.scrubHour == null) p.feeling.ifBlank { "Kin" } else snapshot?.value("feeling", "mood") ?: "—", style = type.voiceM, lines = 1)
-                    if (p.dayTimeline.scrubHour != null) Hint(snapshot?.headline ?: "这个时刻没有记录", lines = 2)
+            if (fits.bar) {
+                Arrives(1, chrome) {
+                    val task = page.tasks.find { it.ref.raw == chosenTask } ?: page.tasks.firstOrNull()
+                    WorkBar(task, page.tasks, now, deeds.openTask, { chosenTask = it.ref.raw })
                 }
+                Spacer(Modifier.height(10.dp))
             }
+            if (isBare) Spacer(Modifier.height(cardHeight + 25.dp)) else Arrives(2, chrome) { Cards(page, cardHeight, panes, deeds) }
         }
-        val weather = if (!settings.followWeather) slugToWeather35(settings.manualWeatherSlug) else a.weather35
-        val sky = if (projection.sky.altDeg < 0) astronomy.moonPhase.slug.labelZh
-            else astronomy.sunriseMs?.let { "日出 " + timeAt(it) }
-        val summary = listOfNotNull(a.city.ifBlank { a.district }.takeIf { it.isNotBlank() },
-            weather.takeIf { it.isNotBlank() }?.plus(a.tempC?.let { " ${it.roundToInt()}°" }.orEmpty()),
-            if (!settings.followLocation || a.lat == null || a.lon == null) astronomy.moonPhase.slug.labelZh else sky).joinToString(" · ")
-        Words(summary, fade.panel(24.dp).padding(horizontal = 14.dp, vertical = 6.dp), type.label, lines = 1)
-        Spacer(Modifier.height(14.dp))
-        InstrumentPager(state, vm, if (looking) null else glass, fade, days, companion)
+        val whole = Modifier.fillMaxSize().padding(bottom = space.fieldTop)
+        if (!fits.bead && maxWidth > 560.dp) Row(whole, verticalAlignment = Alignment.CenterVertically) {
+            BeadRoom(Modifier.weight(0.4f).fillMaxHeight(), bead)
+            Column(Modifier.weight(0.6f).fadesAtItsSides()) { below() }
+        } else Column(whole) {
+            if (fits.bead) BeadRoom(Modifier.weight(1f), bead) else Spacer(Modifier.weight(1f))
+            below()
+        }
+        Arrives(3, chrome, Modifier.padding(start = 9.dp)) {
+            SkySign(page.her.sky?.warnings?.firstOrNull(), held.line, panes.placeOf(Pane.SKY), { panes.open(Pane.SKY) })
+        }
     }
-    if (warning) Sheet("天气预警", { warning = false }) { a.warnings.forEach { Words(it) } }
+    OpenPane(page, panes, held, astronomy, deeds, you)
 }
 
-private val titles = listOf("她在想什么", "她的此刻", "你的此刻", "接下来")
-@Composable private fun InstrumentPager(state: KinUiState, vm: KinViewModel, glass: GlassSceneState?, fade: Modifier,
-    days: (AlmanacTab) -> Unit, companion: () -> Unit) {
-    val pager = rememberPagerState { titles.size }
-    var detail by remember { mutableStateOf<Int?>(null) }
-    val p = state.presence
-    Column(fade, horizontalAlignment = Alignment.CenterHorizontally) {
-        HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 14.dp), pageSpacing = 9.dp) { i ->
-            Column(Modifier.fillMaxWidth().height(154.dp)
-                .then(if (glass == null) Modifier else Modifier.glassPane(glass, LivingGlassDimens.RadiusCard))
-                .panel().clickable { detail = i }.padding(16.dp), Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Words(titles[i], Modifier.weight(1f), type.title3)
-                    GlassIcon(GlassIcons.ChevronRight, glassColors.ink2)
-                }
-                when (i) {
-                    0 -> {
-                        Words(p.thought.ifBlank { "—" }, lines = 2)
-                        Hint(listOfNotNull(p.activity.takeIf { it.isNotBlank() }, p.nextThinks.firstOrNull()?.let {
-                            "${it.countdown} · ${it.label}" }).joinToString("  "), lines = 1)
-                    }
-                    1 -> {
-                        Hint(listOf(p.feeling, p.undertone, p.lingering).filter { it.isNotBlank() }.joinToString(" · "), lines = 1)
-                        Gauge("情绪值", (p.valence + 1) / 2, String.format(Locale.ROOT, "%.2f", p.valence))
-                        Gauge("唤醒度", p.arousal, String.format(Locale.ROOT, "%.2f", p.arousal))
-                    }
-                    2 -> OwnerGauges(p.owner)
-                    else -> {
-                        val lines = p.nextUp.map { it.title } + state.studio.tasks.filter { it.group == StudioGroup.RUNNING }.map { it.safeTitle }
-                        Words(lines.take(3).joinToString("\n").ifBlank { p.activeDesire ?: "暂时没有安排" }, lines = 3)
-                    }
-                }
-            }
-        }
-        Row(Modifier.padding(vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
-            titles.indices.forEach { i -> Spacer(Modifier.height(5.dp).width(if (pager.currentPage == i) 18.dp else 5.dp)
-                .background(if (pager.currentPage == i) glassColors.lum else glassColors.ink3, CircleShape)) }
-        }
-    }
-    detail?.let { i ->
-        Sheet(titles[i], { detail = null }) {
-            when (i) {
-                0 -> {
-                    Words(p.thought.ifBlank { "—" }, style = type.voiceL)
-                    Hint(p.activity)
-                    Heading("多久后再想")
-                    if (p.nextThinks.isEmpty()) Hint("还没有下一次心跳的时间")
-                    p.nextThinks.forEach { Row { Words(it.label, Modifier.weight(1f)); Words(it.countdown, style = type.body.withNumerals()) } }
-                }
-                1 -> {
-                    Words(p.feeling.ifBlank { "—" }, style = type.voiceL)
-                    Hint(p.undertone); Hint(p.lingering)
-                    Gauge("情绪值", (p.valence + 1) / 2, String.format(Locale.ROOT, "%.2f", p.valence))
-                    Gauge("唤醒度", p.arousal, String.format(Locale.ROOT, "%.2f", p.arousal))
-                    listOf("精力" to p.energy, "无聊" to p.boredom, "亲密欲" to p.intimacy).forEach { (name, v) ->
-                        Gauge(name, v?.div(100f), v?.toString() ?: "—")
-                    }
-                }
-                2 -> OwnerDetail(state, vm) { detail = null; companion() }
-                else -> {
-                    Strip {
-                        Chip("手作集") { detail = null; days(AlmanacTab.PAGES) }
-                        Chip("日历") { detail = null; days(AlmanacTab.DAYS) }
-                        Chip("工作室") { detail = null; vm.selectTab(KinTab.STUDIO) }
-                    }
-                    p.activeDesire?.takeUnless { title -> p.nextUp.any { it.title == title } }?.let { Words(it) }
-                    p.nextUp.forEach { next ->
-                        Words(listOfNotNull(next.atMs?.let(::timeAt), next.title).joinToString(" · "))
-                        if (next.kind == "desire") Chip("归档") { vm.archiveDesires(listOf(next.id)) }
-                        if (next.kind == "approval") Chip("查看请求") { detail = null; vm.selectTask(next.id); vm.selectTab(KinTab.STUDIO) }
-                    }
-                    state.studio.tasks.filter { it.group in listOf(StudioGroup.WAITING, StudioGroup.RUNNING) }.forEach {
-                        LivingGlassButton(it.safeTitle, { detail = null; vm.selectTask(it.id); vm.selectTab(KinTab.STUDIO) })
-                    }
-                }
-            }
-        }
+/** Whatever leads away from the page closes its pane first. */
+@Composable
+private fun rememberDeeds(vm: KinViewModel, panes: Panes, settings: SettingsState, days: (AlmanacTab) -> Unit): PageDeeds {
+    val current by rememberUpdatedState(settings)
+    val turnTo by rememberUpdatedState(days)
+    val notices = Notices.current
+    return remember(vm, panes, notices) {
+        PageDeeds(
+            talk = {
+                panes.close()
+                vm.talk(it)
+            },
+            openTask = { task ->
+                panes.close()
+                vm.selectTask(task?.ref?.raw)
+                vm.selectTab(KinTab.STUDIO)
+            },
+            openDays = { tab, on ->
+                panes.close()
+                turnTo(tab)
+                on?.start?.let { vm.selectDate(dayOf(it, ZoneId.systemDefault())) }
+            },
+            openHouse = {
+                panes.close()
+                vm.openHouse(it)
+            },
+            finish = { item ->
+                vm.days.finish(item, true)
+                notices.offer("做完了") { vm.days.finish(item, false) }
+            },
+            letGo = { vm.days.letGo(it.ref) },
+            release = { thing ->
+                val before = current
+                panes.close()
+                vm.saveSettings(before.without(setOf(thing)))
+                notices.offer("跟着外面走了") { vm.saveSettings(before) }
+            },
+            notToday = { vm.now.notToday(it) }, readHealth = { vm.now.readHealth() },
+        )
     }
 }
 
-@Composable private fun Gauge(label: String, fraction: Float?, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Words(label, Modifier.width(48.dp), type.label)
-        Box(Modifier.weight(1f).height(7.dp).glassWell(glassColors, 5.dp)) {
-            if (fraction != null) Spacer(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .background(Brush.horizontalGradient(listOf(glassColors.depth, glassColors.lum)), CircleShape))
+@Composable
+private fun rememberYourDeeds(vm: KinViewModel, panes: Panes, isWatchWanted: Boolean, companion: () -> Unit): YouDeeds {
+    val watch by vm.companionState.collectAsStateWithLifecycle()
+    val hasWatch = isWatchWanted && (watch.running || watch.liveHrBpm != null)
+    val goThere by rememberUpdatedState(companion)
+    return remember(vm, panes, hasWatch) {
+        val openWatch = {
+            panes.close()
+            goThere()
         }
-        Words(value, style = type.label.withNumerals())
+        YouDeeds(
+            correct = { axis, band, note -> vm.now.correct(axis, band, note) }, takeBack = { vm.now.takeBack(it) }, notToday = { vm.now.notToday(it) },
+            openWatch = if (hasWatch) openWatch else null,
+        )
     }
 }
 
-@Composable private fun OwnerGauges(o: OwnerStateUi) {
-    listOf("精力" to o.energy, "陪伴" to o.company, "负荷" to o.load).forEach { (name, axis) ->
-        Gauge(name, axis?.value?.div(100f), axis?.band ?: axis?.value?.toString() ?: "—")
+/** A part of the page: it comes in its turn, and goes with everything else when a pane or the conversation needs the room. */
+@Composable
+private fun Arrives(order: Int, chrome: State<Float>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val coming = comesIn(order)
+    Fades({ chrome.value * coming() }, modifier) { content() }
+}
+
+@Composable
+private fun isLate(isRead: Boolean): Boolean {
+    var late by remember { mutableStateOf(false) }
+    val known by rememberUpdatedState(isRead)
+    LaunchedEffect(isRead) {
+        late = false
+        delay(PatienceMs)
+        late = !known
+    }
+    return late && !isRead
+}
+
+/** Beside the bead there is no edge of the screen for the row of cards to go behind. */
+private fun Modifier.fadesAtItsSides(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
+    val edge = 14.dp.toPx() / size.width
+    val soft = Brush.horizontalGradient(0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent)
+    onDrawWithContent {
+        drawContent()
+        drawRect(soft, blendMode = BlendMode.DstIn)
     }
 }
 
-@Composable private fun OwnerDetail(state: KinUiState, vm: KinViewModel, companion: () -> Unit) {
-    val o = state.presence.owner
-    val service by vm.companionState.collectAsStateWithLifecycle()
-    OwnerGauges(o)
-    Hint(o.reasoning)
-    Toggle("今天别读我", o.doNotReadToday) { vm.optOutOwnerStateToday(it) }
-    Heading("告诉 Kin 我的感受")
-    Hint("修正会保留 6 小时")
-    var axis by remember { mutableIntStateOf(0) }
-    var band by remember { mutableIntStateOf(1) }
-    var note by remember { mutableStateOf("") }
-    LivingGlassSegmented(listOf("精力", "陪伴", "负荷"), axis, { axis = it })
-    LivingGlassSegmented(listOf("低", "稳", "高"), band, { band = it })
-    Field(note, "补充一句（可选）") { note = it }
-    val key = listOf("energy", "company", "load")[axis]
-    Strip {
-        Chip("修正", true) { vm.correctOwnerState(key, listOf("low", "steady", "high")[band], note) }
-        Chip("撤销这一项") { vm.clearOwnerCorrection(key) }
-        Chip("清除全部修正") { vm.clearOwnerCorrection() }
-    }
-    if (state.settings.companionFeatureEnabled && (service.running || service.liveHrBpm != null))
-        LivingGlassButton("蓝牙陪伴 · 手表心率", companion, icon = GlassIcons.Heart)
+/** What there is room for on a low screen, by its weight: the instruments, then the work, then her words, and the bead above them all. */
+private class Fits(room: Dp, cards: Dp) {
+    private val left = room - cards - 25.dp
+    val bar = left >= 66.dp
+    val words = left >= 154.dp
+    val bead = left >= 280.dp
+}
+
+/** The instruments take a little less where there is little height, and grow with the words in them. */
+private fun cardHeight(room: Dp, larger: Float): Dp = (if (room < 620.dp) 154.dp else 164.dp) * (1f + larger * 0.5f)
+
+/** The bead is as large as the room between the head of the page and her words allows; ring and marks need nine tenths of its square. */
+@Composable
+private fun BeadRoom(modifier: Modifier, bead: @Composable (side: Dp) -> Unit) {
+    // Snow lies on the pane below: it needs a little air.
+    BoxWithConstraints(modifier.fillMaxWidth().padding(bottom = 8.dp), Alignment.Center) { bead(minOf(maxWidth * 1.1f, maxHeight * 1.1f, 600.dp)) }
 }

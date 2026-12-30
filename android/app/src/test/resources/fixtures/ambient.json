@@ -1,0 +1,85 @@
+{
+ "ok": true,
+ "source": "qweather",
+ "stale": false,
+ "fetchedAt": "2026-12-30T03:31:46.289Z",
+ "bucketedAt": "2026-12-30T03:25:30.276Z",
+ "location": {
+  "source": "phone-bridge",
+  "precisionMode": "fine",
+  "lat": 49.2827,
+  "lon": -123.1207,
+  "tz": "America/Vancouver",
+  "city": "温哥华",
+  "district": "基斯兰奴",
+  "street": "West 4th Ave",
+  "poi": "Kitsilano Beach",
+  "label": "温哥华·基斯兰奴",
+  "accuracyM": 18,
+  "updatedAt": "2026-12-30T03:23:30.276Z",
+  "ageSec": 480,
+  "stale": false
+ },
+ "now": {
+  "weather35": "多云",
+  "rawText": "多云间晴",
+  "icon": "101",
+  "tempC": 15,
+  "feelsLikeC": 14,
+  "humidityPct": 68,
+  "windDir": "西南风",
+  "windScale": "2级",
+  "windSpeedKmh": 11,
+  "precipMm": 0,
+  "visKm": 16,
+  "cloudPct": 48,
+  "aqi": 24,
+  "aqiCategory": "优"
+ },
+ "hourly24": [
+  {
+   "fxTime": "2026-12-30T03:31:30.276Z",
+   "localHour": 11,
+   "tempC": 17,
+   "weather35": "多云",
+   "rawText": "多云",
+   "popPct": 15,
+   "precipMm": 0,
+   "windSpeedKmh": 9,
+   "cloudPct": 38
+  },
+  {
+   "fxTime": "2026-12-30T04:31:30.276Z",
+   "localHour": 12,
+   "tempC": 17,
+   "weather35": "多云",
+   "rawText": "多云",
+   "popPct": 15,
+   "precipMm": 0,
+   "windSpeedKmh": 9,
+   "cloudPct": 38
+  },
+  {
+   "fxTime": "2026-12-30T05:31:30.276Z",
+   "localHour": 13,
+   "tempC": 18,
+   "weather35": "多云",
+   "rawText": "多云",
+   "popPct": 15,
+   "precipMm": 0,
+   "windSpeedKmh": 9,
+   "cloudPct": 38
+  }
+ ],
+ "warnings": [
+  {
+   "id": "warn_coastal_breeze",
+   "typeName": "大风",
+   "severity": "minor",
+   "levelLabel": "蓝色",
+   "headline": "海岸线傍晚阵风可达 5–6 级，外出注意添衣",
+   "effectiveTime": "2026-12-30T03:01:30.276Z",
+   "expireTime": "2026-12-30T09:31:30.276Z"
+  }
+ ]
+}

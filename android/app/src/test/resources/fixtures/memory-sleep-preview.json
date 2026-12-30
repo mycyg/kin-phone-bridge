@@ -1,0 +1,26 @@
+{
+ "examined": 48,
+ "archive_proposed": [
+  {
+   "original_id": "mem_41",
+   "content": "上个月的停水通知",
+   "reason": "expired"
+  },
+  {
+   "original_id": "mem_42",
+   "content": "出门遇雨带深绿色的伞",
+   "reason": "near_duplicate"
+  }
+ ],
+ "synthesis_proposed": [
+  {
+   "content": "雨天出门总带那把深绿色的伞",
+   "durability": "durable"
+  }
+ ],
+ "kept_ids": [
+  "mem_01",
+  "mem_02",
+  "mem_03"
+ ]
+}

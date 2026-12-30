@@ -2,11 +2,12 @@ package dev.kinbridge.service
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import dev.kinbridge.data.AppPrefs
 
-/** HyperOS Quick Settings Tile to start/stop on-demand companion mode in 1 tap. */
+/** Android Keep-Alive Quick Settings Tile to start/stop on-demand companion mode in 1 tap. */
 class CompanionTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
@@ -44,6 +45,15 @@ class CompanionTileService : TileService() {
     }
 
     companion object {
+        fun setEnabled(context: Context, enabled: Boolean) {
+            context.packageManager.setComponentEnabledSetting(
+                ComponentName(context, CompanionTileService::class.java),
+                if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+            if (enabled) requestUpdate(context)
+        }
+
         fun requestUpdate(context: Context) {
             runCatching {
                 requestListeningState(context, ComponentName(context, CompanionTileService::class.java))

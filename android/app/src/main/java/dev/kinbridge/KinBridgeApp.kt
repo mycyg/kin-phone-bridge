@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 class KinBridgeApp : Application(), DefaultLifecycleObserver {
     lateinit var container: AppContainer
@@ -28,6 +30,7 @@ class KinBridgeApp : Application(), DefaultLifecycleObserver {
         container.connectivityMonitor.start()
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         val prefs = container.prefs
+        dev.kinbridge.service.CompanionTileService.setEnabled(this, prefs.companionFeatureEnabled)
         if (prefs.telemetryEnabled && prefs.isConfigured()) {
             TelemetryWorker.schedule(this, prefs.telemetryIntervalMin)
         }
@@ -38,17 +41,21 @@ class KinBridgeApp : Application(), DefaultLifecycleObserver {
             val monitor = container.connectivityMonitor
             monitor.state.map { it.isValidatedInternet }.distinctUntilChanged().collectLatest { online ->
                 if (!online || !container.prefs.isConfigured()) return@collectLatest
-                val status = container.bridgeClient.fetchAppStatus().getOrElse {
-                    monitor.markVpsUnreachable()
-                    return@collectLatest
-                }
-                monitor.updateFromAppStatus(status)
-                // The hot window can advance beyond locally pending turns. Reconcile from the old cursor.
-                val beforeSync = container.database.chatMessageDao().latestConfirmedSeq()
-                container.twoTierSyncManager.syncHotScreen()
-                if (status.macOnline) {
-                    container.twoTierSyncManager.reconcileChatSince(beforeSync)
-                    container.outboxProcessor.flushPending()
+                var backoff = 2_000L
+                var first = true
+                while (isActive) {
+                    val status = container.bridgeClient.fetchAppStatus().getOrNull()
+                    if (status == null) monitor.markVpsUnreachable() else monitor.updateFromAppStatus(status)
+                    if (first || status?.macOnline == true) container.twoTierSyncManager.syncHotScreen()
+                    if (status?.macOnline == true) {
+                        container.twoTierSyncManager.reconcileChatSince()
+                        container.outboxProcessor.flushPending()
+                        break
+                    }
+                    // The phone can stay on the same network while the computer wakes up.
+                    first = false
+                    delay(backoff)
+                    backoff = (backoff * 2).coerceAtMost(60_000L)
                 }
             }
         }

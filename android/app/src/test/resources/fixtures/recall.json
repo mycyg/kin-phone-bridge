@@ -1,0 +1,37 @@
+{
+ "memories": [
+  {
+   "id": "mem_01",
+   "text": "温室传感器部署在树莓派上，采用 I2C 采样并由 CR2032 备电",
+   "at": "2026-12-27T05:31:30.276Z",
+   "who": "你私下跟她说",
+   "basis": "direct",
+   "kind": "fact",
+   "quiet": false,
+   "memorable": true,
+   "revision": 2
+  },
+  {
+   "id": "mem_02",
+   "text": "出门遇雨时习惯带那把深绿色折叠伞",
+   "at": "2026-12-24T04:11:30.276Z",
+   "who": "你私下跟她说",
+   "basis": "direct",
+   "kind": "preference",
+   "quiet": false,
+   "memorable": false,
+   "revision": 1
+  },
+  {
+   "id": "mem_03",
+   "text": "计划下月去里斯本度过一个慢节奏长周末，每天只安排一件事",
+   "at": "2026-12-28T11:31:30.276Z",
+   "who": "你私下跟她说",
+   "basis": "direct",
+   "kind": "plan",
+   "quiet": false,
+   "memorable": true,
+   "revision": 1
+  }
+ ]
+}

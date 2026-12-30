@@ -1,270 +1,430 @@
 package dev.kinbridge.ui.screens
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.kinbridge.ui.*
-import dev.kinbridge.ui.glass.*
-import dev.kinbridge.ui.scene.*
-import dev.kinbridge.ui.theme.*
-import android.media.MediaDataSource
-import android.media.MediaPlayer
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.view.Window
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.lazy.*
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.*
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.unit.Velocity
-import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.kinbridge.network.LinkState
-import java.util.Base64
+import dev.kinbridge.ui.DialogueDetent
+import dev.kinbridge.ui.DialogueState
+import dev.kinbridge.ui.KinTab
+import dev.kinbridge.ui.KinUiState
+import dev.kinbridge.ui.KinViewModel
+import dev.kinbridge.ui.Words
+import dev.kinbridge.ui.glass.LocalMenus
+import dev.kinbridge.ui.glass.LocalReducedMotion
+import dev.kinbridge.ui.glass.LocalShellSpace
+import dev.kinbridge.ui.glass.LocalShellState
+import dev.kinbridge.ui.glass.rememberLivingGlassHaptics
+import dev.kinbridge.ui.screens.dialogue.*
+import dev.kinbridge.ui.screens.dialogue.aThought
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.max
+import kotlin.math.min
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-@Composable internal fun DialogueSheet(state: KinUiState, vm: KinViewModel, chrome: State<Float>) {
-    val d = state.dialogue
-    val presence = state.selectedTab == KinTab.PRESENCE
-    val expanded = d.detent != DialogueDetent.PEEK
-    val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf("") }
-    fun collapse() { vm.setDetent(DialogueDetent.PEEK) }
-    BackHandler(expanded) { collapse() }
-    BoxWithConstraints(Modifier.fillMaxSize().imePadding().clipToBounds()) {
-        val height = constraints.maxHeight.toFloat()
-        val peek = with(LocalDensity.current) { if (presence) 124.dp.toPx() else 0f }
-        val anchors = remember(height, peek) { listOf((height - peek).coerceAtLeast(0f), height * .43f, 0f) }
-        val y = remember { Animatable(anchors[d.detent.ordinal]) }
-        var showBody by remember { mutableStateOf(expanded) }
-        LaunchedEffect(d.detent, anchors) {
-            if (expanded) showBody = true
-            y.animateTo(anchors[d.detent.ordinal], LivingGlassDimens.DialogueSpring)
-            showBody = expanded
-        }
-        var dragging by remember { mutableStateOf(false) }
-        fun move(dy: Float) {
-            dragging = true
-            scope.launch { y.snapTo((y.value + dy).coerceIn(0f, anchors.first())) }
-        }
-        fun settle(speed: Float) {
-            if (!dragging) return
-            dragging = false
-            val target = anchors.indices.minBy { kotlin.math.abs(anchors[it] - y.value - speed * .14f) }
-            vm.setDetent(DialogueDetent.entries[target])
-            scope.launch { y.animateTo(anchors[target], LivingGlassDimens.DialogueSpring) }
-        }
-        val nested = remember(anchors) { object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y < 0 && y.value > 0) {
-                    move(available.y)
-                    return available
-                }
-                return Offset.Zero
-            }
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0) {
-                    move(available.y)
-                    return available
-                }
-                return Offset.Zero
-            }
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!dragging) return Velocity.Zero
-                settle(available.y)
-                return available
-            }
-        } }
-        if (expanded) Spacer(Modifier.matchParentSize().background(glassColors.void.copy(.38f))
-            .clickable(interactionSource = null, indication = null) { collapse() })
-        val showChat = expanded || dragging || showBody
-        Column(Modifier.align(Alignment.TopCenter).padding(horizontal = 10.dp).fillMaxWidth()
-            .graphicsLayer { translationY = y.value; alpha = chrome.value }
-            .layout { measurable, bounds ->
-                val visible = if (showChat) (bounds.maxHeight - y.value.toInt()).coerceAtLeast(1) else 54.dp.roundToPx()
-                val child = measurable.measure(bounds.copy(minHeight = visible, maxHeight = visible))
-                layout(child.width, child.height) { child.place(0, 0) }
-            }.panel(26.dp, true).background(glassColors.plane.copy(if (showChat) .68f else .18f))
-            .nestedScroll(nested).padding(horizontal = 12.dp)) {
-            Row(Modifier.fillMaxWidth().height(54.dp)
-                .draggable(rememberDraggableState { move(it) }, Orientation.Vertical, onDragStopped = { settle(it) })
-                .clickable { vm.setDetent(if (!expanded) DialogueDetent.HALF else DialogueDetent.FULL) },
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
-                    Spacer(Modifier.size(38.dp, 4.dp).background(glassColors.ink3, CircleShape))
-                    Words(if (!expanded) "和 Kin 说一句…" else "对话", style = type.label)
-                }
-                if (showChat) Chip("悄悄话") { vm.openShutter() }
-                IconKey(GlassIcons.Voice, "语音陪伴") { vm.setVoiceActive(true) }
-                if (expanded) IconKey(GlassIcons.Close, "收起") { collapse() }
-            }
-            if (showChat) {
-                val list = rememberLazyListState()
-                LaunchedEffect(d.messages.lastOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.scrollToItem(0) }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-                    items(d.messages.asReversed(), key = { it.id }) { turn ->
-                        val mine = turn.role == "user"
-                        val seq = turn.sessionSeq
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                            Box(Modifier.widthIn(max = 420.dp).fillMaxWidth(.9f)
-                                .background(if (mine) glassColors.raised else glassColors.lifted.copy(.54f), RoundedCornerShape(18.dp))
-                                .clickable(enabled = !mine && seq != null) { seq?.let(vm::showProvenance) }.padding(12.dp)) {
-                                Words(turn.text, style = type.voiceM)
-                            }
-                            when (turn.status) {
-                                "PENDING" -> Hint("发送中…")
-                                "STREAMING" -> Hint("Kin 正在回复…")
-                                "STREAMING_PARTIAL" -> LivingGlassButton("回复中断 · 取回后文", { vm.refresh() })
-                                "FAILED" -> turn.requestId?.let { id -> LivingGlassButton("没送到，再试一次", { vm.retryOutbox(id) }) }
-                            }
-                        }
-                    }
-                    item {
-                        if (state.connectivity.linkState == LinkState.MAC_OFFLINE)
-                            Hint("更早记录存于 Mac 本地 · Mac 在线后可继续加载", Modifier.panel(20.dp).padding(10.dp))
-                        else if (d.hasMoreOlder && d.messages.any { it.sessionSeq != null })
-                            LivingGlassButton(if (d.loadingOlder) "读取中…" else "加载更早记录", vm::loadOlderChat, enabled = !d.loadingOlder)
-                        else if (d.messages.isEmpty()) Hint("今天想聊点什么？")
-                    }
-                }
-                Composer(draft, { draft = it }, d.sending || d.streamingText.isNotEmpty(), vm::abortChat, vm::openShutter) {
-                    vm.sendMessage(draft); draft = ""
-                }
-            }
-        }
-    }
-    if (d.shutterActive) ShutterMistOverlay(d, vm)
-    if (d.voiceActive) VoiceCompanionOverlay(d, vm) { text ->
-        draft = text
-        vm.clearTranscript()
-        vm.setVoiceActive(false)
-        vm.setDetent(DialogueDetent.FULL)
-    }
-    d.provenanceSheet?.let { info ->
-        Sheet("记忆溯源", vm::closeProvenance) {
-            val text = d.messages.find { it.role == "assistant" && it.sessionSeq == info.sessionSeq }?.text.orEmpty()
-            var selected by remember(info) { mutableStateOf<String?>(null) }
-            val highlight = glassColors.lum.copy(.32f)
-            Text(buildAnnotatedString {
-                append(text)
-                info.spans.filter { selected == null || it.sourceId == selected }.forEach {
-                    if (it.start >= 0 && it.end in it.start..text.length)
-                        addStyle(SpanStyle(background = highlight), it.start, it.end)
-                }
-            }, color = glassColors.ink, style = type.voiceM)
-            if (info.litFrom.isEmpty()) Hint("这句话没有引用记忆")
-            info.litFrom.forEach { source ->
-                Column(Modifier.clickable { selected = if (selected == source.id) null else source.id }) { Entry(source) }
-                if (info.canExclude) Chip("这次聊别带这条") { vm.excludeSource(info.sessionSeq, source.id) }
-            }
-            var confirm by remember { mutableStateOf(false) }
-            if (info.canDelete) LivingGlassButton(if (confirm) "确认抹除" else "从记忆中抹除这一句",
-                { if (confirm) vm.deleteMessageMemory(info.sessionSeq) else confirm = true }, danger = true)
-        }
-    }
-}
+/**
+ * The conversation: one pane that stands as a field on Presence, opens over half the page and over all of it.
+ *
+ * @param onFind opens the search over everything; without it the menu of the field does not offer it.
+ */
+@Composable
+internal fun DialogueSheet(state: KinUiState, vm: KinViewModel, chrome: State<Float>, onFind: (() -> Unit)? = null) {
+    val talk = state.dialogue
+    val list = rememberLazyListState()
+    val stage = rememberStage(vm, list)
+    val (reach, ground) = stage
+    val doing = stage.doing
+    val isOpen = talk.detent != DialogueDetent.PEEK
+    val isAloud = stage.ear.phase != null
+    // Closed it is only there on Presence.
+    val isAtHome = state.selectedTab == KinTab.PRESENCE
+    val field = animateFloatAsState(if (isAtHome || isOpen) 1f else 0f, tween(if (isAtHome) 240 else 90), label = "field")
+    val aloud = animateFloatAsState(if (isAloud) 1f else 0f, tween(if (isAloud) 460 else 240), label = "aloud")
+    val strength = remember(reach) { { chrome.value * max(field.value, min(1f, reach.open * 8f)) * (1f - aloud.value) } }
 
-@Composable internal fun IconKey(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, action: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = action), contentAlignment = Alignment.Center) {
-        GlassIcon(icon, glassColors.lum, contentDescription = label)
-    }
-}
-
-@Composable private fun Composer(draft: String, edit: (String) -> Unit, sending: Boolean, stop: () -> Unit,
-    plus: (() -> Unit)? = null, send: () -> Unit) {
-    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (plus != null) IconKey(GlassIcons.Plus, "打开悄悄话", plus)
-        Field(draft, "说一句", Modifier.weight(1f), multi = true, onChange = edit)
-        if (sending) IconKey(GlassIcons.Stop, "停止回复", stop)
-        else IconKey(GlassIcons.Send, "发送") { if (draft.isNotBlank()) send() }
-    }
-}
-
-@Composable private fun ShutterMistOverlay(d: DialogueState, vm: KinViewModel) {
-    var draft by remember { mutableStateOf("") }
-    Sheet("悄悄话", vm::closeShutter, scroll = false) {
-        Hint("悄悄话 · 不会记住 · 仅内存保留")
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().background(Brush.verticalGradient(
-            listOf(glassColors.spec.copy(.08f), glassColors.depth.copy(.5f), glassColors.spec.copy(.12f))), RoundedCornerShape(22.dp)),
-            reverseLayout = true, contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (d.shutterStreaming.isNotBlank()) item { Words(d.shutterStreaming, style = type.voiceM) }
-            items(d.shutterMessages.asReversed()) { turn ->
-                Words((if (turn.role == "user") "小光  " else "Kin  ") + turn.text, style = type.voiceM)
-            }
-        }
-        Composer(draft, { draft = it }, d.shutterSending, vm::abortChat) { vm.sendWhisper(draft); draft = "" }
-    }
-}
-
-@Composable private fun VoiceCompanionOverlay(d: DialogueState, vm: KinViewModel, compose: (String) -> Unit) {
-    val permissions = Permissions.current
+    KeepsUp(state, vm, stage, aloud)
+    GoesBack(talk, vm, stage)
+    val isRaised by remember(reach) { derivedStateOf { reach.open > 0f } }
+    if (isOpen || isRaised) Spacer(Modifier.fillMaxSize().pointerInput(stage) { detectTapGestures { stage.down() } }.clearAndSetSemantics { })
+    Conversation(state, vm, stage, list, strength, onFind)
+    val showsAloud by remember { derivedStateOf { aloud.value > 0.01f } }
+    if (isAloud || showsAloud) AloudLayer(stage.ear, isAtHome, { aloud.value }, stage.ear::end)
+    SmallPane(doing.small, talk.recalled?.memories.orEmpty(), doing) { doing.small = null }
     val notices = Notices.current
-    fun close() {
-        if (d.voiceRecording) vm.recordVoice(false)
-        vm.clearSpeech()
-        vm.setVoiceActive(false)
+    Speech(talk.speech, doing::hasRead) { notices.show("没放出声音，再试一次") }
+}
+
+/** Everything of the conversation that lasts longer than one picture of it. */
+private class Stage(
+    val reach: Reach, val ground: Ground, val letter: Letter, val flight: Flight, val mist: Mist, val ear: Ear, val doing: Talk,
+    val whispers: Whispers, val seen: Seen, val sayings: Sayings, val down: () -> Unit,
+) {
+    operator fun component1() = reach
+    operator fun component2() = ground
+}
+
+@Composable
+private fun rememberStage(vm: KinViewModel, list: LazyListState): Stage {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
+    val density = LocalDensity.current
+    val shell = LocalShellSpace.current
+    val keyboard = WindowInsets.ime
+    val notices = Notices.current
+    val haptics = rememberLivingGlassHaptics()
+    val focus = LocalFocusManager.current
+    val isReduced = LocalReducedMotion.current
+    val permissions = Permissions.current
+    val letter = rememberLetter()
+    val reach = remember(list) { Reach(scope, list) }
+    val ground = remember(reach, density, keyboard, shell) { Ground(reach, density, keyboard, shell) }
+    val flight = remember { Flight() }
+    val ear = remember(vm) { Ear(voiceOf(vm), scope) { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED } }
+    val doing = remember(vm) { Talk(vm, scope, context, notices, haptics, letter, flight, ear) }
+    val mist = remember { Mist() }
+    val whispers = remember { Whispers() }
+    val seen = remember { Seen() }
+    val sayings = remember { Sayings() }
+    fun land(at: DialogueDetent) {
+        // Below the whole screen there is no room for a keyboard.
+        if (at != DialogueDetent.FULL) focus.clearFocus()
+        vm.setDetent(at)
+        if (at == DialogueDetent.PEEK) {
+            doing.putOut()
+            // What was whispered does not wait behind a closed pane.
+            if (vm.state.value.dialogue.shutterActive) vm.closeShutter()
+        }
     }
-    Sheet("语音陪伴", ::close) {
-        GlassBeadCanvas(Modifier.size(168.dp).align(Alignment.CenterHorizontally), rimAngleDeg = Rim.current,
-            beadOpen = FloatSource { if (d.voiceRecording) 1f else .15f }) {
-            GlassIcon(if (d.voiceRecording) GlassIcons.Stop else GlassIcons.Voice, glassColors.spec, Modifier.size(42.dp))
+    SideEffect {
+        reach.isReduced = isReduced
+        flight.isReduced = isReduced
+        reach.density = density.density
+        reach.onLand = {
+            haptics.tick()
+            land(it)
         }
-        LivingGlassButton(if (d.voiceRecording) "结束录音" else "开始录音",
-            { if (d.voiceRecording) vm.recordVoice(false) else permissions.microphone() },
-            Modifier.fillMaxWidth(), GlassButtonStyle.SOLID)
-        d.voiceTranscript?.let {
-            Words(it, style = type.voiceM)
-            Chip("带回对话编辑", enabled = !d.voiceRecording) { compose(it) }
+        ear.askForMicrophone = permissions.microphone
+        ear.onHeard = letter::add
+        ear.onTrouble = { notices.show(it) }
+    }
+    return remember(reach, ground, vm) { Stage(reach, ground, letter, flight, mist, ear, doing, whispers, seen, sayings) { land(DialogueDetent.PEEK) } }
+}
+
+/** The pane follows what the rest of the app wants of it, and tells the page how far it has come. */
+@Composable
+private fun KeepsUp(state: KinUiState, vm: KinViewModel, stage: Stage, aloud: State<Float>) {
+    val talk = state.dialogue
+    val (reach, ground) = stage
+    val shell = LocalShellState.current
+    val density = LocalDensity.current.density
+    val isReduced = LocalReducedMotion.current
+    val focus = LocalFocusManager.current
+    LaunchedEffect(talk.detent, reach) {
+        if (reach.detent != talk.detent) reach.go(talk.detent)
+        if (talk.detent == DialogueDetent.PEEK) focus.clearFocus()
+    }
+    LaunchedEffect(reach, shell) { snapshotFlow { max(min(1f, reach.open * 2.4f), aloud.value) }.collect { shell.talk = it } }
+
+    // The glass clouds over and clears again, whoever asked for it.
+    LaunchedEffect(talk.shutterActive) {
+        val isOn = talk.shutterActive
+        if (isOn == stage.mist.isOn) return@LaunchedEffect
+        val key = Offset(ground.right - (if (isOn) 72f else 132f) * density, ground.headTop + 39f * density)
+        val now = System.currentTimeMillis()
+        if (isOn) {
+            stage.doing.putOut()
+            stage.whispers.begin(now)
+        } else {
+            stage.letter.forgetWhisper()
+            launch { stage.whispers.evaporate(now, isReduced) }
         }
-        d.messages.lastOrNull { it.role == "assistant" }?.let { turn ->
-            LivingGlassButton("朗读回复", { vm.speak(turn.text) }, enabled = !d.voiceRecording)
+        stage.letter.isWhisper = isOn
+        stage.mist.drift(isOn, key, ground.pane, density, isReduced)
+    }
+
+    // What another page brings up waits in the field: sent as it is, or with a few words.
+    LaunchedEffect(talk.broughtUp) {
+        val what = talk.broughtUp ?: return@LaunchedEffect
+        stage.letter.along = aThought(what)
+        vm.taken()
+    }
+
+    LaunchedEffect(ground, stage.doing.small == null) { ground.keepStill(stage.doing.small != null) }
+    LifecycleStartEffect(stage) {
+        onStopOrDispose {
+            // Without somebody looking there are no pictures to fade in: it goes at once.
+            stage.letter.forgetWhisper()
+            stage.whispers.vanish(System.currentTimeMillis())
+            stage.sayings.forget()
         }
-        if (d.voicePendingList.isNotEmpty()) Heading("留在手机上的录音")
-        d.voicePendingList.forEach { item ->
-            Hint("${timeAt(item.createdAtMs)} · ${item.durationMs / 1000.0} 秒")
-            Strip {
-                Chip("重新转写") { vm.hear(item.id) }
-                Chip("删除录音") { vm.deleteVoicePending(item.id) }
+    }
+    // Above and below, for the clock and the keys of the phone.
+    fun isPaleAt(y: Float) = reach.past > 0.9f && stage.mist.isPale(Offset(ground.screen.width / 2f, y))
+    val isPaleAbove by remember(stage) { derivedStateOf { isPaleAt(0f) } }
+    val isPaleBelow by remember(stage) { derivedStateOf { isPaleAt(ground.screen.height.toFloat()) } }
+    if (isPaleAbove) InkOfTheSystem(isAbove = true)
+    if (isPaleBelow) InkOfTheSystem(isAbove = false)
+
+    // Somebody wants to talk aloud, from the dock, from her bead, or from the lock screen.
+    LaunchedEffect(talk.voiceActive) { if (talk.voiceActive) stage.ear.begin() else stage.ear.isOver() }
+    // The question of the system whether she may listen lies over the app for a while.
+    val wasAway = remember { booleanArrayOf(false) }
+    LifecycleResumeEffect(stage) {
+        if (wasAway[0]) stage.ear.askedInVain()
+        wasAway[0] = false
+        onPauseOrDispose { wasAway[0] = true }
+    }
+    val notices = Notices.current
+    // What was told once the pane was down has been seen as soon as it is up.
+    val told = remember { longArrayOf(0) }
+    LaunchedEffect(talk.detent == DialogueDetent.PEEK) {
+        if (talk.detent != DialogueDetent.PEEK) notices.dismiss(told[0])
+    }
+    val wasAloud = remember { booleanArrayOf(false) }
+    LaunchedEffect(stage.ear.phase == null) {
+        val isOver = stage.ear.phase == null
+        if (!isOver) focus.clearFocus()
+        if (isOver && wasAloud[0] && stage.ear.yours.isNotEmpty() && talk.detent == DialogueDetent.PEEK) {
+            told[0] = notices.offer("刚才说的都在对话里", "看看") { vm.setDetent(DialogueDetent.HALF) }
+        }
+        wasAloud[0] = !isOver
+    }
+    // She answers while the pane is down.
+    val wasSending = remember { booleanArrayOf(false) }
+    val latest by rememberUpdatedState(talk)
+    LaunchedEffect(talk.sending) {
+        val isOver = wasSending[0] && !talk.sending
+        wasSending[0] = talk.sending
+        // The answer is written down a moment after its last letter.
+        if (!isOver || withTimeoutOrNull(2_500) { snapshotFlow { latest.messages.lastOrNull()?.role }.first { it == "assistant" } } == null) return@LaunchedEffect
+        if (latest.detent == DialogueDetent.PEEK && stage.ear.phase == null) {
+            told[0] = notices.offer("Kin 回你了", "看看") { vm.setDetent(DialogueDetent.HALF) }
+        }
+    }
+    // What can go along with the words is read once, when there is somebody to take it.
+    val hasAround = remember { booleanArrayOf(false) }
+    LaunchedEffect(talk.detent, state.connectivity.linkState) {
+        if (talk.detent == DialogueDetent.PEEK || state.connectivity.linkState != LinkState.ONLINE || hasAround[0]) return@LaunchedEffect
+        delay(700)
+        hasAround[0] = true
+        vm.talk.readAround()
+    }
+}
+
+/** The clock and the keys of the phone stand on pale glass as well; each changes its ink when the mist passes it. */
+@Composable
+private fun InkOfTheSystem(isAbove: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val bars = view.context.window?.let { WindowCompat.getInsetsController(it, view) }
+        fun write(isDark: Boolean) {
+            if (isAbove) bars?.isAppearanceLightStatusBars = isDark else bars?.isAppearanceLightNavigationBars = isDark
+        }
+        write(isDark = true)
+        onDispose { write(isDark = false) }
+    }
+}
+
+private val Context.window: Window?
+    get() = generateSequence(this) { (it as? ContextWrapper)?.baseContext }.firstNotNullOfOrNull { (it as? Activity)?.window }
+
+/** Back closes what lies on top first; the pane itself goes with the finger. */
+@Composable
+private fun GoesBack(talk: DialogueState, vm: KinViewModel, stage: Stage) {
+    val reach = stage.reach
+    PredictiveBackHandler(talk.detent != DialogueDetent.PEEK) { steps ->
+        try {
+            steps.collect { reach.hint(it.progress) }
+            stage.down()
+        } catch (stays: CancellationException) {
+            reach.go(reach.detent)
+            throw stays
+        }
+    }
+    BackHandler(talk.shutterActive) { vm.closeShutter() }
+    BackHandler(stage.ear.hearing == Hearing.LISTENS) { stage.ear.drop() }
+}
+
+@Composable
+private fun Conversation(
+    state: KinUiState, vm: KinViewModel, stage: Stage, list: LazyListState, strength: () -> Float, onFind: (() -> Unit)?,
+) {
+    val talk = state.dialogue
+    val (reach, ground) = stage
+    val doing = stage.doing
+    val letter = stage.letter
+    val menus = LocalMenus.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val now by rememberUpdatedState(state)
+    val zone = remember { ZoneId.systemDefault() }
+    val date = LocalDate.now(zone)
+    val today = remember(date) { date }
+    val isOpen = talk.detent != DialogueDetent.PEEK
+
+    val isReached = state.connectivity.linkState == LinkState.ONLINE || talk.streamingText.isNotEmpty()
+    val said = remember(talk.messages, talk.sending, talk.doing, isReached) { rowsOf(talk, isReached, zone, stage.sayings::of) }
+    val whispered = remember(talk.shutterMessages, talk.shutterStreaming, talk.shutterSending) {
+        whispersOf(talk.shutterMessages, talk.shutterStreaming, talk.shutterSending)
+    }
+    if (talk.shutterActive) SideEffect {
+        stage.whispers.hear(whispered)
+        stage.whispers.under = said.lastOrNull()?.key
+    }
+    val rows = remember(said, stage.whispers.rows, stage.whispers.gone) { (said.withTraces(stage.whispers.gone) + stage.whispers.rows).toImmutableList() }
+    val before = rememberBefore(state, vm)
+    val leftOver = rememberLeftOver(talk, vm, stage.ear)
+    SideEffect {
+        doing.placeOf = { row ->
+            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == row.key }
+            val low = ground.fieldTop - with(density) { 4.dp.toPx() } - (item?.offset ?: 0)
+            Rect(ground.pane.left, low - (item?.size ?: 0), ground.pane.right, low - with(density) { Gap.toPx() })
+        }
+    }
+    val isThere by remember(strength) { derivedStateOf { strength() > 0.01f } }
+    val next = doing.next(talk)
+    val canBring = remember(state.shelf, state.work, state.memory.elsewhere, onFind) { linesToBring(state, {}, onFind).isNotEmpty() }
+    // Beside her bead, or in large letters, there is only room for the shorter one.
+    val isTight = talk.detent == DialogueDetent.FULL || density.fontScale > 1.1f
+    val says = when {
+        !talk.shutterActive -> Words.chatSays(talk.sending && isReached, state.connectivity)
+        isTight -> "说完就散"
+        else -> "悄悄话，说完就散"
+    }
+    val corner = RoundedCornerShape(32.dp)
+    TalkPane(
+        ground, reach, isThere, isPulled = stage.ear.phase == null, strength,
+        mist = { MistLayer(stage.mist, Modifier.fillMaxSize().clip(corner)) },
+        head = {
+            InkFor(stage.mist) {
+                TalkHead(
+                    reach, says, talk.shutterActive, onGrip = { reach.onLand(it) }, onClear = vm::closeShutter,
+                    onMore = { menus.open("这段对话", linesOfTheTalk(now, { whisper(vm, now.dialogue.detent) }, doing::bring, vm::setDetent)) },
+                    onDown = stage.down,
+                )
             }
-        }
-        DisposableEffect(d.speech) {
-            val player = d.speech?.let { audio ->
-                MediaPlayer().apply {
-                    fun fail() { notices.show("无法播放这条回复"); vm.clearSpeech() }
-                    runCatching {
-                        require(audio.base64)
-                        val bytes = Base64.getMimeDecoder().decode(audio.content.substringAfter("base64,"))
-                        setDataSource(object : MediaDataSource() {
-                            override fun getSize() = bytes.size.toLong()
-                            override fun close() = Unit
-                            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                                if (position < 0 || position >= bytes.size) return -1
-                                val count = minOf(size, bytes.size - position.toInt())
-                                bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
-                                return count
-                            }
-                        })
-                        setOnPreparedListener { it.start() }
-                        setOnCompletionListener { vm.clearSpeech() }
-                        setOnErrorListener { _, _, _ -> fail(); true }
-                        prepareAsync()
-                    }.onFailure { fail() }
-                }
+        },
+        talk = {
+            Transcript(
+                rows, list, ground, reach, before.value, today, { doing.sideOf(it, talk) }, stage.flight, stage.mist, doing, stage.seen, stage.whispers,
+                isOpen, before.ask,
+            )
+        },
+        field = {
+            InkFor(stage.mist) {
+                Composer(
+                    letter, next, stage.ear.hearing, leftOver, canBring, { reach.open }, { stage.flight.isInTheField }, onFocus = {
+                        ground.isWrittenIn()
+                        vm.setDetent(DialogueDetent.FULL)
+                    },
+                    onPlus = { if (stage.ear.hearing != null) stage.ear.drop() else menus.open("带上点什么", linesToBring(now, doing::bring, onFind)) },
+                    onListen = { if (stage.ear.hearing == null) stage.ear.listen() else stage.ear.finish() }, onNext = { doing.press(doing.next(now.dialogue)) },
+                )
             }
-            onDispose { player?.release() }
+        },
+        newest = { ToNewest(list, stage.seen.unseen, doing.isAnswering(talk)) { scope.launch { list.goToNewest() } } },
+        flight = { FlightLayer(stage.flight, ground) },
+    )
+}
+
+/** Off the record at the height one has: only a conversation that is closed opens for it. */
+private fun whisper(vm: KinViewModel, detent: DialogueDetent) {
+    vm.openShutter()
+    vm.setDetent(if (detent == DialogueDetent.PEEK) DialogueDetent.HALF else detent)
+}
+
+/** From far away the last bit is enough to see where one is going. */
+private suspend fun LazyListState.goToNewest() {
+    if (firstVisibleItemIndex > 6) scrollToItem(5)
+    animateScrollToItem(0)
+}
+
+/** What there is before the first thing on the phone, and how to get it. */
+private class Older(val value: Before, val ask: () -> Unit)
+
+@Composable
+private fun rememberBefore(state: KinUiState, vm: KinViewModel): Older {
+    val talk = state.dialogue
+    var hasFailed by remember { mutableStateOf(false) }
+    val first = talk.messages.firstOrNull()?.id
+    val asked = remember { arrayOfNulls<String>(1) }
+    LaunchedEffect(talk.loadingOlder) {
+        if (talk.loadingOlder) asked[0] = first
+        else {
+            hasFailed = asked[0] != null && asked[0] == first && talk.hasMoreOlder
+            asked[0] = null
         }
+    }
+    val value = when {
+        !talk.hasMoreOlder || talk.messages.none { it.sessionSeq != null } -> Before.NOTHING
+        talk.loadingOlder -> Before.READS
+        state.connectivity.linkState != LinkState.ONLINE -> Before.ASLEEP
+        hasFailed -> Before.FAILED
+        else -> Before.MORE
+    }
+    return Older(value) { if (value == Before.MORE || value == Before.FAILED) vm.loadOlderChat() }
+}
+
+/** What was recorded and not written down yet, one after the other. */
+@Composable
+private fun rememberLeftOver(talk: DialogueState, vm: KinViewModel, ear: Ear): LeftOver? {
+    val notices = Notices.current
+    val leaves = remember { mutableStateListOf<String>() }
+    val one = talk.voicePendingList.filter { it.id !in leaves }.minByOrNull { it.createdAtMs } ?: return null
+    if (ear.isBusy) return null
+    return LeftOver("${Words.sayWhen(one.createdAtMs, System.currentTimeMillis())}说的，还没写下来", { ear.again(one.id) }) {
+        leaves += one.id
+        // The only copy there is: it goes when nobody wants it back.
+        notices.offer("录音删掉了", onGone = { vm.deleteVoicePending(one.id) }) { leaves -= one.id }
     }
 }

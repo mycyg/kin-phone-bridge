@@ -1,0 +1,39 @@
+{
+ "preset": "balanced",
+ "interactionSettleSeconds": 18,
+ "idleMinMinutes": 25,
+ "idleMaxMinutes": 90,
+ "idleQuietMinutes": 180,
+ "coalesceDelivery": true,
+ "enrichmentSettleMinutes": 15,
+ "concernStaleDays": 7,
+ "presets": {
+  "active": {
+   "interactionSettleSeconds": 10,
+   "idleMinMinutes": 15,
+   "idleMaxMinutes": 45,
+   "idleQuietMinutes": 120,
+   "coalesceDelivery": true,
+   "enrichmentSettleMinutes": 10,
+   "concernStaleDays": 5
+  },
+  "balanced": {
+   "interactionSettleSeconds": 18,
+   "idleMinMinutes": 25,
+   "idleMaxMinutes": 90,
+   "idleQuietMinutes": 180,
+   "coalesceDelivery": true,
+   "enrichmentSettleMinutes": 15,
+   "concernStaleDays": 7
+  },
+  "saver": {
+   "interactionSettleSeconds": 30,
+   "idleMinMinutes": 60,
+   "idleMaxMinutes": 180,
+   "idleQuietMinutes": 360,
+   "coalesceDelivery": true,
+   "enrichmentSettleMinutes": 30,
+   "concernStaleDays": 14
+  }
+ }
+}

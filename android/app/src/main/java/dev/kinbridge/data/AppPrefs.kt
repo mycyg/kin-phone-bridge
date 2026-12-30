@@ -165,7 +165,12 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         set(value) = prefs.edit().putString("saved_toy_name", value).apply()
 
     var blacklistedPackages: Set<String>
-        get() = prefs.getStringSet("blacklisted_packages", DEFAULT_PRIVACY_BLACKLIST).orEmpty().toSet()
+        get() {
+            val saved = prefs.getStringSet("blacklisted_packages", null) ?: return DEFAULT_PRIVACY_BLACKLIST
+            if (saved != SANDBOX_DEFAULT) return saved.toSet()
+            blacklistedPackages = DEFAULT_PRIVACY_BLACKLIST
+            return DEFAULT_PRIVACY_BLACKLIST
+        }
         set(value) = prefs.edit().putStringSet("blacklisted_packages", value.toSet()).apply()
 
     var lastTelemetrySyncMs: Long
@@ -267,11 +272,23 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         get() = prefs.getLong("keep_alive_confirmed_at_ms", 0L)
         set(value) = prefs.edit().putLong("keep_alive_confirmed_at_ms", value).apply()
 
-    fun isConfigured(): Boolean = baseUrl.startsWith("https://") && phoneToken.length >= MIN_PHONE_TOKEN_LENGTH
+    fun isConfigured(): Boolean = baseUrl.startsWith("https://") && phoneToken.trim().length >= MIN_PHONE_TOKEN_LENGTH
 
     companion object {
         const val MIN_PHONE_TOKEN_LENGTH = 24
         const val DEFAULT_COMPANION_FEATURE_ENABLED = false
+
+        private val SANDBOX_DEFAULT = setOf(
+            "com.paypal.android.p2pmobile",
+            "com.revolut.revolut",
+            "com.chase.sig.android",
+            "com.bankofamerica.cashpromobile",
+            "com.barclays.android.barclaysmobilebanking",
+            "com.monzo.android",
+            "com.x8bit.bitwarden",
+            "com.onepassword.android",
+            "keepass2android.keepass2android",
+        )
 
         val DEFAULT_PRIVACY_BLACKLIST: Set<String> = setOf(
             "com.eg.android.AlipayGphone",

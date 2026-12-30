@@ -2,14 +2,13 @@ package dev.kinbridge.ui.scene
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
-import android.util.Log
-import androidx.compose.runtime.DisposableEffect
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -76,6 +77,7 @@ import dev.kinbridge.ui.theme.LocalSurfaceMode
 import dev.kinbridge.ui.theme.OklchColorMath
 import dev.kinbridge.ui.theme.SurfaceMode
 import dev.kinbridge.ui.theme.Vec3
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -89,6 +91,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -112,7 +115,12 @@ data class MoonDisc(
     }
 }
 
-/** One pane of glass over the scene, in px of the composition root. */
+/**
+ * One pane of glass over the scene, in px of the composition root.
+ *
+ * @property edge for a veil: over how many px it grows dense, from its upper edge down.
+ * @property speed how fast it moved down when it was last seen, at [movedAt], in px a second.
+ */
 @Immutable
 internal data class GlassPane(
     val left: Float,
@@ -120,7 +128,48 @@ internal data class GlassPane(
     val width: Float,
     val height: Float,
     val radius: Float,
-)
+    val body: GlassBody = GlassBody.Card,
+    val strength: FloatSource = FloatSource { 1f },
+    val edge: Float = 0f,
+    val speed: Float = 0f,
+    val movedAt: Long = 0L,
+) {
+    /** How far it will have moved when a picture that is begun at [now] is seen. */
+    fun lead(now: Long): Float = if (speed != 0f && now - movedAt < STILL_MOVING_NANOS) speed * PICTURE_SECONDS else 0f
+
+    private companion object {
+        const val STILL_MOVING_NANOS = 70_000_000L
+
+        /** From here to the screen the place needs about two frames. */
+        const val PICTURE_SECONDS = 0.035f
+    }
+}
+
+/**
+ * How dense a pane is, 0..1, and how far out of focus the place lies behind it.
+ *
+ * @property isVeil out of focus and nothing else: for glass that moves and has its edge painted over it.
+ * The place is drawn on a surface of its own and comes up to a tenth of a second later, so an edge there
+ * would trail behind.
+ */
+@Immutable
+data class GlassBody(val density: Float, val blur: Float, val isVeil: Boolean = false) {
+    companion object {
+        /** Under a pane from below. */
+        val Veil: GlassBody = GlassBody(0f, 3.4f, isVeil = true)
+
+        /** A veil begins thin and is whole this far below its upper edge. The pane itself is denser there. */
+        val VeilEdge: Dp = 112.dp
+
+        val Card: GlassBody = GlassBody(0.40f, 2.6f)
+
+        /** The dock and the field: a little denser, since one always has to find them. */
+        val Shell: GlassBody = GlassBody(0.46f, 2.8f)
+
+        /** Under a few words that stand on the place itself. */
+        val Breath: GlassBody = GlassBody(0.34f, 2.7f)
+    }
+}
 
 /** Where the bead is, in px of the composition root. */
 @Immutable
@@ -149,16 +198,39 @@ class GlassSceneState {
             frameClock?.requestFrame()
         }
     private var spot by mutableStateOf<GlassBeadSpot?>(null)
+
+    /** Where she was last, large. She comes back there. */
+    internal var beadHome: GlassBeadSpot? = null
+        private set
     internal var bead: GlassBeadSpot?
         get() = spot
         set(value) {
             if (spot == value) return
             spot = value
+            if (value != null) beadHome = value
             frameClock?.requestFrame()
         }
 
     /** Read once per frame, while the layer is updated. */
     internal var beadOpen by mutableStateOf(FloatSource { 0f })
+
+    /** How much of the large bead is there, 0..1; it goes while she travels to the dock. */
+    var beadStrength by mutableStateOf(FloatSource { 1f })
+
+    /** How much of what is written in her can be seen: she brings it along when she comes home. */
+    var beadWords by mutableStateOf(FloatSource { 1f })
+
+    /** A small picture of the place as it looks now, for her bead beside the dock. Null while nothing can draw one. */
+    var portrait by mutableStateOf<ImageBitmap?>(null)
+        internal set
+
+    /** A page lies over the place: it goes softly out of focus. */
+    var isBehindAPage: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            frameClock?.requestFrame()
+        }
 
     internal fun put(key: Any, pane: GlassPane) {
         if (panes[key] == pane) return
@@ -175,13 +247,27 @@ class GlassSceneState {
         frameClock?.requestFrame()
     }
 
-    /** Fills [rects] (left, top, width, height) and [radii], times [scale]. Returns how many. */
-    internal fun writePanes(scale: Float, rects: FloatArray, radii: FloatArray): Int {
+    /**
+     * Fills [rects] (left, top, width, height) and [radii], times [scale], and into [bodies] density,
+     * blur and strength. A density below zero is a veil and says how wide its edge is. Returns how many
+     * there are.
+     */
+    internal fun writePanes(scale: Float, rects: FloatArray, radii: FloatArray, bodies: FloatArray? = null): Int {
         var n = 0
+        val now = System.nanoTime()
         for (pane in ordered) {
             if (n == radii.size) break
+            val strength = pane.strength.get()
+            if (strength < 0.012f) continue
+            val lead = if (pane.body.isVeil) pane.lead(now) else 0f
+            if (bodies != null) {
+                bodies[n * 3] = if (pane.body.isVeil) -(pane.edge + abs(lead)) * scale else pane.body.density
+                bodies[n * 3 + 1] = pane.body.blur
+                bodies[n * 3 + 2] = strength
+            }
             rects[n * 4] = (pane.left - origin.x) * scale
-            rects[n * 4 + 1] = (pane.top - origin.y) * scale
+            // While it hurries, the veil keeps a little behind the edge, whichever way it goes.
+            rects[n * 4 + 1] = (pane.top + lead + abs(lead) * VEIL_SHYNESS - origin.y) * scale
             rects[n * 4 + 2] = pane.width * scale
             rects[n * 4 + 3] = pane.height * scale
             radii[n] = pane.radius * scale
@@ -208,17 +294,26 @@ class GlassSceneState {
 @Composable
 fun rememberGlassSceneState(): GlassSceneState = remember { GlassSceneState() }
 
-/** Tells [state] that a pane of glass with this [cornerRadius] lies here. */
-fun Modifier.glassPane(state: GlassSceneState, cornerRadius: Dp): Modifier =
-    this then GlassPaneElement(state, cornerRadius)
+/**
+ * Tells [state] that a pane of glass with this [cornerRadius] lies here.
+ *
+ * @param strength how much of the glass is there, 0..1. Read for every frame of the place, so that glass can come and go.
+ */
+fun Modifier.glassPane(
+    state: GlassSceneState, cornerRadius: Dp, body: GlassBody = GlassBody.Card, strength: FloatSource = Whole,
+): Modifier = this then GlassPaneElement(state, cornerRadius, body, strength)
+
+private val Whole = FloatSource { 1f }
 
 private data class GlassPaneElement(
     val state: GlassSceneState,
     val cornerRadius: Dp,
+    val body: GlassBody,
+    val strength: FloatSource,
 ) : ModifierNodeElement<GlassPaneNode>() {
-    override fun create(): GlassPaneNode = GlassPaneNode(state, cornerRadius)
+    override fun create(): GlassPaneNode = GlassPaneNode(state, cornerRadius, body, strength)
 
-    override fun update(node: GlassPaneNode) = node.update(state, cornerRadius)
+    override fun update(node: GlassPaneNode) = node.update(state, cornerRadius, body, strength)
 
     override fun InspectorInfo.inspectableProperties() {
         name = "glassPane"
@@ -229,25 +324,49 @@ private data class GlassPaneElement(
 private class GlassPaneNode(
     private var state: GlassSceneState,
     private var cornerRadius: Dp,
+    private var body: GlassBody,
+    private var strength: FloatSource,
 ) : Modifier.Node(), GlobalPositionAwareModifierNode {
     private var last: LayoutCoordinates? = null
+    private var top = 0f
+    private var speed = 0f
+    private var movedAt = 0L
 
-    fun update(newState: GlassSceneState, newRadius: Dp) {
+    fun update(newState: GlassSceneState, newRadius: Dp, newBody: GlassBody, newStrength: FloatSource) {
         if (newState !== state) state.remove(this)
         state = newState
         cornerRadius = newRadius
-        val placed = last
-        if (placed != null && placed.isAttached) onGloballyPositioned(placed)
+        body = newBody
+        strength = newStrength
+        if (!isAttached) return
+        // Another kind of glass often comes with another size, and that is known only when this frame is laid out.
+        coroutineScope.launch {
+            withFrameNanos { }
+            last?.takeIf { it.isAttached }?.let(::onGloballyPositioned)
+        }
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         last = coordinates
         val at = coordinates.positionInRoot()
-        val radius = with(requireDensity()) { cornerRadius.toPx() }
+        val density = requireDensity()
+        val radius = with(density) { cornerRadius.toPx() }
+        val edge = if (body.isVeil) with(density) { GlassBody.VeilEdge.toPx() } else 0f
+        if (body.isVeil) watch(at.y)
         state.put(
             this,
-            GlassPane(at.x, at.y, coordinates.size.width.toFloat(), coordinates.size.height.toFloat(), radius),
+            GlassPane(at.x, at.y, coordinates.size.width.toFloat(), coordinates.size.height.toFloat(), radius, body, strength, edge, speed, movedAt),
         )
+    }
+
+    private fun watch(newTop: Float) {
+        val now = System.nanoTime()
+        val seconds = (now - movedAt) / 1e9f
+        // One frame may be laid out twice.
+        if (seconds < 0.004f) return
+        speed = if (seconds < 0.1f) (newTop - top) / seconds else 0f
+        top = newTop
+        movedAt = now
     }
 
     override fun onDetach() {
@@ -255,6 +374,8 @@ private class GlassPaneNode(
         state.remove(this)
     }
 }
+
+private const val VEIL_SHYNESS = 1.2f
 
 enum class BackdropBackend { AUTO_GLES3, AGSL_ONLY, SOFTWARE_FALLBACK }
 
@@ -299,8 +420,6 @@ fun LivingSceneBackdrop(
         CompositionLocalProvider(LocalSurfaceMode provides mode) { content() }
     }
 }
-
-// ---- From one place to another -----------------------------------------------------------------------
 
 @Stable
 private class PlateCrossfade {
@@ -353,8 +472,6 @@ private fun rememberPlateCrossfade(
     }
     return fade
 }
-
-// ---- API 33 and up: two runtime shaders ----------------------------------------------------------------
 
 private const val FULL_SCALE = 0.65f
 private const val REDUCED_SCALE = 0.50f
@@ -594,8 +711,6 @@ private class PlateProgram {
         }
     }
 }
-
-// ---- API 29 to 32: lit on a worker thread --------------------------------------------------------------
 
 private const val BLUR_TIER_PARTICLES = 45
 private const val SOFTWARE_TIER_PARTICLES = 20
@@ -975,8 +1090,6 @@ private object LitPlateRenderer {
         }
     }
 }
-
-// ---- What falls, without shaders -----------------------------------------------------------------------
 
 /**
  * Rain and snow for phones without runtime shaders. Every particle is a fixed set of numbers and its

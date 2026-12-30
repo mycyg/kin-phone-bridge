@@ -56,8 +56,8 @@ class DaylightBandAndStateTest {
         assertNull(s.presence.owner.load)
         assertEquals(30, s.presence.owner.company?.value)
         assertEquals(listOf("review","daily","enrichment","preparation","contact","wander"), s.presence.nextThinks.map { it.kind })
-        assertEquals("现在", s.presence.nextThinks.first().countdown)
-        assertEquals("5秒后", s.presence.nextThinks.last().countdown)
+        assertEquals("马上", s.presence.nextThinks.first().countdown)
+        assertEquals("马上", s.presence.nextThinks.last().countdown)
         assertFalse(s.withSection("owner-state", payload("""{"doNotReadToday":false}"""), 0).presence.owner.doNotReadToday)
     }
 
@@ -112,11 +112,11 @@ class DaylightBandAndStateTest {
         val today = day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         val s = initial.withSection("calendar7d", payload("""{"days":[
             {"date":"2026-02-01","marks":["今天"]},{"date":"2026-02-02","marks":["明天"]}]}"""), today)
-            .withSection("work/output", payload("""{"output":"前半","nextCursor":"more"}"""), 0)
+            .withSection("work/output", payload("""{"runId":"r","text":"前半","codePoints":4,"nextOffset":2}"""), 0, mapOf("runId" to "r", "offset" to "0"))
         assertEquals("今天", s.almanac.marks.single().text)
         assertEquals(listOf("今天", "2月2日 · 明天"), s.presence.nextUp.map { it.title })
-        assertEquals("more", s.studio.outputCursor)
-        val end = s.withSection("work/output", payload("""{"output":"后半"}"""), 0, mapOf("cursor" to "more"))
+        assertEquals("2", s.studio.outputCursor)
+        val end = s.withSection("work/output", payload("""{"runId":"r","text":"后半","codePoints":4}"""), 0, mapOf("runId" to "r", "offset" to "2"))
         assertEquals(listOf("前半", "后半"), end.studio.outputPages.map { it.text })
         assertNull(end.studio.outputCursor)
     }

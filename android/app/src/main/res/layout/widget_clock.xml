@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- As large as the bead around it, whatever size the other words are read in. -->
 <TextClock xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_clock"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
+    android:fontFamily="serif"
     android:format12Hour="h:mm"
     android:format24Hour="HH:mm"
-    android:textColor="#FFF8F5EF"
-    android:textSize="19sp" />
+    android:gravity="center"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:shadowColor="#99000000"
+    android:shadowRadius="9"
+    android:textColor="#FFFBFAF4"
+    android:textSize="26dp"
+    tools:ignore="SpUsage" />

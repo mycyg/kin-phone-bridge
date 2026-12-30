@@ -1,0 +1,51 @@
+{
+ "people": [
+  {
+   "id": "person:person_a",
+   "name": "Alex",
+   "role": "owner",
+   "proactive": true,
+   "accounts": {
+    "wechat": "@alex_van",
+    "feishu": "U_ALEX_01"
+   },
+   "nicknames": [
+    "你"
+   ]
+  },
+  {
+   "id": "person:maya",
+   "name": "Maya",
+   "role": "contact",
+   "proactive": true,
+   "accounts": {
+    "wechat": "@maya_design",
+    "feishu": "U_MAYA_02"
+   },
+   "nicknames": [
+    "小玛"
+   ]
+  },
+  {
+   "id": "person:liam",
+   "name": "Liam",
+   "role": "contact",
+   "proactive": false,
+   "accounts": {
+    "feishu": "U_LIAM_03"
+   }
+  }
+ ],
+ "groups": [
+  {
+   "id": "group:greenhouse",
+   "name": "温室自动化小组",
+   "chats": {
+    "wechat": "tg_grp_gh",
+    "feishu": "C_GH_AUTO"
+   },
+   "chime": true
+  }
+ ],
+ "strangers": []
+}
