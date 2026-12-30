@@ -163,7 +163,7 @@ private val titles = listOf("她在想什么", "她的此刻", "你的此刻", "
                         Gauge(name, v?.div(100f), v?.toString() ?: "—")
                     }
                 }
-                2 -> OwnerDetail(p.owner, vm) { detail = null; companion() }
+                2 -> OwnerDetail(state, vm) { detail = null; companion() }
                 else -> {
                     Strip {
                         Chip("手作集") { detail = null; days(AlmanacTab.PAGES) }
@@ -202,7 +202,8 @@ private val titles = listOf("她在想什么", "她的此刻", "你的此刻", "
     }
 }
 
-@Composable private fun OwnerDetail(o: OwnerStateUi, vm: KinViewModel, companion: () -> Unit) {
+@Composable private fun OwnerDetail(state: KinUiState, vm: KinViewModel, companion: () -> Unit) {
+    val o = state.presence.owner
     val service by vm.companionState.collectAsStateWithLifecycle()
     OwnerGauges(o)
     Hint(o.reasoning)
@@ -221,6 +222,6 @@ private val titles = listOf("她在想什么", "她的此刻", "你的此刻", "
         Chip("撤销这一项") { vm.clearOwnerCorrection(key) }
         Chip("清除全部修正") { vm.clearOwnerCorrection() }
     }
-    if (service.running || service.liveHrBpm != null)
+    if (state.settings.companionFeatureEnabled && (service.running || service.liveHrBpm != null))
         LivingGlassButton("蓝牙陪伴 · 手表心率", companion, icon = GlassIcons.Heart)
 }

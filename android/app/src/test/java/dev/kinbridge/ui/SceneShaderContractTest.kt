@@ -26,6 +26,16 @@ class SceneShaderContractTest {
     }
 
     @Test fun topDownBandCentresAndCoverage() {
+        for (scene in SceneId.entries) {
+            source(Gl.plate(scene), "p=vec2(q.x,clamp(1.-q.y,halfRow,1.-halfRow)/3.)",
+                "rp=textureLod(uPD,p,0.).r", "swayMask=textureLod(uPD,p+vec2(0.,1./3.),0.).r",
+                "al=textureLod(uPD,p+vec2(0.,2./3.),0.).r")
+        }
+        source(ScenePlateAgsl.SOURCE, "at=plateCoord(fragCoord)", "band=float2(0.0,uPlate.y)",
+            "rp=float(uPD.eval(at).r)", "sway=float(uPD.eval(at+band).r)", "al=float(uPD.eval(at+2.0*band).r)")
+        for ((band, offset) in listOf(0f, 1f / 3f, 2f / 3f).withIndex()) {
+            assertEquals(.5f / 3f + offset, PlateMath.bandV(.5f, band), 1e-6f)
+        }
         for (row in listOf(0, 449, 899)) for (band in 0..2) {
             val y = PlateMath.bandV((row + .5f) / 900f, band)
             assertEquals(row + 900 * band + .5f, y * 2700, .001f)
@@ -93,6 +103,8 @@ class SceneShaderContractTest {
             source(shader, "voidmain()")
         }
         source(Gl.RAYS, "uRayC", "t.a", "uRay.w")
+        source(Gl.COMP, "if(uRain<.30||-g.y<.6)returncol;", "col=mix(col,splash(col,d,g,px.x/uPx,float(i)),K.w)",
+            "keep(K.w*ease(1.2*uPx,mix(6.,4.,pill)*uPx,-d),.132)")
         source(Gl.COMP, "uRain", "uDrops", "uSnow", "uHail", "uMist", "uDust", "uHaze", "uBolt",
             "uCap", "uGlaze", "uFly", "splash(", "hailOn(", "iceUnder(", "flakes(", "agx(", "uRaysT",
             "uBloom", "uL5", "uPrev", "uFade", "uLose", "uRect[9]", "bead(", "refract(", "reflect(",
@@ -107,6 +119,9 @@ class SceneShaderContractTest {
         for (layer in PlateLayer.entries) source(ScenePlateAgsl.SOURCE, "uniformshader${layer.uniform};")
         source(ScenePlateAgsl.SOURCE, "uPW", "uPD.eval(at+band)", "uPD.eval(at+2.0*band)",
             "rp/max(al,0.02)", "uHail", "uDust", "uFly", "uRays")
+        val pane = GlassCompositeAgsl.SOURCE.substringAfter("float3 paneLight(", "").substringBefore("\n}")
+        source("float3 paneLight($pane\n}", "returncapLight(c);")
+        source(GlassCompositeAgsl.SOURCE, "c=mix(c,paneLight(", "returnc*(LUMINANCE_CAP*(1.0-exp(-y/LUMINANCE_CAP))/y)")
         source(GlassCompositeAgsl.SOURCE, "uPane[6]", "uPaneR[6]", "uPane[i]", "uPaneR[i]",
             "uBackdrop.eval(", "LUMINANCE_CAP=0.13", "BEVEL_DP=24.0", "min(36.0,uMaxShift)",
             "uGlaze", "snowCap(", "water(", "beadLight(", "shift*0.92")
@@ -122,6 +137,22 @@ class SceneShaderContractTest {
                 l.bolt, l.mist, l.snowing, l.glaze, l.raining, l.drops, l.cloud, l.fireflies, l.rays?.strength ?: 0.0)
             assertTrue("$scene $slug $alt", values.all { it.isFinite() && it >= 0.0 })
             assertTrue(l.exposure > 0 && l.night in 0.0..1.0)
+            assertTrue("$scene $slug $alt cap=${l.cap}", l.cap in 0.0..1.3)
+            val normalized = listOf(l.dust, l.hail, l.haze, l.bolt, l.mist, l.snowing, l.glaze,
+                l.raining, l.drops, l.cloud, l.fireflies)
+            assertTrue("$scene $slug $alt $normalized", normalized.all { it in 0.0..1.0 })
+            when (slug) {
+                WeatherSlug.CLEAR -> assertTrue(l.cloud < .1 && l.raining + l.snowing + l.dust + l.hail + l.bolt == 0.0)
+                WeatherSlug.STORM_RAIN -> assertTrue(l.raining > .8 && l.drops > .5 && l.cloud > .9)
+                WeatherSlug.THUNDERSTORM_HAIL -> assertTrue(l.hail > .8 && l.bolt > .8 && l.raining > .5)
+                WeatherSlug.BLIZZARD -> {
+                    assertTrue(l.snowing == 1.0 && l.cap > 1.0 && l.raining == 0.0)
+                    assertEquals(1.23, l.cap, 1e-9)
+                }
+                WeatherSlug.FOG -> assertTrue(l.mist > .2 && l.raining == 0.0)
+                WeatherSlug.FLOATING_DUST -> assertTrue(l.dust >= .5 && l.raining == 0.0)
+                else -> Unit
+            }
             for (rgb in listOf(l.sunColour, l.zenith, l.horizon, l.ambient, l.smoke, l.glow)) {
                 assertTrue(rgb.x.isFinite() && rgb.y.isFinite() && rgb.z.isFinite())
             }

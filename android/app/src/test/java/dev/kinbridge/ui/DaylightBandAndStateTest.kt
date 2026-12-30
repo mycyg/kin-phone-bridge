@@ -30,12 +30,19 @@ class DaylightBandAndStateTest {
     }
 
     @Test fun approvalScopeCannotBeEscalated() {
-        for (flag in listOf(""""tainted":true""", """"highRisk":true""", """"canAlwaysAllow":false""")) {
-            val approval = payload("""{"approvals":[{"id":"a",$flag}]}""").approvals("t").single()
+        fun approval(flags: String) = payload("""{"approvals":[{"id":"a",$flags}]}""").approvals("t").single()
+        for (flag in listOf(
+            """"canAlwaysAllow":true,"tainted":true""",
+            """"canAlwaysAllow":true,"highRisk":true""",
+            """"canAlwaysAllow":true,"high_risk":true""",
+            """"canAlwaysAllow":false""",
+        )) {
+            val approval = approval(flag)
             assertFalse(approval.canAlwaysAllow)
             assertEquals("once", approval.answerBody(true, true).str("scope"))
         }
-        val normal = StudioApprovalUi("a", "t", "", false, false)
+        val normal = approval(""""tainted":false,"highRisk":false,"canAlwaysAllow":true""")
+        assertTrue(normal.canAlwaysAllow)
         assertEquals("task", normal.answerBody(true, true).str("scope"))
         assertEquals("once", normal.answerBody(false, true).str("scope"))
     }
@@ -69,12 +76,20 @@ class DaylightBandAndStateTest {
     }
 
     @Test fun roomRefreshCannotDropScopeRestrictions() {
-        val tasks = KinUiState().withSection("work", payload("""{"tasks":[{"id":"t","highRisk":true}],
-            "pendingApprovals":[{"taskId":"t","id":"a"}]}"""), 0).studio
-        assertEquals(StudioGroup.WAITING, tasks.tasks.single().group)
-        val room = payload("""{"approvals":[{"id":"a"}],"generation":2}""")
-            .parseRoom(tasks.copy(selectedTaskId = "t"))
-        assertEquals("once", room.pendingApprovals.single().answerBody(true, true).str("scope"))
+        for (flag in listOf("highRisk", "tainted")) {
+            val initial = KinUiState(studio = StudioState(selectedTaskId = "t")).withSection("work",
+                payload("""{"tasks":[{"id":"t","$flag":true}],
+                    "pendingApprovals":[{"taskId":"t","id":"a","canAlwaysAllow":true}]}"""), 0)
+            assertEquals(StudioGroup.WAITING, initial.studio.tasks.single().group)
+            val room = initial.withSection("work/room",
+                payload("""{"approvals":[{"id":"a","canAlwaysAllow":true}],"generation":2}"""), 0)
+            for (state in listOf(initial, room)) {
+                val approval = state.studio.pendingApprovals.single()
+                assertFalse(approval.canAlwaysAllow)
+                assertEquals("once", approval.answerBody(true, true).str("scope"))
+            }
+            assertEquals(2, room.studio.generation)
+        }
     }
 
     @Test fun selectedCalendarDayAndPagedOutput() {

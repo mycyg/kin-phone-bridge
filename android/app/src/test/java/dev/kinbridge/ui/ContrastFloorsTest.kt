@@ -1,5 +1,7 @@
 package dev.kinbridge.ui.theme
 
+import dev.kinbridge.ui.scene.SceneId
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -28,12 +30,7 @@ class ContrastFloorsTest {
                     val weather = WeatherCatalog.weatherOf(slug)
                     val ui = ContrastFloors.apply(lived(case, alt, weather), alt.toFloat(), weather)
                     val where = "${case.name}, sun at $alt, ${slug.slug}"
-                    for (ground in listOf(UiRole.PLANE, UiRole.RAISED, UiRole.CANVAS)) {
-                        requireContrast(ui, UiRole.INK, ground, 7.0, where)
-                        requireContrast(ui, UiRole.INK2, ground, 4.5, where)
-                        requireContrast(ui, UiRole.INK3, ground, 4.5, where)
-                    }
-                    requireContrast(ui, UiRole.ON_SOLID, UiRole.LUM, 4.5, where)
+                    checkPalette(ui, where)
                     checked++
                 }
             }
@@ -146,16 +143,64 @@ class ContrastFloorsTest {
         return OklchColorMath.makePalette(full, case.config)
     }
 
-    private fun requireContrast(ui: UiPaletteRgb, ink: UiRole, ground: UiRole, least: Double, where: String) {
-        val ratio = OklchColorMath.contrastRatio(ui[ink], ui[ground])
-        if (ratio < least) {
-            fail("${ink.key} on ${ground.key} is $ratio, less than $least ($where)")
+    private fun checkPalette(ui: UiPaletteRgb, where: String) {
+        for (ground in listOf(UiRole.PLANE, UiRole.RAISED, UiRole.CANVAS)) {
+            requireContrast(ui, UiRole.INK, ground, 7.0, where)
+            requireContrast(ui, UiRole.INK2, ground, 4.5, where)
+            requireContrast(ui, UiRole.INK3, ground, 4.5, where)
         }
+        requireContrast(ui, UiRole.ON_SOLID, UiRole.LUM, 4.5, where)
+    }
+
+    private fun luminance(rgb: Rgb255): Double {
+        fun linear(byte: Int): Double {
+            val v = byte / 255.0
+            return if (v <= 0.04045) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+    }
+
+    private fun contrast(first: Rgb255, second: Rgb255): Double {
+        val a = luminance(first)
+        val b = luminance(second)
+        return (maxOf(a, b) + .05) / (minOf(a, b) + .05)
+    }
+
+    @Test fun wcagReferencePairs() {
+        val black = Rgb255(0, 0, 0)
+        val gray = Rgb255(119, 119, 119)
+        assertEquals(21.0, contrast(black, Rgb255.White), 1e-9)
+        assertEquals(1.0, contrast(gray, gray), 1e-9)
+        assertEquals(4.47808945, contrast(gray, Rgb255.White), 1e-7)
+        assertTrue(contrast(gray, Rgb255.White) < 4.5)
+        assertEquals(2.14893617, contrast(Rgb255(255, 0, 0), Rgb255(0, 0, 255)), 1e-7)
+    }
+
+    @Test fun allScenePalettesMeetTextAndLuminanceFloors() {
+        var checked = 0
+        for (scene in SceneId.entries) for (alt in altitudes) for (slug in WeatherSlug.entries) {
+            val sky = DaylightSky(altDeg = alt, moonUp = alt < 0, moonLit = 0.8, moonAltDeg = 30.0)
+            val weather = WeatherCatalog.weatherOf(slug)
+            val base = checkNotNull(scene.lookAt(sky, 9.0, weather).ui)
+            val ui = ContrastFloors.apply(base, alt.toFloat(), weather)
+            val where = "$scene, $alt, $slug"
+            val floors = ContrastFloors.floors(alt.toFloat(), weather)
+            requireFloor(ui.ink2, floors.ink2, where)
+            requireFloor(ui.ink3, floors.ink3, where)
+            checkPalette(ui, where)
+            checked++
+        }
+        assertEquals(6 * 8 * 35, checked)
+    }
+
+    private fun requireContrast(ui: UiPaletteRgb, ink: UiRole, ground: UiRole, least: Double, where: String) {
+        val ratio = contrast(ui[ink], ui[ground])
+        assertTrue("$ink on $ground is $ratio, expected >= $least ($where)", ratio.isFinite() && ratio >= least)
     }
 
     private fun requireFloor(ink: Rgb255, floor: Float, where: String) {
-        val y = OklchColorMath.relativeLuminance(ink)
-        if (y < floor.toDouble()) fail("luminance $y is below $floor ($where)")
+        val y = luminance(ink)
+        assertTrue("luminance $y must be >= $floor ($where)", y.isFinite() && y >= floor.toDouble())
     }
 
     private fun requireNoDarker(before: Rgb255, after: Rgb255, where: String) {

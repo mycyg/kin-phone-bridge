@@ -19,7 +19,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "Kin 伴侣桥 Debug"
+        }
+
         release {
+            manifestPlaceholders["appLabel"] = "Kin 伴侣桥"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -44,7 +51,7 @@ android {
     }
 
     testOptions {
-        unitTests.isReturnDefaultValues = true
+        unitTests.isReturnDefaultValues = false
     }
 
     packaging {

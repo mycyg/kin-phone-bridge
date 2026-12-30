@@ -1,5 +1,6 @@
 package dev.kinbridge.network
 
+import dev.kinbridge.data.local.OutboxDao
 import dev.kinbridge.data.local.ChatMessageEntity
 import dev.kinbridge.data.local.OutboxItemEntity
 import kotlinx.coroutines.CompletableDeferred
@@ -12,6 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.DataInputStream
 import java.io.IOException
 import java.util.UUID
 
@@ -36,9 +38,17 @@ class OutboxProcessorTest {
             confirmedSeq = sessionSeq
         }
 
-        override suspend fun message(localId: String) = messages[localId]
-        override suspend fun confirm(message: ChatMessageEntity) {
-            messages[message.localId] = message
+        fun message(localId: String) = messages[localId]
+        override suspend fun matching(role: String, seq: Long?, requestId: String?) = messages.values.filter {
+            it.role == role && (seq != null && it.sessionSeq == seq || requestId != null && it.clientRequestId == requestId)
+        }
+        override suspend fun upsert(message: ChatMessageEntity) { messages[message.localId] = message }
+        override suspend fun delete(message: ChatMessageEntity) { messages.remove(message.localId) }
+        override suspend fun deleteChatOutbox(requestId: String) {
+            if (queue[requestId]?.kind == "CHAT_SEND") queue.remove(requestId)
+        }
+        override suspend fun confirm(turn: ReconcileTurn, partial: Boolean) {
+            reconcileChatTurns(this, listOf(turn), protectDrafts = false, partial = partial)
         }
     }
 
@@ -92,6 +102,9 @@ class OutboxProcessorTest {
         val item = checkNotNull(store.get(id))
         assertEquals(1, attempts)
         assertEquals("CONFLICT", item.status)
+        processor.retryItem(id)
+        assertEquals(1, attempts)
+        assertEquals("CONFLICT", store.get(id)?.status)
         assertEquals("桌面端刚更新了房间状态，请确认后重发", item.lastError)
         assertEquals(draft, item.payloadJson)
         assertEquals(3, item.expectedGeneration)
@@ -103,8 +116,74 @@ class OutboxProcessorTest {
         assertEquals("5", body.getValue("expectedSeatRev").jsonPrimitive.content)
     }
 
+    // Room's Query has binary retention. Only inspect the annotation on the pending method.
+    private fun pendingQuery(): String {
+        val bytes = checkNotNull(OutboxDao::class.java.getResourceAsStream("OutboxDao.class"))
+        DataInputStream(bytes.buffered()).use { input ->
+            fun u2() = input.readUnsignedShort()
+            fun skip(n: Int) = check(input.skipBytes(n) == n)
+            check(input.readInt() == 0xCAFEBABE.toInt())
+            skip(4) // version
+            val utf = arrayOfNulls<String>(u2())
+            var index = 1
+            while (index < utf.size) {
+                when (val tag = input.readUnsignedByte()) {
+                    1 -> utf[index] = input.readUTF()
+                    3, 4, 9, 10, 11, 12, 17, 18 -> skip(4)
+                    5, 6 -> { skip(8); index++ }
+                    7, 8, 16, 19, 20 -> skip(2)
+                    15 -> skip(3)
+                    else -> error("Unknown constant tag $tag")
+                }
+                index++
+            }
+            skip(6) // flags, class, superclass
+            skip(2 * u2()) // interfaces
+            repeat(u2()) { // fields
+                skip(6)
+                repeat(u2()) { skip(2); skip(input.readInt()) }
+            }
+            repeat(u2()) {
+                skip(2)
+                val method = utf[u2()]
+                skip(2)
+                repeat(u2()) {
+                    val attribute = utf[u2()]
+                    val length = input.readInt()
+                    if (method != "pending" || attribute != "RuntimeInvisibleAnnotations") {
+                        skip(length)
+                    } else {
+                        repeat(u2()) {
+                            val annotation = utf[u2()]
+                            repeat(u2()) {
+                                val key = utf[u2()]
+                                check(input.readUnsignedByte() == 's'.code)
+                                val value = utf[u2()]
+                                if (annotation == "Landroidx/room/Query;" && key == "value") {
+                                    return checkNotNull(value)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        error("Missing @Query on OutboxDao.pending")
+    }
+
     @Test
     fun interruptedSendsResumeInOrderAndRespectThePassLimit() = runTest {
+        val sql = pendingQuery().replace(Regex("""\s+"""), " ").trim()
+        assertTrue(sql, sql.contains("status IN ('QUEUED', 'SENDING')"))
+        assertTrue(sql, sql.contains("nextRetryAtMs <= :now"))
+        assertTrue(sql, sql.contains("ORDER BY createdAtMs"))
+
+        val filtered = MemoryStore()
+        for (status in listOf("SENDING", "QUEUED", "FAILED", "CONFLICT")) {
+            filtered.save(OutboxItemEntity(status, "CHAT_SEND", "app/chat/send", draft, null, null, 0, null, status, 1, 50))
+        }
+        filtered.save(filtered.queue.getValue("QUEUED").copy(clientRequestId = "future", nextRetryAtMs = 51))
+        assertEquals(listOf("SENDING", "QUEUED"), filtered.pending(50).map { it.clientRequestId })
         for (time in listOf(20L, 10L)) {
             store.save(
                 OutboxItemEntity(
@@ -134,28 +213,63 @@ class OutboxProcessorTest {
             """{"vps_ok":true,"mac_online":true,"mac_last_seen_sec":2.5,"snapshot_rev":11,"latest_alert_id":"a"}""",
         )
         assertEquals(AppStatusDto(true, true, 2.5, 11, "a"), status)
+        val offline = json.decodeFromString<AppStatusDto>(
+            """{"vps_ok":false,"mac_online":false,"mac_last_seen_sec":4.5,"snapshot_rev":12,"latest_alert_id":"b"}""")
+        assertFalse(offline.vpsOk)
+        assertFalse(offline.macOnline)
+        assertEquals(4.5, offline.macLastSeenSec)
+        assertEquals(12, offline.snapshotRev)
+        assertEquals("b", offline.latestAlertId)
         val alerts = json.decodeFromString<AlertsResponseDto>(
             """{"alerts":[{"alert_id":"a","kind":"approval","title_hint":"示例","target_id":"task-1",
-                "tainted":true,"received_at":1}],"latest_alert_id":"a"}""",
+                "tainted":true,"created_at":"2026-01-01T00:00:00Z","received_at":1.5}],"latest_alert_id":"a"}""",
         )
         assertEquals(status.latestAlertId, alerts.alerts.single().alertId)
+        assertEquals("a", alerts.latestAlertId)
+        val alert = alerts.alerts.single()
+        assertEquals("approval", alert.kind)
+        assertEquals("示例", alert.titleHint)
+        assertEquals("2026-01-01T00:00:00Z", alert.createdAt)
+        assertEquals(1.5, alert.receivedAt)
         assertTrue(alerts.alerts.single().tainted)
         assertEquals("task-1", alerts.alerts.single().targetId)
     }
 
     @Test
     fun partialAndPendingReconcileInPlaceByIdOrSequenceWithoutMixingRoles() = runTest {
-        val processor = OutboxProcessor(store) { null }
+        val queued = OutboxItemEntity("send-1", "CHAT_SEND", "app/chat/send", draft, null, null, 0, null, "QUEUED", 1, 0)
+        store.save(queued)
+        store.save(queued.copy(clientRequestId = "send-2", status = "FAILED"))
         store.messages["a"] = ChatMessageEntity("a", null, "send-1", "assistant", "示", "STREAMING_PARTIAL", 1, 2)
         store.messages["b"] = ChatMessageEntity("b", 10, null, "user", "提问", "PENDING", 1, 1)
+        store.messages["duplicate"] = store.messages.getValue("a").copy(localId = "duplicate", sessionSeq = 11,
+            clientRequestId = null, status = "CONFIRMED")
+        store.messages["c"] = ChatMessageEntity("c", null, "send-2", "user", "草稿", "FAILED", 1, 1)
         val turns = listOf(
             ReconcileTurn(10, "send-1", "user", "提问"),
             ReconcileTurn(11, "send-1", "assistant", "示例回答"),
         )
-        assertTrue(processor.reconcilePartialStream("a", turns))
-        assertTrue(processor.reconcilePartialStream("b", turns))
-        assertFalse(processor.reconcilePartialStream("a", turns))
-        assertEquals(2, store.messages.size)
+        val failedTurn = ReconcileTurn(12, "send-2", "user", "补发")
+        assertEquals(1, reconcileChatTurns(store, turns + failedTurn, protectDrafts = true))
+        assertEquals(setOf("a", "b", "c"), store.messages.keys)
+        assertEquals("PENDING", store.message("b")?.status)
+        assertEquals("FAILED", store.message("c")?.status)
+        assertEquals("草稿", store.message("c")?.text)
+        assertEquals("示例回答", store.message("a")?.text)
+        assertEquals("CONFIRMED", store.message("a")?.status)
+        assertEquals(setOf("send-1", "send-2"), store.queue.keys)
+        assertEquals(2, reconcileChatTurns(store, turns, protectDrafts = false))
+        assertNull(store.get("send-1"))
+        assertEquals(2, store.messages.values.count { it.clientRequestId == "send-1" })
+        assertEquals("assistant", store.message("a")?.role)
+        assertEquals("user", store.message("b")?.role)
+        assertEquals(10L, store.message("b")?.sessionSeq)
+        assertEquals("提问", store.message("b")?.text)
+        assertEquals(0, reconcileChatTurns(store, listOf(turns.last().copy(text = "迟到片段")), false, partial = true))
+        assertEquals(1, reconcileChatTurns(store, listOf(failedTurn), protectDrafts = false))
+        assertEquals("补发", store.message("c")?.text)
+        assertTrue(store.queue.isEmpty())
+        assertEquals(3, store.messages.size)
         assertEquals("示例回答", store.message("a")?.text)
         assertEquals(11L, store.message("a")?.sessionSeq)
         assertEquals("send-1", store.message("b")?.clientRequestId)
@@ -164,10 +278,22 @@ class OutboxProcessorTest {
 
     @Test
     fun shutterNeverEntersTheQueueOrHistory() = runTest {
-        val processor = OutboxProcessor(store) { error("不能发送") }
-        val result = runCatching { processor.enqueueAndSend("CHAT_SEND", "chat/ephemeral", draft) }
-        assertTrue(result.isFailure)
-        assertTrue(store.queue.isEmpty())
+        var transportCalls = 0
+        val processor = OutboxProcessor(store) { transportCalls++; null }
+        suspend fun reject(endpoint: String, body: String) {
+            val result = runCatching { processor.enqueueAndSend("CHAT_SEND", endpoint, body) }
+            assertEquals(IllegalArgumentException::class.java, result.exceptionOrNull()?.javaClass)
+            assertEquals(0, transportCalls)
+            assertTrue(store.saved.isEmpty())
+            assertTrue(store.queue.isEmpty())
+        }
+        reject("chat/ephemeral", draft)
+        for (flag in listOf(""""ephemeral":true""", """"shutter":true""", """"mode":"ephemeral"""", """"mode":"shutter"""")) {
+            reject("app/chat/send", """{"text":"a",$flag}""")
+            val row = """"sessionSeq":1,"role":"user","text":"a""""
+            assertTrue(parseTurns(Json.parseToJsonElement("""{$flag,"turns":[{$row}]}""")).isEmpty())
+            assertTrue(parseTurns(Json.parseToJsonElement("""{"turns":[{$row,$flag}]}""")).isEmpty())
+        }
         val history = Json.parseToJsonElement(
             """{"turns":[{"sessionSeq":1,"role":"user","text":"示例","ephemeral":true},
                {"sessionSeq":2,"role":"assistant","text":"示例回复"}]}""",
@@ -205,7 +331,9 @@ class OutboxProcessorTest {
         val ref = "@kin-ref:" + "1".repeat(32)
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
+        var lookups = 0
         val resolver = SensitiveRefResolver {
+            if (++lookups > 1) return@SensitiveRefResolver mapOf(ref to "新值")
             started.complete(Unit)
             release.await()
             mapOf(ref to "示例")
@@ -215,5 +343,22 @@ class OutboxProcessorTest {
         resolver.clear()
         release.complete(Unit)
         assertTrue(pending.await().isEmpty())
+        assertEquals("新值", resolver.resolveAll(listOf(ref))[ref])
+        assertEquals(2, lookups)
+    }
+
+    @Test fun httpFailuresRespectTheRetryBudget() = runTest {
+        for ((code, expected) in listOf(400 to 1, 403 to 1, 408 to 2, 429 to 2, 500 to 2)) {
+            var attempts = 0
+            val processor = OutboxProcessor(store) {
+                attempts++
+                if (code == 403) throw RelayException.Forbidden("denied")
+                throw RelayException.HttpError(code, "failed")
+            }
+            val id = processor.enqueueAndSend("CHAT_SEND", "app/chat/send", draft)
+            assertEquals(expected, attempts)
+            assertEquals(expected, store.get(id)?.attemptCount)
+            assertEquals("FAILED", store.get(id)?.status)
+        }
     }
 }

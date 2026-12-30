@@ -14,6 +14,10 @@ data class ComponentTogglePlan(val enableAlias: String, val disableAliases: List
 }
 
 object LauncherIconCatalog {
+    const val COMPONENT_NAMESPACE = "dev.kinbridge"
+
+    fun componentClassName(alias: String): String = if (alias.startsWith(".")) "$COMPONENT_NAMESPACE$alias" else alias
+
     private val icons = mapOf(
         Season.SUMMER to (".LauncherSummer" to "夏 · 林中溪流"),
         Season.SPRING to (".LauncherSpring" to "春 · 蒲公英原野"),
@@ -31,7 +35,7 @@ object LauncherIconManager {
         val plan = LauncherIconCatalog.plan(season)
         plan.apply { alias, enabled ->
             context.packageManager.setComponentEnabledSetting(
-                ComponentName.createRelative(context, alias),
+                ComponentName(context.packageName, LauncherIconCatalog.componentClassName(alias)),
                 if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP,
             )

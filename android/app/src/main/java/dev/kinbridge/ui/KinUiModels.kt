@@ -83,9 +83,18 @@ enum class StudioGroup { WAITING, RUNNING, DONE, ARCHIVED }
 )
 
 // A dated piece of writing, calendar event or memory. Keep route-specific metadata for detail views.
+@Immutable data class ImpressionSuggestionUi(
+    val id: String = "", val action: String = "update", val suggestedText: String = "",
+    val suggestedBucket: String = "", val reason: String = "", val createdAt: String? = null,
+)
+@Immutable data class ImpressionRefreshUi(
+    val running: Boolean = false, val hasMore: Boolean = false, val batchesRun: Int = 0,
+    val failedReason: String? = null, val message: String? = null,
+)
 @Immutable data class EntryUi(
     val id: String, val title: String, val text: String, val at: String?, val kind: String,
     val fields: ImmutableMap<String, String> = persistentMapOf(),
+    val pendingSuggestions: ImmutableList<ImpressionSuggestionUi> = persistentListOf(),
 )
 typealias Entries = ImmutableList<EntryUi>
 @Immutable data class FilePreviewUi(val path: String, val mime: String, val content: String, val base64: Boolean = false)
@@ -107,6 +116,7 @@ typealias Entries = ImmutableList<EntryUi>
     val eventThreads: Entries = persistentListOf(), val wechatEvents: Entries = persistentListOf(),
     val wechatStatus: EntryUi? = null, val memorySleep: EntryUi? = null,
     val elsewhereItems: Entries = persistentListOf(), val people: ImmutableList<PersonUi> = persistentListOf(),
+    val impressionRefresh: ImmutableMap<String, ImpressionRefreshUi> = persistentMapOf(),
     val contactRules: Entries = persistentListOf(), val pagesPreview: Entries = persistentListOf(),
 )
 
@@ -153,7 +163,7 @@ typealias Entries = ImmutableList<EntryUi>
 }
 @Immutable data class WeatherSettingsUi(
     val provider: String = "", val apiHost: String = "", val authMode: String = "",
-    val kid: String = "", val sub: String = "", val hasSecret: Boolean = false, val testResult: String? = null,
+    val kid: String = "", val sub: String = "", val iss: String = "", val hasSecret: Boolean = false, val testResult: String? = null,
 )
 @Immutable data class SettingsState(
     val baseUrl: String = "", val phoneToken: String = "", val tlsPin: String = "", val testResult: String? = null,
@@ -164,6 +174,7 @@ typealias Entries = ImmutableList<EntryUi>
     val meterSaveMode: Boolean = false, val reducedMotion: Boolean = false,
     val weather: WeatherSettingsUi = WeatherSettingsUi(), val telemetryEnabled: Boolean = true,
     val telemetryIntervalMin: Long = 15L, val locationMode: LocationMode = LocationMode.OFF,
+    val companionFeatureEnabled: Boolean = false,
     val watchLiveHr: Boolean = true, val lockscreenRedactProactive: Boolean = true,
     val blacklist: ImmutableSet<String> = persistentSetOf(), val permissions: PermissionStatusSummary? = null,
     val health: EntryUi? = null, val frozen: Boolean = false,

@@ -199,6 +199,10 @@ class OklchColorMathTest {
         val first = OklchColorMath.resolvePalette(parts, own)
         assertEquals(OklchColorMath.makePalette(SeasonPalettes.Winter, own), first)
         assertSame(first, OklchColorMath.resolvePalette(parts, own))
+        val summer = OklchColorMath.resolvePalette(PaletteParts(full = SeasonPalettes.Summer), own)
+        assertNotEquals(first, summer)
+        assertEquals(OklchColorMath.makePalette(SeasonPalettes.Summer, own), summer)
+        assertEquals(first, OklchColorMath.resolvePalette(parts, own))
         assertNotEquals(first, OklchColorMath.resolvePalette(parts, own.copy(vivid = own.vivid / 2.0)))
     }
 
@@ -242,6 +246,15 @@ class OklchColorMathTest {
 
     @Test
     fun everySwatchCarriesTheSettingsOfItsOwnColours() {
+        val expected = mapOf(
+            "frost" to Triple(251.0, 0.0, 254.0),
+            "dawn" to Triple(10.0, 43.0, 292.0),
+            "ginkgo" to Triple(85.0, 82.0, 354.0),
+        )
+        for ((id, golden) in expected) {
+            val swatch = OklchColorMath.SWATCHES.single { it.id == id }
+            assertEquals(id, golden, Triple(swatch.hue, swatch.vivid, swatch.hue2))
+        }
         for (swatch in OklchColorMath.SWATCHES) {
             val a = OklchColorMath.rgbToOklch(swatch.a)
             val b = OklchColorMath.rgbToOklch(swatch.b)

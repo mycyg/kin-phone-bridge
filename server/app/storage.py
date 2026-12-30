@@ -50,8 +50,14 @@ def _clamp_viotec_gear(gear: int, cap_percent: int) -> int:
 
 
 def _clamp_viotec_strength(strength: int, cap_percent: int) -> int:
-    max_strength = round(max(0, min(100, int(cap_percent))) * 255 / 100)
+    max_strength = (max(0, min(100, int(cap_percent))) * 255) // 100
     return max(0, min(max_strength, int(strength)))
+
+
+def _require_integers(**values: int | None) -> None:
+    for name, value in values.items():
+        if value is not None and type(value) is not int:
+            raise ValueError(f"{name} 必须是整数。")
 
 
 class ToyOfflineError(RuntimeError):
@@ -402,7 +408,32 @@ class ToySessionHub:
             if delta.toy_type is not None:
                 self.toy_type = delta.toy_type
             if delta.caps is not None:
-                self.caps = delta.caps.model_dump()
+                self.caps.update(delta.caps.model_dump(exclude_unset=True))
+                for ch in CHANNELS:
+                    cap = self.caps[ch]
+                    self.intensities[ch] = min(self.intensities[ch], cap)
+                    pattern = self.patterns[ch]
+                    if cap == 0:
+                        self.patterns[ch] = None
+                    elif pattern is not None:
+                        pattern["high"] = min(pattern["high"], cap)
+                        pattern["low"] = min(pattern["low"], pattern["high"])
+
+                cap_v = self.caps["vibe"]
+                if self.viotec["kind"] == "mode":
+                    gear = _clamp_viotec_gear(self.viotec["gear"], cap_v)
+                    if gear == 0:
+                        self.viotec = _viotec_stopped()
+                        self.intensities["vibe"] = 0
+                    else:
+                        self.viotec["gear"] = gear
+                elif self.viotec["kind"] == "strength":
+                    strength = _clamp_viotec_strength(self.viotec["strength"], cap_v)
+                    if strength == 0:
+                        self.viotec = _viotec_stopped()
+                        self.intensities["vibe"] = 0
+                    else:
+                        self.viotec["strength"] = strength
                 changed = True
             if delta.ble_connected is not None:
                 if delta.ble_connected != self.ble_connected:
@@ -428,7 +459,7 @@ class ToySessionHub:
 
             if delta.patterns is not None:
                 for ch, spec in delta.patterns.items():
-                    if spec is None:
+                    if spec is None or self.caps[ch] == 0:
                         self.patterns[ch] = None
                     else:
                         cap = self.caps[ch]
@@ -502,10 +533,13 @@ class ToySessionHub:
         async with self._cond:
             now = self._now()
             self._require_ready_locked(now)
+            _require_integers(suck=suck, vibe=vibe, ems=ems)
             updates: dict[ChannelName, int] = {}
             for ch, val in (("suck", suck), ("vibe", vibe), ("ems", ems)):
                 if val is not None:
-                    updates[ch] = max(0, min(100, int(val)))
+                    if not 0 <= val <= 100:
+                        raise ValueError(f"{ch} 必须在 0..100 之间。")
+                    updates[ch] = val
             if not updates:
                 raise ValueError("至少需要提供 suck / vibe / ems 中的一个强度值 (0-100)。")
 
@@ -560,19 +594,23 @@ class ToySessionHub:
             self._require_ready_locked(now)
             if self.toy_type != "viotec_v217":
                 raise ValueError("当前手机陪伴模式选中的是啵啵贝 Pro，请先在手机 App 切换到 VIOTEC V217。")
+            _require_integers(mode=mode, mode1=mode1, gear=gear, strength=strength, duration_ms=duration_ms)
             if mode is None and mode1 is None and gear is None and strength is None:
                 raise ValueError("请提供 mode/gear（模式+档位）或 strength（0-255 滑屏强度）。")
             if strength is not None and (mode is not None or mode1 is not None or gear is not None):
                 raise ValueError("mode/gear 与 strength 请分开下发，不要混在同一条指令里。")
 
+            if duration_ms is not None and not 100 <= duration_ms <= 180000:
+                raise ValueError("duration_ms 必须在 100..180000 之间。")
             cap_v = self.caps["vibe"]
             clamped_notes: list[str] = []
 
             if strength is not None:
-                req_str = max(0, min(255, int(strength)))
-                applied_str = _clamp_viotec_strength(req_str, cap_v)
-                if applied_str < req_str:
-                    clamped_notes.append(f"VIOTEC 强度按手机安全上限钳位到 {applied_str}/255（请求 {req_str}）")
+                if not 0 <= strength <= 255:
+                    raise ValueError("strength 必须在 0..255 之间。")
+                applied_str = _clamp_viotec_strength(strength, cap_v)
+                if applied_str < strength:
+                    clamped_notes.append(f"VIOTEC 强度按手机安全上限钳位到 {applied_str}/255（请求 {strength}）")
                 spec = ViotecState(
                     kind="stop" if applied_str == 0 else "strength",
                     strength=applied_str,
@@ -581,9 +619,9 @@ class ToySessionHub:
                 self.viotec = _viotec_stopped() if applied_str == 0 else spec.model_dump()
                 self.intensities["vibe"] = round(applied_str * 100 / 255)
             else:
-                req_mode = self.viotec["mode"] if mode is None else int(mode)
-                req_mode1 = self.viotec["mode1"] if mode1 is None else int(mode1)
-                req_gear = self.viotec["gear"] if gear is None else int(gear)
+                req_mode = self.viotec["mode"] if mode is None else mode
+                req_mode1 = self.viotec["mode1"] if mode1 is None else mode1
+                req_gear = self.viotec["gear"] if gear is None else gear
                 if not (0 <= req_mode <= 9) or not (0 <= req_mode1 <= 9):
                     raise ValueError("mode / mode1 必须是 0..9 的整数（0 表示停止）。")
                 if not (1 <= req_gear <= 5):
@@ -604,7 +642,7 @@ class ToySessionHub:
                         duration_ms=duration_ms,
                     )
                     self.viotec = spec.model_dump()
-                    self.intensities["vibe"] = applied_gear * 20
+                    self.intensities["vibe"] = min(applied_gear * 20, cap_v)
 
             self.patterns["vibe"] = None
             self.updated_at = now
@@ -630,18 +668,23 @@ class ToySessionHub:
             self._require_ready_locked(now)
             clamped_notes: list[str] = []
 
+            _require_integers(high=high, low=low, period_ms=period_ms, duration_sec=duration_sec)
             if pattern_type == "off":
-                targets = (channel,) if channel else CHANNELS
+                if high is not None and low is not None and low > high:
+                    raise ValueError("low must be <= high")
+                if channel is not None and (not isinstance(channel, str) or channel not in CHANNELS):
+                    raise ValueError("channel 必须是 suck / vibe / ems 之一。")
+                targets = (channel,) if channel is not None else CHANNELS
                 for ch in targets:
                     self.patterns[ch] = None
             else:
-                if channel is None:
-                    raise ValueError("开启波形时必须指定 channel（suck / vibe / ems）。")
+                if not isinstance(channel, str) or channel not in CHANNELS:
+                    raise ValueError("开启波形时必须指定有效 channel（suck / vibe / ems）。")
                 spec = PatternSpec(
                     type=pattern_type,  # type: ignore[arg-type]
-                    high=50 if high is None else int(high),
-                    low=0 if low is None else int(low),
-                    period_ms=4000 if period_ms is None else int(period_ms),
+                    high=50 if high is None else high,
+                    low=0 if low is None else low,
+                    period_ms=4000 if period_ms is None else period_ms,
                     duration_sec=duration_sec,
                 )
                 cap = self.caps[channel]
@@ -651,7 +694,7 @@ class ToySessionHub:
                     clamped_notes.append(
                         f"{channel} 波形峰值按手机安全上限钳位到 {applied_high}（请求 {spec.high}）"
                     )
-                self.patterns[channel] = {
+                self.patterns[channel] = None if cap == 0 else {
                     "type": spec.type,
                     "high": applied_high,
                     "low": applied_low,

@@ -15,4 +15,14 @@ class HeartRateParserTest {
         assertNull(HeartRateBroadcastClient.parseHeartRateMeasurement(byteArrayOf(0x00)))
         assertNull(HeartRateBroadcastClient.parseHeartRateMeasurement(byteArrayOf(0x00, 0x05)))
     }
+
+    @Test fun uint16RequiresBothBytesAndBothFormatsRespectBounds() {
+        val parse = HeartRateBroadcastClient.Companion::parseHeartRateMeasurement
+        assertNull(parse(byteArrayOf(1, 0x50, 1)))
+        assertNull(parse(byteArrayOf(1, 0x50)))
+        for ((value, expected) in listOf(24 to null, 25 to 25, 240 to 240, 241 to null)) {
+            assertEquals(expected, parse(byteArrayOf(0, value.toByte())))
+            assertEquals(expected, parse(byteArrayOf(1, value.toByte(), 0)))
+        }
+    }
 }

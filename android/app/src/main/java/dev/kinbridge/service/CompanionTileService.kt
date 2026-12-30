@@ -10,28 +10,32 @@ import dev.kinbridge.data.AppPrefs
 class CompanionTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
-        syncTile()
+        refreshTile()
     }
 
     override fun onClick() {
         super.onClick()
         val prefs = AppPrefs(this)
-        if (!prefs.isConfigured()) return
-        val running = CompanionStateHolder.state.value.running
-        if (running) {
+        if (CompanionStateHolder.state.value.running) {
             CompanionForegroundService.stop(this)
-        } else {
+        } else if (prefs.companionFeatureEnabled && prefs.isConfigured()) {
             CompanionForegroundService.start(this)
         }
-        syncTile()
+        refreshTile()
     }
 
-    private fun syncTile() {
+    private fun refreshTile() {
         val tile = qsTile ?: return
         val state = CompanionStateHolder.state.value
-        tile.state = if (state.running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        val enabled = AppPrefs(this).companionFeatureEnabled
+        tile.state = when {
+            state.running -> Tile.STATE_ACTIVE
+            enabled -> Tile.STATE_INACTIVE
+            else -> Tile.STATE_UNAVAILABLE
+        }
         tile.label = if (state.running) "Kin 陪伴中" else "Kin 陪伴"
         tile.subtitle = when {
+            !enabled -> if (state.running) "点击停止" else "未启用"
             !state.running -> "点击开启"
             state.ble.connected -> "蓝牙已连"
             else -> "重连中..."

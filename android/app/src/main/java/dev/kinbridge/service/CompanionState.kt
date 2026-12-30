@@ -47,6 +47,7 @@ object CompanionStateHolder {
     private val _state = MutableStateFlow(CompanionUiState())
     val state: StateFlow<CompanionUiState> = _state.asStateFlow()
 
+    @Synchronized
     internal fun update(transform: (CompanionUiState) -> CompanionUiState) {
         _state.value = transform(_state.value)
     }

@@ -82,23 +82,39 @@ class HotScreenBundle:
 
 
 def _redact_rooms(bundle: dict) -> None:
-    # The active room may carry the only taint flag for tails indexed by its ID.
+    sections = ("studioActive", "studio_active", "studioRoomTails", "studio_room_tails")
     private_ids = set()
+
+    def identifiers(room):
+        return {key: room[key] for key in ("id", "roomId", "room_id")
+                if type(room.get(key)) in (int, str)}
+
+    # Collect first so an earlier copy or a tail cannot bypass a later taint flag.
+    def collect(value, map_key=None):
+        if isinstance(value, list):
+            for item in value:
+                collect(item)
+        elif isinstance(value, dict):
+            if value.get("tainted"):
+                private_ids.update(map(str, identifiers(value).values()))
+                if map_key is not None:
+                    private_ids.add(str(map_key))
+            for key, child in value.items():
+                collect(child, key)
 
     def redact(value):
         if isinstance(value, list):
             return [redact(item) for item in value]
         if not isinstance(value, dict):
             return value
-        room_id = value.get("roomId", value.get("room_id", value.get("id")))
-        if value.get("tainted") or room_id in private_ids:
-            if room_id is not None:
-                private_ids.add(room_id)
-            ids = {key: value[key] for key in ("id", "roomId", "room_id") if key in value}
+        ids = identifiers(value)
+        if value.get("tainted") or any(str(i) in private_ids for i in ids.values()):
             return {**ids, "tainted": True}
-        return {k: redact(v) for k, v in value.items() if k not in private_ids}
+        return {k: redact(v) for k, v in value.items() if str(k) not in private_ids}
 
-    for key in ("studioActive", "studio_active", "studioRoomTails", "studio_room_tails"):
+    for key in sections:
+        collect(bundle.get(key))
+    for key in sections:
         if key in bundle:
             bundle[key] = redact(bundle[key])
 

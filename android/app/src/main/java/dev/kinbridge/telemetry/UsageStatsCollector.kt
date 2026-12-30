@@ -133,7 +133,7 @@ object UsageStatsCollector {
     ): UsageSummaryDto {
         val sorted = events.sortedBy { it.timestampMs }
         val recentCutoffMs = nowMs - 2 * 3600_000L
-        val lateNightEndMs = dayStartMs + 5 * 3600_000L // 00:00..05:00 local time
+        val lateNightEndMs = today.atTime(5, 0).atZone(zoneId).toInstant().toEpochMilli() // 00:00..05:00 local time
 
         val totalMsByPkg = mutableMapOf<String, Long>()
         val recentMsByPkg = mutableMapOf<String, Long>()

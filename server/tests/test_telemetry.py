@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
+from secrets import token_hex
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -9,8 +12,8 @@ from app.config import Settings
 from app.main import create_app
 
 
-PHONE_TOKEN = "test-phone-secret-token"
-KIN_TOKEN = "test-kin-secret-token"
+PHONE_TOKEN = token_hex(16)
+KIN_TOKEN = token_hex(16)
 
 
 @pytest.fixture
@@ -37,6 +40,38 @@ async def _mcp_call(client: AsyncClient, path: str, method: str, params: dict | 
         json={"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}},
     )
     return resp
+
+
+@pytest.mark.parametrize("method,path,wrong_role", [
+    ("POST", "/api/v1/telemetry/phone", "kin"),
+    ("POST", "/api/v1/toy/session/start", "kin"),
+    ("POST", "/api/v1/toy/session/stop", "kin"),
+    ("POST", "/api/v1/toy/state", "kin"),
+    ("GET", "/api/v1/toy/poll", "kin"),
+    ("POST", "/api/v1/telemetry/health", "kin"),
+    ("POST", "/api/v1/diag", "kin"),
+    ("GET", "/api/v1/kin/diag", "phone"),
+    ("POST", "/mcp/status", "phone"),
+    ("POST", "/mcp/control", "phone"),
+])
+async def test_sensitive_routes_require_correct_role(phone, method, path, wrong_role):
+    client, _ = phone
+    wrong_token = KIN_TOKEN if wrong_role == "kin" else PHONE_TOKEN
+    for headers in ({}, {"Authorization": f"Bearer {wrong_token}"}):
+        response = await client.request(method, path, headers=headers, json={} if method == "POST" else None)
+        assert response.status_code == 401
+
+
+async def test_phone_can_upload_health_snapshot(make_app):
+    app = make_app()
+    data = {"captured_at": SNAPSHOT["captured_at"], "source": "sample", "payload": {"steps": 123}}
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/v1/telemetry/health", headers=PHONE, json=data)
+            assert response.status_code == 200 and response.json()["ok"] is True
+            saved = await app.state.store.get_latest_health_snapshot()
+            assert round(saved.pop("received_at"), 3) == response.json()["received_at"]
+            assert saved == data
 
 
 async def test_token_isolation_and_telemetry_roundtrip(make_app):
@@ -84,13 +119,13 @@ async def test_token_isolation_and_telemetry_roundtrip(make_app):
                     "date": "2026-12-06",
                     "total_screen_time_min": 185,
                     "unlock_count_today": 39,
-                    "current_foreground_app": {"label": "微信", "category": "social"},
+                    "current_foreground_app": {"label": "示例前台", "category": "social"},
                     "top_apps_today": [
                         {"label": "微信", "minutes": 70, "category": "social"},
                         {"label": "哔哩哔哩", "minutes": 45, "category": "video"},
                     ],
                     "recent_2h": [
-                        {"label": "微信", "minutes": 18, "last_used_at": "2026-12-06T00:54:00+08:00"}
+                        {"label": "示例近期", "minutes": 18, "last_used_at": "2026-12-06T00:54:00+08:00"}
                     ],
                     "late_night_minutes": 25,
                     "usage_permission_granted": True,
@@ -103,6 +138,12 @@ async def test_token_isolation_and_telemetry_roundtrip(make_app):
             )
             assert up.status_code == 200
             assert up.json()["ok"] is True
+            with closing(sqlite3.connect(app.state.settings.db_path)) as db:
+                row = db.execute("SELECT captured_at, payload_json FROM phone_telemetry").fetchone()
+                assert row is not None and row[0] == payload["captured_at"]
+                persisted = json.loads(row[1])
+                assert persisted["device"]["battery_pct"] == 68
+                assert persisted["usage"] == payload["usage"]
 
             # Read phone_status via MCP
             r1 = await _mcp_call(client, "/mcp/status", "tools/call", {"name": "phone_status", "arguments": {}})
@@ -113,11 +154,31 @@ async def test_token_isolation_and_telemetry_roundtrip(make_app):
 
             # Read phone_usage via MCP
             r2 = await _mcp_call(client, "/mcp/status", "tools/call", {"name": "phone_usage", "arguments": {"top_n": 5}})
+            assert r2.status_code == 200 and r2.json()["result"]["isError"] is False
             text2 = r2.json()["result"]["content"][0]["text"]
             assert "3 小时 5 分钟" in text2
             assert "微信" in text2
             assert "哔哩哔哩" in text2
             assert "凌晨" in text2
+            assert "同步时正在用：示例前台" in text2
+            assert "微信 1 小时 10 分钟" in text2 and "哔哩哔哩 45 分钟" in text2
+            assert "最近 2 小时活跃：示例近期 18分钟" in text2
+
+            limited = await _status(client, "phone_usage", top_n=1)
+            assert "微信" in limited and "哔哩哔哩" not in limited
+            assert "示例前台" in limited and "示例近期" in limited
+            invalid = await _mcp_call(client, "/mcp/status", "tools/call",
+                                      {"name": "phone_usage", "arguments": {"top_n": "invalid"}})
+            assert invalid.status_code == 200 and invalid.json()["error"]["code"] == -32602
+            assert "result" not in invalid.json()
+
+            payload["usage"]["usage_permission_granted"] = False
+            assert (await client.post(TELEMETRY, headers=PHONE, json=payload)).status_code == 200
+            denied = await _mcp_call(client, "/mcp/status", "tools/call", {"name": "phone_usage"})
+            assert denied.status_code == 200 and denied.json()["result"]["isError"] is False
+            assert "尚未授予「使用情况访问权限」" in denied.json()["result"]["content"][0]["text"]
+            for value in ("示例前台", "微信", "哔哩哔哩", "示例近期", "小时", "分钟", "185", "70", "45", "18", "25"):
+                assert value not in denied.text
 
 
 class FakeClock:
@@ -175,13 +236,21 @@ async def test_coarse_and_fine_location_roundtrip(phone):
         **LOCATION, "ok": True, "precision_mode": "coarse", "provider": "unknown",
         "street": None, "poi": None, "received_at": clock.now, "age_sec": 0, "stale": False,
     }
-    assert (await _status(client)).endswith("大致位置：示例市示例区（粗定位，刚刚同步）")
+    coarse = await _mcp_call(client, "/mcp/status", "tools/call", {"name": "phone_status"})
+    assert coarse.json()["result"]["isError"] is False
+    assert coarse.json()["result"]["content"][0]["text"].endswith("大致位置：示例市示例区（粗定位，刚刚同步）")
+    for key in ("lat", "lon", "street", "poi"):
+        assert str(LOCATION[key]) not in coarse.text
     fine = {**LOCATION, "precision_mode": "fine", "provider": "gps"}
     await _upload(client, fine)
     assert await _status(client, "phone_location") == {
         **fine, "ok": True, "received_at": clock.now, "age_sec": 0, "stale": False,
     }
-    assert (await _status(client)).endswith("位置：示例市示例区 · 示例路88号（精确定位，刚刚同步）")
+    precise = await _mcp_call(client, "/mcp/status", "tools/call", {"name": "phone_status"})
+    assert precise.json()["result"]["isError"] is False
+    assert precise.json()["result"]["content"][0]["text"].endswith("位置：示例市示例区 · 示例路88号（精确定位，刚刚同步）")
+    for key in ("lat", "lon"):
+        assert str(LOCATION[key]) not in precise.text
     for mode, label in (("fine", "精确定位"), ("coarse", "粗定位")):
         await _upload(client, {**LOCATION, "precision_mode": mode, "city": None, "district": None})
         assert (await _status(client)).endswith(f"位置：已同步（{label}，刚刚同步，暂无地名解析）")
@@ -225,16 +294,27 @@ async def test_location_stale_and_max_age_cutoff(phone):
     assert "位置较旧" in await _status(client)
     missing = {"ok": False, "reason": "no_location"}
     assert await _status(client, "phone_location", max_age_hours=3) == missing
-    clock.now += 21 * 3600
+    clock.now += 86399 - 10801
+    visible = await _status(client, "phone_location")
+    assert visible["ok"] is True and visible["age_sec"] == 86399
+    assert "示例市示例区" in await _status(client)
+    clock.now += 2
     assert await _status(client, "phone_location") == missing
     assert "位置" not in await _status(client)
     assert (await _status(client, "phone_location", max_age_hours=24.5))["ok"] is True
 
 
 async def test_diag_redacts_location_coordinates_and_street(phone):
-    client, _ = phone
+    client, clock = phone
     await _upload(client, {**LOCATION, "precision_mode": "fine"})
     diag = await client.get("/api/v1/kin/diag", headers={"Authorization": f"Bearer {KIN_TOKEN}"})
+    assert diag.status_code == 200
+    events = [event for event in diag.json()["events"] if event["event"] == "telemetry_phone"]
+    assert events == [{"event": "telemetry_phone", "t": clock.now,
+                       "detail": "bat=45% net=unknown usage=False loc=fine"}]
     assert "loc=fine" in diag.text
+    for field in ("lat", "lon"):
+        for places in range(1, 5):
+            assert str(round(LOCATION[field], places)) not in diag.text
     for field in ("lat", "lon", "city", "district", "street", "poi"):
         assert str(LOCATION[field]) not in diag.text

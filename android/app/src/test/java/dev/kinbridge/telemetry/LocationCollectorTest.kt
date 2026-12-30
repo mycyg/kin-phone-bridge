@@ -1,7 +1,6 @@
 package dev.kinbridge.telemetry
 
 import dev.kinbridge.data.LocationMode
-import dev.kinbridge.telemetry.LocationCollector.HARD_STALE_DROP_MS
 import dev.kinbridge.telemetry.LocationCollector.geocodeCellKey
 import dev.kinbridge.telemetry.LocationCollector.isGeoCacheValid
 import dev.kinbridge.telemetry.LocationCollector.resolveEffectiveWantFine
@@ -76,8 +75,8 @@ class LocationCollectorTest {
 
     @Test
     fun staleFixesAreDroppedAndProvidersAreNormalized() {
-        assertNull(shape(false, time = now - HARD_STALE_DROP_MS - 1))
-        assertEquals("network", shape(false, time = now - HARD_STALE_DROP_MS)?.provider)
+        assertNull(shape(false, time = now - 6L * 3600_000L - 1))
+        assertEquals("network", shape(false, time = now - 6L * 3600_000L)?.provider)
         for (provider in listOf("gps", "network", "passive", "fused")) {
             assertEquals(provider, shape(true, provider)?.provider)
         }

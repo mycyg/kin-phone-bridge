@@ -22,13 +22,19 @@ data class ReconcileTurn(
     val createdAtMs: Long? = null,
 )
 
-interface OutboxStore {
+interface ChatMergeStore {
+    suspend fun matching(role: String, seq: Long?, requestId: String?): List<ChatMessageEntity>
+    suspend fun upsert(message: ChatMessageEntity)
+    suspend fun delete(message: ChatMessageEntity)
+    suspend fun deleteChatOutbox(requestId: String)
+}
+
+interface OutboxStore : ChatMergeStore {
     suspend fun get(id: String): OutboxItemEntity?
     suspend fun pending(now: Long): List<OutboxItemEntity>
     suspend fun save(item: OutboxItemEntity)
     suspend fun complete(item: OutboxItemEntity, sessionSeq: Long?)
-    suspend fun message(localId: String): ChatMessageEntity?
-    suspend fun confirm(message: ChatMessageEntity)
+    suspend fun confirm(turn: ReconcileTurn, partial: Boolean = false)
 }
 
 fun interface OutboxTransport {
@@ -57,18 +63,15 @@ class RoomOutboxStore(private val db: KinLocalDatabase) : OutboxStore {
         }
     }
 
-    override suspend fun message(localId: String) = chat.get(localId)
+    override suspend fun matching(role: String, seq: Long?, requestId: String?) = chat.matching(role, seq, requestId)
+    override suspend fun upsert(message: ChatMessageEntity) = chat.upsert(message)
+    override suspend fun delete(message: ChatMessageEntity) = chat.delete(message)
+    override suspend fun deleteChatOutbox(requestId: String) {
+        queue.get(requestId)?.takeIf { it.kind == "CHAT_SEND" }?.let { queue.delete(it) }
+    }
 
-    override suspend fun confirm(message: ChatMessageEntity) = db.withTransaction {
-        val existing = chat.matching(message.role, message.sessionSeq, message.clientRequestId)
-        if (message.status == "STREAMING_PARTIAL" && existing.any { it.status == "CONFIRMED" }) return@withTransaction
-        existing.filter { it.localId != message.localId }.forEach { chat.delete(it) }
-        chat.upsert(message)
-        if (message.role == "user") {
-            message.clientRequestId?.let { id ->
-                queue.get(id)?.takeIf { it.kind == "CHAT_SEND" }?.let { queue.delete(it) }
-            }
-        }
+    override suspend fun confirm(turn: ReconcileTurn, partial: Boolean) {
+        db.withTransaction { reconcileChatTurns(this@RoomOutboxStore, listOf(turn), protectDrafts = false, partial = partial) }
     }
 }
 
@@ -105,7 +108,7 @@ class RelayOutboxTransport(
             }
             val wire = stream.finish()
             if (wire.isNotBlank()) {
-                store?.confirm(ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", wire).confirmed(null))
+                store?.confirm(ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", wire))
             }
             return stream.userSeq
         } catch (e: IOException) {
@@ -113,7 +116,7 @@ class RelayOutboxTransport(
             val partial = streaming.value?.second
             if (!partial.isNullOrBlank()) {
                 val turn = ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", partial)
-                store?.confirm(turn.confirmed(null).copy(status = "STREAMING_PARTIAL"))
+                store?.confirm(turn, partial = true)
             }
             throw e
         } finally {
@@ -189,22 +192,29 @@ class OutboxProcessor(private val store: OutboxStore, private val transport: Out
             return
         }
     }
-
-    suspend fun reconcilePartialStream(localId: String, serverTurns: List<ReconcileTurn>): Boolean {
-        val local = store.message(localId) ?: return false
-        if (local.status != "STREAMING_PARTIAL" && local.status != "PENDING") return false
-        val turn = serverTurns.firstOrNull {
-            it.role == local.role && (
-                (local.sessionSeq != null && local.sessionSeq == it.sessionSeq) ||
-                    (local.clientRequestId != null && local.clientRequestId == it.clientRequestId)
-                )
-        } ?: return false
-        store.confirm(turn.confirmed(local))
-        return true
-    }
 }
 
-internal fun ReconcileTurn.confirmed(local: ChatMessageEntity?): ChatMessageEntity {
+internal suspend fun reconcileChatTurns(
+    store: ChatMergeStore, turns: List<ReconcileTurn>, protectDrafts: Boolean, partial: Boolean = false,
+): Int {
+    var count = 0
+    for (turn in turns) {
+        val matches = store.matching(turn.role, turn.sessionSeq, turn.clientRequestId)
+        if (protectDrafts && turn.role == "user" && matches.any { it.status in setOf("PENDING", "FAILED") }) continue
+        if (partial && matches.any { it.status == "CONFIRMED" }) continue
+        val local = matches.firstOrNull { it.status != "CONFIRMED" } ?: matches.firstOrNull()
+        matches.filter { it != local }.forEach { store.delete(it) }
+        val confirmed = turn.confirmed(local)
+        store.upsert(if (partial) confirmed.copy(status = "STREAMING_PARTIAL") else confirmed)
+        if (!protectDrafts && turn.role == "user") {
+            confirmed.clientRequestId?.let { store.deleteChatOutbox(it) }
+        }
+        count++
+    }
+    return count
+}
+
+private fun ReconcileTurn.confirmed(local: ChatMessageEntity?): ChatMessageEntity {
     val now = System.currentTimeMillis()
     return ChatMessageEntity(
         localId = local?.localId ?: "$role:${sessionSeq ?: clientRequestId}",

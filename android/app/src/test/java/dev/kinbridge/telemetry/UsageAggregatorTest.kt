@@ -75,4 +75,17 @@ class UsageAggregatorTest {
         assertNull(summary.currentForegroundApp)
         assertEquals(0, summary.topAppsToday.size)
     }
+
+    @Test fun localFiveAmEndsLateNightAcrossBothClockChanges() {
+        val zone = ZoneId.of("America/New_York")
+        for ((date, minutes) in listOf("2026-03-08" to 240, "2026-11-01" to 360)) {
+            val day = LocalDate.parse(date)
+            val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val now = day.atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
+            val summary = UsageStatsCollector.aggregateUsageEvents(
+                listOf(RawUsageEvent("example.app", UsageStatsCollector.EV_RESUMED, start)),
+                start, now, day, zone, emptySet()) { it to "other" }
+            assertEquals(date, minutes, summary.lateNightMinutes)
+        }
+    }
 }

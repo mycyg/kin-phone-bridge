@@ -6,7 +6,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
 
 from .config import Settings
 from .models import CHANNELS
@@ -217,6 +216,11 @@ CONTROL_TOOLS: list[dict[str, Any]] = [
 ]
 
 
+def _valid_usage_args(arguments: dict[str, Any]) -> bool:
+    top_n = arguments.get("top_n", 8)
+    return arguments.keys() <= {"top_n"} and type(top_n) is int and 1 <= top_n <= 20
+
+
 async def _run_status_tool(
     name: str,
     arguments: dict[str, Any],
@@ -293,6 +297,7 @@ async def _run_status_tool(
         return "\n".join(lines), False
 
     if name == "phone_usage":
+        top_n = arguments.get("top_n", 8)
         row = await store.get_latest_phone_telemetry()
         if not row:
             return "手机还没有上报过应用使用统计。", False
@@ -303,7 +308,6 @@ async def _run_status_tool(
         if not usage.get("usage_permission_granted", True):
             return f"手机端尚未授予「使用情况访问权限」，暂时无法统计应用时长（{age}同步）。", False
 
-        top_n = max(1, min(20, int(arguments.get("top_n", 8))))
         lines = [
             f"统计日期：{usage['date']}（数据同步于 {age}）",
             f"今日亮屏总时长：{_format_duration_min(int(usage.get('total_screen_time_min', 0)))} · 解锁 {usage.get('unlock_count_today', 0)} 次",
@@ -348,7 +352,7 @@ async def _run_control_tool(
                 vibe=arguments.get("vibe"),
                 ems=arguments.get("ems"),
             )
-        except (ToyOfflineError, ValueError, ValidationError) as exc:
+        except (ToyOfflineError, ValueError) as exc:
             return str(exc), True
         prefix = "已下发强度。" + ("（" + "；".join(notes) + "）" if notes else "")
         return prefix + "\n" + _format_toy_state(snap), False
@@ -362,7 +366,7 @@ async def _run_control_tool(
                 strength=arguments.get("strength"),
                 duration_ms=arguments.get("duration_ms"),
             )
-        except (ToyOfflineError, ValueError, ValidationError) as exc:
+        except (ToyOfflineError, ValueError) as exc:
             return str(exc), True
         prefix = "已下发 VIOTEC 广播指令。" + ("（" + "；".join(notes) + "）" if notes else "")
         return prefix + "\n" + _format_toy_state(snap), False
@@ -371,13 +375,13 @@ async def _run_control_tool(
         try:
             snap, notes = await hub.kin_set_pattern(
                 channel=arguments.get("channel"),
-                pattern_type=str(arguments.get("type", "")),
+                pattern_type=arguments.get("type", ""),
                 high=arguments.get("high"),
                 low=arguments.get("low"),
                 period_ms=arguments.get("period_ms"),
                 duration_sec=arguments.get("duration_sec"),
             )
-        except (ToyOfflineError, ValueError, ValidationError) as exc:
+        except (ToyOfflineError, ValueError) as exc:
             return str(exc), True
         prefix = "已更新波形。" + ("（" + "；".join(notes) + "）" if notes else "")
         return prefix + "\n" + _format_toy_state(snap), False
@@ -446,17 +450,21 @@ async def _handle_mcp_request(
 
     if method == "tools/call":
         tool_name = params.get("name")
-        arguments = params.get("arguments") or {}
+        arguments = params.get("arguments", {})
         if not isinstance(tool_name, str) or not isinstance(arguments, dict):
             return _jsonrpc_err(req_id, -32602, "Invalid tool call params")
 
-        allowed_names = {t["name"] for t in tools}
-        if tool_name not in allowed_names:
+        tool = next((t for t in tools if t["name"] == tool_name), None)
+        if tool is None:
             return _jsonrpc_err(req_id, -32601, f"Unknown tool: {tool_name}")
 
         store: TelemetryStore = request.app.state.store
         hub: ToySessionHub = request.app.state.hub
         if endpoint_kind == "status":
+            if tool_name == "phone_status" and arguments:
+                return _jsonrpc_err(req_id, -32602, "Invalid phone_status arguments")
+            if tool_name == "phone_usage" and not _valid_usage_args(arguments):
+                return _jsonrpc_err(req_id, -32602, "Invalid phone_usage arguments")
             if tool_name == "phone_location":
                 age = arguments.get("max_age_hours")
                 if arguments.keys() - {"max_age_hours"} or (
@@ -465,7 +473,22 @@ async def _handle_mcp_request(
                     return _jsonrpc_err(req_id, -32602, "Invalid phone_location arguments")
             text, is_error = await _run_status_tool(tool_name, arguments, store, hub, request.app.state.settings)
         else:
-            text, is_error = await _run_control_tool(tool_name, arguments, hub)
+            schema = tool["inputSchema"]
+            extra = arguments.keys() - schema["properties"].keys()
+            missing = set(schema.get("required", ())) - arguments.keys()
+            if extra or missing or None in arguments.values():
+                return _jsonrpc_err(req_id, -32602, f"Invalid {tool_name} arguments")
+            for key, value in arguments.items():
+                rule = schema["properties"][key]
+                if rule["type"] == "integer":
+                    valid = type(value) is int and rule["minimum"] <= value <= rule["maximum"]
+                else:
+                    valid = value in rule["enum"]
+                if not valid:
+                    text, is_error = f"Invalid {tool_name} argument: {key}", True
+                    break
+            else:
+                text, is_error = await _run_control_tool(tool_name, arguments, hub)
 
         return _jsonrpc_ok(
             req_id,

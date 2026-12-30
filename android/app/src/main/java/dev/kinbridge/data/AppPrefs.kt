@@ -86,9 +86,14 @@ private object KeystoreSecretStore {
     }
 }
 
-class AppPrefs(context: Context) {
-    private val prefs: SharedPreferences =
+class AppPrefs internal constructor(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(
         context.applicationContext.getSharedPreferences("kin_bridge_prefs", Context.MODE_PRIVATE)
+    )
+
+    var companionFeatureEnabled: Boolean
+        get() = prefs.getBoolean("companion_feature_enabled", DEFAULT_COMPANION_FEATURE_ENABLED)
+        set(value) = prefs.edit().putBoolean("companion_feature_enabled", value).apply()
 
     var toyType: ToyType
         get() = ToyType.fromWire(prefs.getString("toy_type", ToyType.SOSEXY.wireKey))
@@ -261,6 +266,8 @@ class AppPrefs(context: Context) {
     fun isConfigured(): Boolean = baseUrl.startsWith("https://") && phoneToken.length >= 16
 
     companion object {
+        const val DEFAULT_COMPANION_FEATURE_ENABLED = false
+
         val DEFAULT_PRIVACY_BLACKLIST: Set<String> = setOf(
             "com.eg.android.AlipayGphone",
             "com.unionpay",

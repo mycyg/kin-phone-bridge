@@ -45,7 +45,7 @@ data class ViotecStateDto(
 /**
  * VIOTEC V217 / Lotye (洛蒂) non-connectable BLE advertisement protocol.
  *
- * Verified via Android HCI snoop log against WeChat mini-program wxa1a3497785ceaf3c:
+ * Verified via Android HCI snoop log:
  * - Advertisement type: legacy, non-connectable (connectable=false), scannable, single 128-bit service UUID.
  * - 16-byte payload is encoded in reversed byte order into a standard 8-4-4-4-12 UUID string
  *   so that the little-endian wire AD 0x07 bytes match the raw payload byte-for-byte.
@@ -167,7 +167,7 @@ object ViotecProtocol {
     /** Map 0..100 intensity percentage to 0..255 strength, enforcing capPercent (0..100). */
     fun intensityToStrength(intensity: Int, capPercent: Int = 100): Int {
         val clamped = intensity.coerceIn(0, capPercent.coerceIn(0, 100))
-        return ((clamped * 255.0) / 100.0).roundToInt().coerceIn(0, 255)
+        return ((clamped * 255) / 100).coerceIn(0, 255)
     }
 
     /** Clamp 0..255 strength against a 0..100% safety cap. */

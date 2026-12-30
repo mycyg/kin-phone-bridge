@@ -79,13 +79,36 @@ internal val almanacTitles = listOf("日历", "书架与手作", "记忆", "人�
                             var expanded by remember(person.id) { mutableStateOf(false) }
                             Block(person.name) {
                                 Hint(listOf(if (person.isOwner) "主人" else "联系人", person.calledAs).filter { it.isNotBlank() }.joinToString(" · "))
-                                Chip(if (expanded) "收起印象" else "看看印象") { expanded = !expanded }
+                                val refresh = a.impressionRefresh[person.id]
+                                Strip {
+                                    Chip(if (expanded) "收起印象" else "看看印象") { expanded = !expanded }
+                                    val label = when {
+                                        refresh?.running == true -> "整理中..."
+                                        refresh?.hasMore == true -> "继续整理"
+                                        else -> "立刻整理"
+                                    }
+                                    Chip(label, enabled = refresh?.running != true) { vm.refreshImpressions(person.id) }
+                                }
+                                when {
+                                    refresh?.running == true -> Unit
+                                    refresh?.failedReason != null ->
+                                        Words(refresh.message ?: "整理失败：${refresh.failedReason}", color = glassColors.warn)
+                                    refresh?.hasMore == true ->
+                                        Words(refresh.message ?: "已整理 ${refresh.batchesRun} 批，还有剩余记忆待继续整理", color = glassColors.lum)
+                                    else -> refresh?.message?.let { Hint(it) }
+                                }
+                                if (refresh?.failedReason != null && refresh.hasMore) {
+                                    Hint("已整理 ${refresh.batchesRun} 批，还有剩余记忆待继续整理")
+                                }
+                                if (!expanded && person.impressions.values.any { rows -> rows.any { it.pendingSuggestions.isNotEmpty() } }) {
+                                    Hint("有待确认建议")
+                                }
                                 if (expanded) {
                                     if (person.impressions.isEmpty()) Hint("还没有印象")
                                     person.impressions.forEach { (bucket, impressions) ->
                                         Words(bucket, style = type.voiceM)
                                         if (impressions.isEmpty()) Hint("—")
-                                        impressions.forEach { Entry(it) }
+                                        impressions.forEach { Impression(person.id, it, vm) }
                                     }
                                 }
                             }
@@ -97,6 +120,23 @@ internal val almanacTitles = listOf("日历", "书架与手作", "记忆", "人�
         }
     }
     a.activeCreation?.let { FileReaderSheet(it, vm::closeCreation) }
+}
+
+@Composable private fun Impression(personId: String, item: EntryUi, vm: KinViewModel) {
+    Entry(item)
+    item.pendingSuggestions.forEach { sug ->
+        val suggestionId = if (item.pendingSuggestions.size > 1) sug.id else ""
+        Column(Modifier.fillMaxWidth().glassWell(glassColors, 16.dp).padding(12.dp), Arrangement.spacedBy(6.dp)) {
+            Words(if (sug.action == "retire") "待确认移除建议" else "待确认更新建议", style = type.voiceM)
+            if (sug.suggestedBucket.isNotBlank()) Hint(sug.suggestedBucket)
+            if (sug.suggestedText.isNotBlank()) Words(sug.suggestedText)
+            if (sug.reason.isNotBlank()) Hint(sug.reason)
+            Strip {
+                Chip("采用更新") { vm.resolveImpressionSuggestion(personId, item.id, suggestionId, accept = true) }
+                Chip("保留原样") { vm.resolveImpressionSuggestion(personId, item.id, suggestionId, accept = false) }
+            }
+        }
+    }
 }
 
 @Composable private fun Pages(a: AlmanacState, vm: KinViewModel) {
@@ -139,7 +179,7 @@ internal val almanacTitles = listOf("日历", "书架与手作", "记忆", "人�
 @Composable private fun Letter(row: EntryUi, vm: KinViewModel) {
     val sealed = row.value("sealed") == "true" || row.kind in listOf("sealed", "locked") ||
         row.value("opened", "isOpen") == "false" || (row.text.isBlank() && row.value("openedAt") == null)
-    Words(row.title.ifBlank { "写给小光" }, style = type.title3)
+    Words(row.title.ifBlank { "写给你" }, style = type.title3)
     Hint(row.at.orEmpty())
     if (sealed) {
         val c = glassColors

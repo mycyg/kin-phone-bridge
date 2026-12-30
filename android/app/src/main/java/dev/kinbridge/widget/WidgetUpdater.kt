@@ -33,21 +33,27 @@ object WidgetUpdater {
 
     // Rebuild on process start. No widget payload, coordinates or private chat goes to preferences.
     internal suspend fun read(context: Context) = withContext(Dispatchers.IO) {
-        lock.withLock {
-            val container = KinBridgeApp.from(context).container
-            val prefs = container.prefs
-            val dao = container.database.snapshotDao()
-            suspend fun section(domain: String) = dao.get(domain)?.jsonPayload
-            val ambient = section("ambient")
-            val place = (WidgetPrivacyFilter.clean(payload(ambient)) as kotlinx.serialization.json.JsonObject)
-                .parseAmbient().takeIf { prefs.followLocation }
-            val snapshot = buildWidgetSnapshot(section("presence"), ambient, section("calendar7d"),
-                section("studioActive"), prefs.sceneId, System.currentTimeMillis(), place?.lat, place?.lon, ZoneId.systemDefault())
-            val summary = if (prefs.followWeather) snapshot
-                else weather35ToSlug(prefs.manualWeatherSlug).let { snapshot.copy(weatherSlug = it, weather35 = slugToWeather35(it)) }
-            latest.value = summary
-            summary
+        val container = KinBridgeApp.from(context).container
+        val prefs = container.prefs
+        val dao = container.database.snapshotDao()
+        refreshFrom({ dao.get(it)?.jsonPayload }, prefs.sceneId, prefs.followLocation, prefs.followWeather,
+            prefs.manualWeatherSlug, System.currentTimeMillis(), ZoneId.systemDefault())
+    }
+
+    internal suspend fun refreshFrom(
+        readSection: suspend (String) -> String?, sceneId: String, followLocation: Boolean,
+        followWeather: Boolean, manualWeatherSlug: String, nowMs: Long, zoneId: ZoneId,
+    ) = lock.withLock {
+        val ambient = readSection("ambient")
+        val place = (WidgetPrivacyFilter.clean(payload(ambient)) as kotlinx.serialization.json.JsonObject)
+            .parseAmbient().takeIf { followLocation }
+        val snapshot = buildWidgetSnapshot(readSection("presence"), ambient, readSection("calendar7d"),
+            readSection("studioActive"), sceneId, nowMs, place?.lat, place?.lon, zoneId)
+        val summary = if (followWeather) snapshot else weather35ToSlug(manualWeatherSlug).let {
+            snapshot.copy(weatherSlug = it, weather35 = slugToWeather35(it))
         }
+        latest.value = summary
+        summary
     }
 
     suspend fun updateAll(context: Context) {

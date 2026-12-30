@@ -28,10 +28,15 @@ internal enum class SettingPage(val label: String, val terms: String) {
     COMPANION("蓝牙陪伴与手表心率", "BLE SOSEXY VIOTEC V217 Watch S5 急停 诊断 日志")
 }
 
+internal fun visibleSettingPages(companionEnabled: Boolean): List<SettingPage> =
+    if (companionEnabled) SettingPage.entries else SettingPage.entries - SettingPage.COMPANION
+
 @Composable internal fun SettingsScreen(state: KinUiState, vm: KinViewModel, page: SettingPage?, select: (SettingPage?) -> Unit) {
     val s = state.settings
     var filter by remember { mutableStateOf("") }
-    val options = SettingPage.entries.filter { (it.label + it.terms).contains(filter.trim(), ignoreCase = true) }
+    val options = visibleSettingPages(s.companionFeatureEnabled).filter {
+        (it.label + it.terms).contains(filter.trim(), ignoreCase = true)
+    }
     if (page != SettingPage.COLOUR && page != SettingPage.WEATHER) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
         Block("设置") { Field(filter, "搜索设置") { filter = it } }
         if (options.isEmpty()) Hint("没有找到相关设置")
@@ -54,6 +59,12 @@ internal enum class SettingPage(val label: String, val terms: String) {
                 GlassIcon(GlassIcons.ChevronRight, glassColors.ink2)
             }
         }
+        if (filter.isBlank()) Block("隐私与扩展") {
+            Toggle("陪伴设备", s.companionFeatureEnabled) { vm.saveSettings(s.copy(companionFeatureEnabled = it)) }
+            if (s.companionFeatureEnabled) {
+                Chip("管理陪伴设备") { select(SettingPage.COMPANION) }
+            }
+        }
     }
     fun close() = select(null)
     when (page) {
@@ -62,7 +73,11 @@ internal enum class SettingPage(val label: String, val terms: String) {
         SettingPage.WEATHER -> Sheet(page.label, ::close, preview = true) { WeatherSettings(s, state.presence.ambient, vm) }
         SettingPage.PRIVACY -> TelemetryPrivacySheet(s, vm, ::close)
         SettingPage.HEALTH -> KeepAliveHealthSheet(state, vm, ::close)
-        SettingPage.COMPANION -> CompanionControlSheet(vm, ::close)
+        SettingPage.COMPANION -> if (s.companionFeatureEnabled) {
+            CompanionControlSheet(vm, ::close)
+        } else {
+            LaunchedEffect(Unit) { close() }
+        }
         null -> Unit
     }
 }
@@ -141,6 +156,7 @@ internal enum class SettingPage(val label: String, val terms: String) {
     var jwt by remember(w.authMode) { mutableStateOf(!w.authMode.equals("apikey", true)) }
     var kid by remember(w.kid) { mutableStateOf(w.kid) }
     var sub by remember(w.sub) { mutableStateOf(w.sub) }
+    var iss by remember(w.iss) { mutableStateOf(w.iss) }
     var secret by remember { mutableStateOf("") }
     LivingGlassSegmented(listOf("自动", "和风", "Open-Meteo"), provider, { provider = it })
     Heading("和风天气")
@@ -149,10 +165,11 @@ internal enum class SettingPage(val label: String, val terms: String) {
     if (jwt) {
         Field(kid, "密钥 ID · kid") { kid = it }
         Field(sub, "项目 ID · sub") { sub = it }
+        Field(iss, "开发者 ID · iss（Q 开头，选填）") { iss = it }
     }
     Hint(if (w.hasSecret) "密钥已保存，留空可保留原值" else "请填写密钥")
     Field(secret, if (jwt) "私钥" else "API Key", secret = true, multi = jwt) { secret = it }
-    fun config() = WeatherSettingsUi(providers[provider], host, if (jwt) "jwt" else "apikey", kid, sub)
+    fun config() = WeatherSettingsUi(providers[provider], host, if (jwt) "jwt" else "apikey", kid, sub, iss)
         .weatherBody(secret)
     Strip {
         Chip("保存天气配置") {

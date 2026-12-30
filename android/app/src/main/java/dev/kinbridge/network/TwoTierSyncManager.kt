@@ -66,26 +66,8 @@ class TwoTierSyncManager(
         database.withTransaction { merge(turns, protectDrafts = false) }
     }
 
-    private suspend fun merge(turns: List<ReconcileTurn>, protectDrafts: Boolean): Int {
-        val chat = database.chatMessageDao()
-        var count = 0
-        for (turn in turns) {
-            val matches = chat.matching(turn.role, turn.sessionSeq, turn.clientRequestId)
-            if (protectDrafts && turn.role == "user" && matches.any { it.status in setOf("PENDING", "FAILED") }) continue
-            val local = matches.firstOrNull { it.status != "CONFIRMED" } ?: matches.firstOrNull()
-            matches.filter { it != local }.forEach { chat.delete(it) }
-            val confirmed = turn.confirmed(local)
-            chat.upsert(confirmed)
-            if (!protectDrafts && turn.role == "user") {
-                confirmed.clientRequestId?.let { id ->
-                    val queue = database.outboxDao()
-                    queue.get(id)?.takeIf { it.kind == "CHAT_SEND" }?.let { queue.delete(it) }
-                }
-            }
-            count++
-        }
-        return count
-    }
+    private suspend fun merge(turns: List<ReconcileTurn>, protectDrafts: Boolean): Int =
+        reconcileChatTurns(RoomOutboxStore(database), turns, protectDrafts)
 
     suspend fun loadOlderStudioRoom(taskId: String, beforeSeq: Long, limit: Int = 30): Result<String> = networkResult {
         relayClient.getJson(

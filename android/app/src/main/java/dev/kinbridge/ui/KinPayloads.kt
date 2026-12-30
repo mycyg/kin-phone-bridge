@@ -42,12 +42,22 @@ internal fun JsonObject.rows(vararg keys: String): List<JsonObject> = when (val 
     else -> emptyList()
 }
 internal fun JsonObject.entry() = EntryUi(
-    str("id", "key", "path", "eventId", "personId", "requestId", "desireId", "questionId", "checkpointId", "memoryId", "sourceId", "letterId", "diaryId", "routineId").orEmpty(),
+    str("id", "key", "path", "eventId", "impressionId", "personId", "requestId", "desireId", "questionId", "checkpointId", "memoryId", "sourceId", "letterId", "diaryId", "routineId").orEmpty(),
     str("title", "name", "label", "summary", "subject").orEmpty(),
     str("text", "content", "body", "quote", "message", "description", "question", "note", "summary", "result", "output", "feeling").orEmpty(),
     str("at", "hour", "dueAt", "nextAt", "remindAt", "scheduledAt", "time", "date", "createdAt", "atMs"),
     str("kind", "type", "state", "status").orEmpty(),
     mapValues { it.value.scalar() ?: it.value.toString() }.toImmutableMap(),
+    (rows("pendingSuggestion") + rows("pendingSuggestions")).map { suggestion ->
+        ImpressionSuggestionUi(
+            id = suggestion.str("id", "suggestionId").orEmpty(),
+            action = suggestion.str("action") ?: "update",
+            suggestedText = suggestion.str("suggestedText", "text").orEmpty(),
+            suggestedBucket = suggestion.str("suggestedBucket", "bucket").orEmpty(),
+            reason = suggestion.str("reason").orEmpty(),
+            createdAt = suggestion.str("createdAt"),
+        )
+    }.distinct().toImmutableList(),
 )
 internal fun JsonObject.entriesOf(vararg keys: String) = rows(*keys).map { it.entry() }.toImmutableList()
 internal fun JsonObject.strings(vararg keys: String) =
@@ -156,7 +166,7 @@ internal fun JsonObject.parsePeople(old: List<PersonUi>): ImmutableList<PersonUi
     return list.map { person ->
         val id = person.str("id", "personId", "key").orEmpty()
         val owner = person in owners || person.flag("isOwner", "owner") || person.str("role") == "owner"
-        PersonUi(id, person.str("name", "displayName") ?: if (owner) "小光" else "", person.str("calledAs").orEmpty(),
+        PersonUi(id, person.str("name", "displayName") ?: if (owner) "主人" else "联系人", person.str("calledAs").orEmpty(),
             owner, person.buckets().ifEmpty { old.find { it.id == id }?.impressions.orEmpty() }.toImmutableMap())
     }.toImmutableList()
 }
@@ -166,6 +176,50 @@ internal fun JsonObject.buckets(): ImmutableMap<String, Entries> {
     if (groups.isNotEmpty()) return groups.keys.associateWith { groups.entriesOf(it) }.toImmutableMap()
     return rows("impressions", "items").groupBy { it.str("bucket", "kind").orEmpty() }
         .mapValues { (_, values) -> values.map { it.entry() }.toImmutableList() }.toImmutableMap()
+}
+
+internal fun JsonObject.parseImpressionRefresh(personId: String? = null): ImpressionRefreshUi {
+    val failed = field("failed")
+    val failures = when {
+        failed is JsonObject && failed.isEmpty() -> emptyList()
+        failed is JsonObject && personId != null && personId in failed -> failed.rows(personId)
+        failed is JsonPrimitive && failed.content in listOf("false", "0", "") -> emptyList()
+        else -> rows("failed")
+    }
+    val failure = failures.firstOrNull { personId != null && it.str("personId", "text") == personId }
+        ?: failures.firstOrNull()
+    val details = when (val raw = field("details")) {
+        is JsonObject -> if (personId == null) raw.values.filterIsInstance<JsonObject>()
+            else listOfNotNull(raw[personId] as? JsonObject)
+        else -> rows("details").filter { personId == null || it.str("personId") == personId }
+    }
+    fun JsonObject.reason() = str("error") ?: obj("error").str("message", "reason") ?: str("reason", "failedReason")
+    val failedDetail = details.firstOrNull { it.str("outcome") == "failed" || it.field("error", "failedReason") != null }
+    val more = flag("hasMore") || details.any { it.flag("hasMore") }
+    val batches = int("batchesRun") ?: details.mapNotNull { it.int("batchesRun") }.takeIf { it.isNotEmpty() }?.sum()
+        ?: if (more && failure == null && failedDetail == null) 1 else 0
+    val result = ImpressionRefreshUi(hasMore = more, batchesRun = batches)
+    return when {
+        failure != null || failedDetail != null || str("ok") == "false" || field("error") != null -> {
+            val reason = failure?.reason() ?: failure?.str("message")
+                ?: failedDetail?.reason() ?: failedDetail?.str("message") ?: reason()
+                ?: details.firstNotNullOfOrNull { it.reason() }
+                ?: failure?.str("text")?.takeUnless { it == personId }
+                ?: str("message")?.takeUnless { it.contains("整理完成") } ?: "未收到具体原因"
+            result.copy(failedReason = reason, message = "整理失败：$reason")
+        }
+        more -> result.copy(message = "已整理 $batches 批，还有剩余记忆待继续整理")
+        rows("refreshed").isNotEmpty() || batches > 0 ->
+            result.copy(message = if (batches > 1) "已整理 $batches 批，整理完成" else "整理完成")
+        else -> result.copy(batchesRun = 0, message = "暂无新增记忆需要整理")
+    }
+}
+
+internal fun impressionEditSuggestionBody(personId: String, itemId: String, accept: Boolean, suggestionId: String = "") = buildJsonObject {
+    put("action", if (accept) "accept_suggestion" else "dismiss_suggestion")
+    put("personId", personId)
+    put("id", itemId)
+    if (suggestionId.isNotBlank()) put("suggestionId", suggestionId)
 }
 
 internal fun JsonObject.parsePreview(path: String): FilePreviewUi {
@@ -193,7 +247,7 @@ internal fun JsonObject.parseProvenance(seq: Long): ProvenanceUi {
 internal fun JsonObject.parseWeatherConfig(old: WeatherSettingsUi): WeatherSettingsUi {
     val c = section("config", "weather").section("qweather")
     return WeatherSettingsUi(c.str("provider").orEmpty(), c.str("apiHost", "host").orEmpty(), c.str("authMode").orEmpty(),
-        c.str("kid").orEmpty(), c.str("sub").orEmpty(),
+        c.str("kid").orEmpty(), c.str("sub").orEmpty(), iss = c.str("iss").orEmpty(),
         hasSecret = c.flag("hasSecret") || c.flag("hasApiKey") || c.flag("hasPrivateKey"), testResult = old.testResult)
 }
 
@@ -205,6 +259,7 @@ internal fun WeatherSettingsUi.weatherBody(secret: String) = buildJsonObject {
         if (authMode == "jwt") {
             if (kid.isNotBlank()) put("kid", kid.trim())
             if (sub.isNotBlank()) put("sub", sub.trim())
+            if (iss.isNotBlank()) put("iss", iss.trim())
             if (secret.isNotBlank()) put("privateKeyPem", secret.trim())
         } else if (secret.isNotBlank()) put("apiKey", secret.trim())
     }

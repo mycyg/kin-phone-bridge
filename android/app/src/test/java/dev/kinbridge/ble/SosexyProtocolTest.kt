@@ -31,7 +31,11 @@ class SosexyProtocolTest {
 
     @Test
     fun enforcesLocalSafetyCapsPerChannel() {
-        val caps = ChannelCaps(suck = 90, vibe = 100, ems = 40)
+        assertEquals(100, ChannelCaps().suck)
+        assertEquals(100, ChannelCaps().vibe)
+        assertEquals(40, ChannelCaps().ems)
+        val caps = ChannelCaps(suck = 90, vibe = 70, ems = 40)
+        assertEquals(70, SosexyProtocol.clampIntensity(ToyChannel.VIBE, 95, caps))
         assertEquals(40, SosexyProtocol.clampIntensity(ToyChannel.EMS, 80, caps))
         assertEquals(90, SosexyProtocol.clampIntensity(ToyChannel.SUCK, 95, caps))
         assertEquals(0, SosexyProtocol.clampIntensity(ToyChannel.VIBE, -5, caps))
@@ -44,5 +48,34 @@ class SosexyProtocolTest {
         assertTrue(SosexyProtocol.matchesDeviceName("Bubblebei"))
         assertFalse(SosexyProtocol.matchesDeviceName("Xiaomi Watch S5"))
         assertFalse(SosexyProtocol.matchesDeviceName(null))
+    }
+
+    @Test fun lowerCapsReplaceActiveAndQueuedFramesBeforeKeepaliveAndReconnect() {
+        var pumps = 0
+        val queue = BleOutputQueue(SosexyProtocol) { pumps++ }
+        fun drain(): List<Pair<Int, Int>> {
+            val written = mutableListOf<Pair<Int, Int>>()
+            while (queue.dispatchNext { written.add(it[5].toInt() to it[7].toInt()) } != null) continue
+            return written
+        }
+        queue.setChannelIntensity(ToyChannel.VIBE, 80, ChannelCaps())
+        assertEquals(listOf(1 to 80), drain())
+        queue.setChannelIntensity(ToyChannel.EMS, 35, ChannelCaps())
+        queue.reclampActiveOutputs(ChannelCaps(vibe = 20, ems = 10))
+        assertEquals(3, pumps)
+        val immediate = drain()
+        assertEquals(2, immediate.size)
+        assertEquals(mapOf(1 to 20, 3 to 10), immediate.toMap())
+        repeat(2) {
+            queue.flushTargets()
+            val frames = drain()
+            assertEquals(3, frames.size)
+            assertEquals(mapOf(1 to 20, 3 to 10, 7 to 0), frames.toMap())
+        }
+        queue.setChannelIntensity(ToyChannel.SUCK, 60, ChannelCaps(vibe = 0, ems = 5))
+        assertEquals(mapOf(1 to 0, 3 to 5, 7 to 60), drain().toMap())
+        queue.reclampActiveOutputs(ChannelCaps())
+        queue.flushTargets()
+        assertEquals(mapOf(1 to 0, 3 to 5, 7 to 60), drain().toMap())
     }
 }

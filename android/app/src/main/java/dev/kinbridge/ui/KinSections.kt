@@ -68,9 +68,23 @@ internal fun KinUiState.withSection(
         "memory/sleep" -> pages(a.copy(memorySleep = data.section("sleep").entry()))
         "elsewhere" -> pages(a.copy(elsewhereItems = rows("elsewhere", "places")))
         "people" -> pages(a.copy(people = data.parsePeople(a.people)))
-        "impressions" -> pages(a.copy(people = a.people.map { person ->
-            if (person.id == query["id"]) person.copy(impressions = data.buckets()) else person
-        }.toImmutableList()))
+        "impressions" -> {
+            val people = a.people.associateBy { it.id }.toMutableMap()
+            val updates = when {
+                data.field("people") is JsonArray -> data.rows("people")
+                data.field("person") is JsonObject -> listOf(data.obj("person"))
+                data.field("buckets", "impressions", "items") != null -> listOf(data)
+                else -> emptyList()
+            }
+            for (row in updates) {
+                val id = row.str("personId", "id") ?: query["id"]?.takeIf { updates.size == 1 }
+                if (id.isNullOrBlank()) continue
+                val person = people[id] ?: PersonUi(id, row.str("name", "displayName") ?: id,
+                    row.str("calledAs").orEmpty(), row.flag("isOwner", "owner") || row.str("role") == "owner", persistentMapOf())
+                people[id] = person.copy(impressions = row.buckets())
+            }
+            pages(a.copy(people = people.values.toImmutableList()))
+        }
         "contact" -> pages(a.copy(contactRules = rows("rules", "contacts", "contactRules")))
         "work", "studioActive" -> {
             val parsed = data.parseTasks()

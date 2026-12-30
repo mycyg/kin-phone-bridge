@@ -47,13 +47,17 @@ import java.time.ZoneId
         Chip("系统应用权限") { OemIntents.openAppDetails(context) }
         Heading("通知频道")
         Strip {
-            listOf("主动消息" to "kin_proactive", "任务审批" to "kin_studio_approval", "蓝牙陪伴" to "kin_companion_ble").forEach { (name, id) ->
+            listOf("主动消息" to "kin_proactive", "任务审批" to "kin_studio_approval").forEach { (name, id) ->
                 Chip(name) { OemIntents.openChannelSettings(context, id) }
             }
+            if (s.companionFeatureEnabled) Chip("蓝牙陪伴") { OemIntents.openChannelSettings(context, "kin_companion_ble") }
         }
         Heading("前台服务")
-        listOf("蓝牙陪伴" to service.running, "语音录音" to state.dialogue.voiceRecording,
-            "工作室值守" to state.studio.watchServiceActive).forEach { (name, on) ->
+        buildList {
+            if (s.companionFeatureEnabled) add("蓝牙陪伴" to service.running)
+            add("语音录音" to state.dialogue.voiceRecording)
+            add("工作室值守" to state.studio.watchServiceActive)
+        }.forEach { (name, on) ->
             Words("$name   ·   " + if (on) "运行中" else "已停止", color = if (on) glassColors.ok else glassColors.ink2)
         }
         Heading("Kin 健康状态")

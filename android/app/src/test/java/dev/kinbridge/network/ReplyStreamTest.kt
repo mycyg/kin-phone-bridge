@@ -12,13 +12,13 @@ class ReplyStreamTest {
         assertEquals("", stream.accept(": keepalive"))
         assertEquals("", stream.accept("""data: {"text":"元数据"}"""))
         assertEquals("", stream.accept(""))
-        assertEquals("小光", stream.accept("""data: {"text":"小光"}"""))
-        assertEquals("小光", stream.accept("event: delta"))
-        assertEquals("小光你好", stream.accept("""data:{"text":"你好"}"""))
+        assertEquals("示例", stream.accept("""data: {"text":"示例"}"""))
+        assertEquals("示例", stream.accept("event: delta"))
+        assertEquals("示例你好", stream.accept("""data:{"text":"你好"}"""))
         stream.accept("event: done")
-        assertEquals("小光你好", stream.accept("""data: {"text":"小光你好"}"""))
-        assertEquals("小光你好", stream.accept("data: [DONE]"))
-        assertEquals("小光你好", stream.finish())
+        assertEquals("示例你好", stream.accept("""data: {"text":"示例你好"}"""))
+        assertEquals("示例你好", stream.accept("data: [DONE]"))
+        assertEquals("示例你好", stream.finish())
     }
 
     @Test fun splitReferencesAreBufferedAcrossSseEvents() {
@@ -42,6 +42,10 @@ class ReplyStreamTest {
         assertEquals("恢复", stream.accept("""data: {"text":"恢复"}"""))
         assertThrows(IOException::class.java) { stream.accept("""{"type":"error"}""") }
         assertThrows(IOException::class.java) { stream.accept("data: {") }
+        for (frame in listOf("""{"ok":false,"error":"failed"}""", """{"event":"error","text":"bad"}""")) {
+            assertThrows(IOException::class.java) { stream.accept(frame) }
+            assertEquals("恢复", stream.finish())
+        }
     }
 
     @Test fun ndjsonPreservesSequenceNumbersAndReplacesDeltasWithFinalText() {

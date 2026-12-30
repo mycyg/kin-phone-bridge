@@ -46,7 +46,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Kin 伴侣桥"
+        android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.KinBridge"
         android:usesCleartextTraffic="false">
@@ -64,7 +64,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:label="Kin 伴侣桥"
+            android:label="${appLabel}"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -78,7 +78,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_spring"
             android:roundIcon="@mipmap/ic_launcher_spring"
-            android:label="Kin 伴侣桥"
+            android:label="${appLabel}"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -92,7 +92,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_autumn"
             android:roundIcon="@mipmap/ic_launcher_autumn"
-            android:label="Kin 伴侣桥"
+            android:label="${appLabel}"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -106,7 +106,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_winter"
             android:roundIcon="@mipmap/ic_launcher_winter"
-            android:label="Kin 伴侣桥"
+            android:label="${appLabel}"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

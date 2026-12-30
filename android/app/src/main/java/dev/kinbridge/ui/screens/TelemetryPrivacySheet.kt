@@ -73,8 +73,10 @@ import kotlinx.serialization.json.Json
             else if (s.permissions?.locationBackground != true) Chip("可选 · 后台定位设为始终允许") { actions.background() }
             else Hint("已允许后台定位")
         }
-        Toggle("陪伴时监听 Watch S5 心率广播", s.watchLiveHr) { vm.saveSettings(s.copy(watchLiveHr = it)) }
-        Hint("心率监听在开启陪伴连接时读取设置。")
+        if (s.companionFeatureEnabled) {
+            Toggle("陪伴时监听 Watch S5 心率广播", s.watchLiveHr) { vm.saveSettings(s.copy(watchLiveHr = it)) }
+            Hint("心率监听在开启陪伴连接时读取设置。")
+        }
         Toggle("锁屏隐藏主动消息内容", s.lockscreenRedactProactive) { vm.saveSettings(s.copy(lockscreenRedactProactive = it)) }
         Chip("应用隐私黑名单 · 已屏蔽 ${s.blacklist.size} 个") { picker = true }
         Hint("屏蔽的应用会在手机上从使用记录中剔除。")

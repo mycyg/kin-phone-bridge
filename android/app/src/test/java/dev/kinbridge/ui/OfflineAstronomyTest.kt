@@ -84,6 +84,7 @@ class OfflineAstronomyTest {
     @Test
     fun everyEventLiesExactlyAtItsAltitudeAndInsideItsDay() {
         for (place in listOf(equator, newYork, oslo, auckland, arctic)) {
+            val counts = IntArray(6)
             var date = LocalDate.of(2024, 1, 5)
             while (date.year == 2024) {
                 val start = date.atStartOfDay(place.zone).toInstant().toEpochMilli()
@@ -99,7 +100,12 @@ class OfflineAstronomyTest {
                 assertCrossing(day.civilDuskMs, start, end, -6.0, false, sun)
                 assertCrossing(day.moonriseMs, start, end, 0.133, true, moon)
                 assertCrossing(day.moonsetMs, start, end, 0.133, false, moon)
+                listOf(day.sunriseMs, day.sunsetMs, day.civilDawnMs, day.civilDuskMs, day.moonriseMs, day.moonsetMs)
+                    .forEachIndexed { index, event -> if (event != null) counts[index]++ }
                 date = date.plusDays(11)
+            }
+            if (place != arctic) {
+                assertTrue("$place: ${counts.toList()}", counts.all { it >= 24 })
             }
         }
     }
@@ -199,6 +205,7 @@ class OfflineAstronomyTest {
                 OfflineAstronomy.sunAt(start + minute * 60_000L, arctic.lat, arctic.lon).altDeg
             }
             val day = OfflineAstronomy.computeAstronomy(arctic.lat, arctic.lon, arctic.zone, start)
+            assertTrue("$date: $highest", highest.isFinite())
             if (highest > -0.833) {
                 assertNotNull("$date: up to $highest", day.sunriseMs)
                 assertNotNull("$date: up to $highest", day.sunsetMs)

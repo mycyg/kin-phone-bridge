@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,7 +28,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Non-connectable BLE advertisement controller for VIOTEC V217 / Lotye (洛蒂).
@@ -40,12 +40,27 @@ import java.util.concurrent.atomic.AtomicReference
  * - Single 128-bit service UUID, includeDeviceName = false, includeTxPowerLevel = false
  * - Serialized Mutex pump with coalescing for rapid slider/mode updates and guaranteed 2-step stop
  */
-class ViotecAdvertController(
-    private val context: Context,
+class ViotecAdvertController private constructor(
+    private val context: Context?,
     private val adapter: BluetoothAdapter?,
     private val scope: CoroutineScope,
-    private val onDiag: (String, String) -> Unit = { _, _ -> },
+    private val onDiag: (String, String) -> Unit,
+    private val advertise: (suspend (ByteArray, Int) -> Boolean)?,
+    private val stopAdvertising: (() -> Unit)?,
 ) {
+    constructor(
+        context: Context,
+        adapter: BluetoothAdapter?,
+        scope: CoroutineScope,
+        onDiag: (String, String) -> Unit = { _, _ -> },
+    ) : this(context, adapter, scope, onDiag, null, null)
+
+    internal constructor(
+        scope: CoroutineScope,
+        advertise: suspend (ByteArray, Int) -> Boolean,
+        stopAdvertising: () -> Unit,
+    ) : this(null, null, scope, { _, _ -> }, advertise, stopAdvertising)
+
     private data class QueuedCommand(
         val state: ViotecStateDto,
         val payload: ByteArray,
@@ -53,16 +68,15 @@ class ViotecAdvertController(
         val label: String,
     )
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val _status = MutableStateFlow(BleConnectionStatus(message = "未开启广播"))
     val status: StateFlow<BleConnectionStatus> = _status.asStateFlow()
 
     private val advMutex = Mutex()
-    private val pendingCommand = AtomicReference<QueuedCommand?>(null)
+    @Volatile private var pendingCommand: QueuedCommand? = null
 
     @Volatile private var currentCallback: AdvertiseCallback? = null
     @Volatile private var wantActive: Boolean = false
-    @Volatile private var lastBroadcastState: ViotecStateDto = ViotecStateDto()
 
     private var watchdogJob: Job? = null
     private var pumpJob: Job? = null
@@ -75,7 +89,7 @@ class ViotecAdvertController(
     private fun hasAdvertisePermission(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
         return ContextCompat.checkSelfPermission(
-            context,
+            context ?: return false,
             Manifest.permission.BLUETOOTH_ADVERTISE,
         ) == PackageManager.PERMISSION_GRANTED
     }
@@ -141,7 +155,6 @@ class ViotecAdvertController(
 
     fun start() {
         wantActive = true
-        lastBroadcastState = ViotecStateDto()
         refreshAvailability()
         watchdogJob?.cancel()
         watchdogJob = scope.launch {
@@ -155,7 +168,7 @@ class ViotecAdvertController(
     fun stop(sendStopFramesFirst: Boolean = true) {
         wantActive = false
         watchdogJob?.cancel()
-        pendingCommand.set(null)
+        cancelPending()
         if (sendStopFramesFirst && currentAdvertiser() != null) {
             scope.launch {
                 stopAllNow()
@@ -181,6 +194,7 @@ class ViotecAdvertController(
         mode1: Int = 0,
         gear: Int = 1,
         durationMs: Int? = null,
+        immediate: Boolean = false,
     ) {
         val safeMode = mode.coerceIn(0, 9)
         val safeMode1 = mode1.coerceIn(0, 9)
@@ -196,14 +210,14 @@ class ViotecAdvertController(
             durationMs = dur,
         )
         val label = if (safeMode1 > 0) "mode=$safeMode/$safeMode1 gear=$safeGear" else "mode=$safeMode gear=$safeGear"
-        pendingCommand.set(QueuedCommand(state, payload, dur, label))
-        triggerPump()
+        submit(QueuedCommand(state, payload, dur, label), immediate)
     }
 
     /** Enqueue a strength (slider 0..255) broadcast (default 1000ms). */
     fun enqueueStrength(
         strength: Int,
         durationMs: Int? = null,
+        immediate: Boolean = false,
     ) {
         val safeStrength = strength.coerceIn(0, 255)
         val dur = ViotecProtocol.clampDurationMs(durationMs, ViotecProtocol.DEFAULT_STRENGTH_DURATION_MS)
@@ -216,8 +230,7 @@ class ViotecAdvertController(
             strength = safeStrength,
             durationMs = dur,
         )
-        pendingCommand.set(QueuedCommand(state, payload, dur, "strength=$safeStrength"))
-        triggerPump()
+        submit(QueuedCommand(state, payload, dur, "strength=$safeStrength"), immediate)
     }
 
     /**
@@ -229,41 +242,60 @@ class ViotecAdvertController(
      * both stop frames must be broadcast so the toy reliably halts.
      */
     suspend fun stopAllNow() {
-        pendingCommand.set(null)
+        cancelPending()
         advMutex.withLock {
-            val stopMode = ViotecProtocol.stopModePayload()
-            val ok1 = advertisePayloadOnce(stopMode, ViotecProtocol.DEFAULT_MODE_DURATION_MS, "STOP-mode")
-            if (ok1) {
-                delay(ViotecProtocol.DEFAULT_MODE_DURATION_MS + 150L)
+            suspend fun send(frame: ByteArray, duration: Int, label: String): Boolean {
+                val ok = try {
+                    advertisePayloadOnce(frame, duration, label)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    onDiag("viotec_adv_fail", "$label: ${e.message}")
+                    false
+                }
+                if (ok) delay(duration + 150L)
+                return ok
             }
-            val stopStr = ViotecProtocol.stopStrengthPayload()
-            val ok2 = advertisePayloadOnce(stopStr, ViotecProtocol.DEFAULT_STRENGTH_DURATION_MS, "STOP-strength")
-            if (ok2) {
-                delay(ViotecProtocol.DEFAULT_STRENGTH_DURATION_MS + 150L)
-            }
+            val modeSent = send(ViotecProtocol.stopModePayload(), ViotecProtocol.DEFAULT_MODE_DURATION_MS, "STOP-mode")
+            val strengthSent = send(ViotecProtocol.stopStrengthPayload(), ViotecProtocol.DEFAULT_STRENGTH_DURATION_MS, "STOP-strength")
             stopAdvertisingOnMain()
-            lastBroadcastState = ViotecStateDto()
-            if (wantActive && currentAdvertiser() != null) {
+            if (wantActive) {
                 _status.value = _status.value.copy(
-                    connected = true,
-                    message = "已发送双停止帧（VIOTEC V217 待机）",
+                    message = if (modeSent && strengthSent) "已发送双停止帧（VIOTEC V217 待机）"
+                        else "停止帧未全部发出，请检查设备",
                 )
             }
         }
     }
 
-    private fun triggerPump() {
+    @Synchronized
+    private fun cancelPending() {
+        pendingCommand = null
+        pumpJob?.cancel()
+    }
+
+    @Synchronized
+    private fun submit(command: QueuedCommand, immediate: Boolean) {
+        pendingCommand = command
+        if (immediate) pumpJob?.cancel()
         if (pumpJob?.isActive == true) return
         pumpJob = scope.launch { drainPendingCommands() }
+    }
+
+    @Synchronized
+    private fun takeNext(): QueuedCommand? {
+        val command = pendingCommand
+        pendingCommand = null
+        if (command == null) pumpJob = null
+        return command
     }
 
     private suspend fun drainPendingCommands() {
         advMutex.withLock {
             while (true) {
-                val cmd = pendingCommand.getAndSet(null) ?: break
+                val cmd = takeNext() ?: break
                 val ok = advertisePayloadOnce(cmd.payload, cmd.durationMs, cmd.label)
                 if (ok) {
-                    lastBroadcastState = cmd.state
                     if (wantActive) {
                         _status.value = _status.value.copy(
                             connected = true,
@@ -272,10 +304,11 @@ class ViotecAdvertController(
                     }
                     // Allow broadcast to run; wake early (after >= 400ms) if a newer command arrives
                     val minHoldMs = minOf(cmd.durationMs.toLong(), 450L)
-                    val endAt = System.currentTimeMillis() + cmd.durationMs.toLong() + 100L
                     delay(minHoldMs)
-                    while (System.currentTimeMillis() < endAt && pendingCommand.get() == null) {
-                        delay(100)
+                    var remaining = cmd.durationMs + 100L - minHoldMs
+                    while (remaining > 0 && pendingCommand == null) {
+                        delay(minOf(100L, remaining))
+                        remaining -= 100
                     }
                 } else {
                     refreshAvailability()
@@ -291,6 +324,7 @@ class ViotecAdvertController(
         durationMs: Int,
         label: String,
     ): Boolean {
+        advertise?.let { return it(payload, durationMs) }
         val adv = currentAdvertiser()
         if (adv == null) {
             appendProbe("ADV SKIP ($label): advertiser unavailable")
@@ -356,6 +390,7 @@ class ViotecAdvertController(
     }
 
     private fun stopAdvertisingOnMain() {
+        stopAdvertising?.let { return it() }
         mainHandler.post {
             val adv = currentAdvertiser() ?: adapter?.bluetoothLeAdvertiser
             if (adv != null) {

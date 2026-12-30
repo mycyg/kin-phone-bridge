@@ -97,6 +97,7 @@ data class AlertItemDto(
     @SerialName("title_hint") val titleHint: String? = null,
     @SerialName("target_id") val targetId: String? = null,
     val tainted: Boolean = false,
+    @SerialName("received_at") val receivedAt: Double? = null,
 )
 
 @Serializable
@@ -175,19 +176,6 @@ class BridgeClient(
     private val prefs: AppPrefs,
     private val clientProvider: PinnedHttpClientProvider = PinnedHttpClientProvider.shared,
 ) {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-        explicitNulls = false
-    }
-
-    // Explicit-null serializer for manual deltas so `"vibe": null` can explicitly clear a pattern slot
-    private val jsonWithNulls = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = false
-        explicitNulls = true
-    }
-
     @Volatile private var activePollCall: Call? = null
 
     private fun requireBaseUrl(): String {
@@ -262,7 +250,7 @@ class BridgeClient(
 
     suspend fun pushManualDelta(delta: ToyManualDeltaDto): Result<ToyPollResponseDto> = withContext(Dispatchers.IO) {
         runCatching {
-            val body = postJson("/api/v1/toy/state", jsonWithNulls.encodeToString(delta))
+            val body = postJson("/api/v1/toy/state", json.encodeToString(delta))
             json.decodeFromString<ToyPollResponseDto>(body)
         }
     }
@@ -333,6 +321,12 @@ class BridgeClient(
     }
 
     companion object {
+        // Pattern high is required even at its default. Null map entries clear individual patterns.
+        internal val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            explicitNulls = false
+        }
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }
 }

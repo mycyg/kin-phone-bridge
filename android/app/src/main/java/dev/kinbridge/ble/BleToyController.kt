@@ -17,6 +17,7 @@ import android.os.Build
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 data class BleConnectionStatus(
     val connected: Boolean = false,
@@ -59,10 +59,8 @@ class BleToyController(
     private val _status = MutableStateFlow(BleConnectionStatus())
     val status: StateFlow<BleConnectionStatus> = _status.asStateFlow()
 
-    private val pendingWrites = ConcurrentHashMap<ToyChannel, Int>()
-    private val lastTarget = ConcurrentHashMap<ToyChannel, Int>().apply {
-        ToyChannel.entries.forEach { put(it, 0) }
-    }
+    private val pump = Channel<Unit>(Channel.CONFLATED)
+    private val outputs = BleOutputQueue(protocol) { pump.trySend(Unit) }
     private val writeMutex = Mutex()
 
     @Volatile private var gatt: BluetoothGatt? = null
@@ -77,7 +75,6 @@ class BleToyController(
 
     private var watchdogJob: Job? = null
     private var keepaliveJob: Job? = null
-    private var pumpJob: Job? = null
 
     private fun appendProbe(line: String) {
         val cur = _status.value.probeLines
@@ -189,10 +186,7 @@ class BleToyController(
             onDiag("ble_ready", _status.value.deviceName ?: "SOSEXY")
 
             // Flush current desired state right after reconnect
-            ToyChannel.entries.forEach { ch ->
-                pendingWrites[ch] = lastTarget[ch] ?: 0
-            }
-            triggerPump()
+            outputs.flushTargets()
         }
 
         override fun onCharacteristicWrite(
@@ -250,18 +244,13 @@ class BleToyController(
         _status.value = _status.value.copy(connected = false, connecting = false, message = "已关闭")
     }
 
-    fun setChannelIntensity(channel: ToyChannel, intensity: Int, caps: ChannelCaps) {
-        val clamped = SosexyProtocol.clampIntensity(channel, intensity, caps)
-        lastTarget[channel] = clamped
-        pendingWrites[channel] = clamped
-        triggerPump()
-    }
+    fun setChannelIntensity(channel: ToyChannel, intensity: Int, caps: ChannelCaps) =
+        outputs.setChannelIntensity(channel, intensity, caps)
+
+    fun reclampActiveOutputs(caps: ChannelCaps) = outputs.reclampActiveOutputs(caps)
 
     suspend fun zeroAllNow() {
-        ToyChannel.entries.forEach { ch ->
-            lastTarget[ch] = 0
-            pendingWrites[ch] = 0
-        }
+        outputs.zeroAll()
         drainPendingWrites()
     }
 
@@ -288,10 +277,7 @@ class BleToyController(
             while (isActive && wantConnected) {
                 delay(10_000)
                 if (writeChar != null && gatt != null && (System.currentTimeMillis() - lastWriteAtMs) >= 9_500L) {
-                    ToyChannel.entries.forEach { ch ->
-                        pendingWrites.putIfAbsent(ch, lastTarget[ch] ?: 0)
-                    }
-                    triggerPump()
+                    outputs.flushTargets()
                 }
             }
         }
@@ -377,22 +363,25 @@ class BleToyController(
         closeGattInternal()
     }
 
-    private fun triggerPump() {
-        if (pumpJob?.isActive == true) return
-        pumpJob = scope.launch { drainPendingWrites() }
+    init {
+        scope.launch {
+            for (signal in pump) drainPendingWrites()
+        }
     }
 
     @SuppressLint("MissingPermission")
     private suspend fun drainPendingWrites() {
         writeMutex.withLock {
-            while (pendingWrites.isNotEmpty()) {
+            while (true) {
                 val g = gatt ?: break
                 val chW = writeChar ?: break
-                val entry = pendingWrites.entries.firstOrNull() ?: break
-                val channel = entry.key
-                val intensity = pendingWrites.remove(channel) ?: continue
-                val frame = protocol.buildFrame(channel, intensity)
-                val ok = writeFrameOnce(g, chW, frame)
+                val ack = CompletableDeferred<Int>()
+                val (channel, intensity) = outputs.dispatchNext { frame ->
+                    pendingWriteAck = ack
+                    if (!startWrite(g, chW, frame)) ack.complete(-1)
+                } ?: break
+                val ok = withTimeoutOrNull(1500L) { ack.await() } == BluetoothGatt.GATT_SUCCESS
+                pendingWriteAck = null
                 if (ok) {
                     lastWriteAtMs = System.currentTimeMillis()
                     failStreak = 0
@@ -410,19 +399,17 @@ class BleToyController(
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun writeFrameOnce(
+    private fun startWrite(
         g: BluetoothGatt,
         chW: BluetoothGattCharacteristic,
         frame: ByteArray,
     ): Boolean {
-        val ack = CompletableDeferred<Int>()
-        pendingWriteAck = ack
         val writeType = if (writeWithResponse) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
-        val started = runCatching {
+        return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 g.writeCharacteristic(chW, frame, writeType) == BluetoothStatusCodes.SUCCESS
             } else {
@@ -434,15 +421,65 @@ class BleToyController(
                 g.writeCharacteristic(chW)
             }
         }.getOrDefault(false)
-
-        if (!started) {
-            pendingWriteAck = null
-            return false
-        }
-        val status = withTimeoutOrNull(1500L) { ack.await() }
-        pendingWriteAck = null
-        return status == BluetoothGatt.GATT_SUCCESS
     }
 
     private fun ByteArray.toHex(): String = joinToString(" ") { "%02X".format(it) }
+}
+
+/** Serialize cap changes with the actual GATT submission, never with the asynchronous ACK. */
+internal class BleOutputQueue(private val protocol: ToyProtocol, private val triggerPump: () -> Unit) {
+    private val lastTarget = ToyChannel.entries.associateWith { 0 }.toMutableMap()
+    private val pendingWrites = linkedMapOf<ToyChannel, Int>()
+    private var activeCaps = ChannelCaps()
+
+    @Synchronized
+    fun setChannelIntensity(channel: ToyChannel, intensity: Int, caps: ChannelCaps) {
+        if (caps != activeCaps) applyCaps(caps)
+        val value = SosexyProtocol.clampIntensity(channel, intensity, activeCaps)
+        lastTarget[channel] = value
+        pendingWrites[channel] = value
+        triggerPump()
+    }
+
+    @Synchronized
+    fun reclampActiveOutputs(caps: ChannelCaps) {
+        applyCaps(caps)
+        if (pendingWrites.isNotEmpty()) triggerPump()
+    }
+
+    private fun applyCaps(caps: ChannelCaps) {
+        activeCaps = caps
+        for (ch in ToyChannel.entries) {
+            val previous = lastTarget.getValue(ch)
+            val target = SosexyProtocol.clampIntensity(ch, previous, caps)
+            lastTarget[ch] = target
+            val queued = pendingWrites[ch]
+            if (queued != null) pendingWrites[ch] = SosexyProtocol.clampIntensity(ch, queued, caps)
+            if (previous > target) pendingWrites[ch] = target
+        }
+    }
+
+    @Synchronized
+    fun flushTargets() {
+        for ((ch, target) in lastTarget) {
+            pendingWrites[ch] = SosexyProtocol.clampIntensity(ch, target, activeCaps)
+        }
+        triggerPump()
+    }
+
+    @Synchronized
+    fun zeroAll() {
+        for (ch in ToyChannel.entries) {
+            lastTarget[ch] = 0
+            pendingWrites[ch] = 0
+        }
+    }
+
+    @Synchronized
+    fun dispatchNext(write: (ByteArray) -> Unit): Pair<ToyChannel, Int>? {
+        val ch = pendingWrites.keys.firstOrNull() ?: return null
+        val value = SosexyProtocol.clampIntensity(ch, pendingWrites.remove(ch)!!, activeCaps)
+        write(protocol.buildFrame(ch, value))
+        return ch to value
+    }
 }

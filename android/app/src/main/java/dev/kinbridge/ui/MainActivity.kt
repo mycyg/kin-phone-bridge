@@ -32,8 +32,10 @@ class MainActivity : ComponentActivity() {
     private var startCompanionAfterGrant = false
     private val runtime = registerForActivityResult(RequestMultiplePermissions()) {
         kin.refreshPermissions()
-        if (startCompanionAfterGrant && HyperOsPermissions.check(this).bluetooth)
+        if (startCompanionAfterGrant && kin.state.value.settings.companionFeatureEnabled &&
+            HyperOsPermissions.check(this).bluetooth) {
             CompanionForegroundService.start(this)
+        }
         startCompanionAfterGrant = false
     }
     private fun askRuntime(startCompanion: Boolean) {
@@ -128,7 +130,11 @@ private fun KinBridgeRoot(vm: KinViewModel, permissions: PermissionActions) {
     val tabs = listOf(DockItem("此刻", GlassIcons.Presence), DockItem("日历册", GlassIcons.Almanac),
         DockItem("工作室", GlassIcons.Studio, state.studio.pendingApprovals.isNotEmpty() ||
             state.studio.tasks.any { it.approvals.isNotEmpty() }), DockItem("设置", GlassIcons.Settings))
-    fun jump(page: SettingPage) { setting = page; vm.selectTab(KinTab.SETTINGS) }
+    fun jump(page: SettingPage) {
+        if (page == SettingPage.COMPANION && !settings.companionFeatureEnabled) return
+        setting = page
+        vm.selectTab(KinTab.SETTINGS)
+    }
     fun days(tab: AlmanacTab) { vm.selectAlmanacTab(tab); vm.selectTab(KinTab.ALMANAC) }
     LaunchedEffect(vm) { vm.feedback.collect { notices.show(it) } }
     LaunchedEffect(state.error) { state.error?.let { notices.show(it); vm.clearError() } }
@@ -172,7 +178,7 @@ private fun KinBridgeRoot(vm: KinViewModel, permissions: PermissionActions) {
                     listOf(MenuItem("chat", "和 Kin 聊聊"), MenuItem("voice", "语音陪伴"), MenuItem("mist", "悄悄话")),
                     AlmanacTab.entries.map { MenuItem(it.name, almanacTitles[it.ordinal]) },
                     listOf(MenuItem("rail", "任务列表"), MenuItem("ask", "等你点头")),
-                    SettingPage.entries.map { MenuItem(it.name, it.label) })
+                    visibleSettingPages(settings.companionFeatureEnabled).map { MenuItem(it.name, it.label) })
                 val roots = tabs.mapIndexed { i, tab -> MenuItem("tab$i", tab.label, tab.icon, children = shortcuts[i]) }
                 LivingGlassMenuSheet(menu != null, roots.sortedByDescending { it.id == "tab$menu" }, { item ->
                     menu = null

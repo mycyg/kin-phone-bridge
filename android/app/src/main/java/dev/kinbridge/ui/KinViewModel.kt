@@ -328,6 +328,34 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         return result
     }
 
+    fun refreshImpressions(personId: String) {
+        val status = current.almanac.impressionRefresh[personId] ?: ImpressionRefreshUi()
+        if (status.running) return
+        fun record(next: ImpressionRefreshUi) = pages {
+            copy(impressionRefresh = (impressionRefresh + (personId to next)).toImmutableMap())
+        }
+        record(status.copy(running = true, failedReason = null, message = null))
+        viewModelScope.launch {
+            val response = networkResult {
+                val raw = relay.postJson("impressions/refresh", buildJsonObject { put("personId", personId) }.toString())
+                payload(raw).ifEmpty { throw IOException("未收到整理结果") }
+            }.getOrElse {
+                val msg = it.message ?: "连接中断"
+                record(status.copy(running = false, failedReason = msg, message = "整理失败：$msg"))
+                return@launch
+            }
+            response.applyImpressionRefresh(personId, ::record) { fetch("impressions", mapOf("id" to personId)) }
+        }
+    }
+
+    fun resolveImpressionSuggestion(personId: String, itemId: String, suggestionId: String, accept: Boolean) = runAction {
+        val result = post("impressions/edit", impressionEditSuggestionBody(personId, itemId, accept, suggestionId))
+        val query = mapOf("id" to personId)
+        if (result.obj("person").field("items", "buckets", "impressions") != null) apply("impressions", result, query)
+        else fetch("impressions", query)
+        notices.tryEmit(if (accept) "已采用更新" else "已保留原样")
+    }
+
     fun correct(id: String, text: String) = runAction {
         post("correct", buildJsonObject { put("id", id); put("text", text) })
         recall(current.almanac.recallQuery)
@@ -694,6 +722,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             followWeather = followWeather, manualWeatherSlug = weather35ToSlug(manualWeatherSlug), manualHour = manualHour,
             launcherSeason = LauncherIconCatalog.seasonForAlias(launcherAlias), meterSaveMode = meterSaveMode,
             reducedMotion = reducedMotion, telemetryEnabled = telemetryEnabled, telemetryIntervalMin = telemetryIntervalMin,
+            companionFeatureEnabled = companionFeatureEnabled,
             locationMode = locationMode, watchLiveHr = enableWatchLiveHr, lockscreenRedactProactive = lockscreenRedactProactive,
             blacklist = blacklistedPackages.toImmutableSet(), permissions = HyperOsPermissions.check(app))
     }
@@ -739,6 +768,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             telemetryEnabled = value.telemetryEnabled
             telemetryIntervalMin = value.telemetryIntervalMin
             locationMode = value.locationMode
+            companionFeatureEnabled = value.companionFeatureEnabled
             enableWatchLiveHr = value.watchLiveHr
             lockscreenRedactProactive = value.lockscreenRedactProactive
             blacklistedPackages = value.blacklist
@@ -748,6 +778,11 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         settings { readSettings(this) }
+        if (!value.companionFeatureEnabled && CompanionStateHolder.state.value.running) {
+            CompanionForegroundService.stop(app)
+        } else if (value.companionFeatureEnabled != old.companionFeatureEnabled) {
+            CompanionTileService.requestUpdate(app)
+        }
         if (value.launcherSeason != old.launcherSeason) notices.tryEmit("图标将在桌面刷新后切换")
         if (relayChanged) {
             restartRoomPoll()
@@ -803,3 +838,17 @@ internal fun StudioApprovalUi.answerBody(allow: Boolean, alwaysAllow: Boolean) =
 private val partialRef = Regex("@kin-ref:[0-9a-fA-F]{0,31}(?![0-9a-fA-F])")
 internal fun displayText(wire: String, values: Map<String, String>): String =
     KIN_REF_REGEX.replace(partialRef.replace(wire, "〔私密内容〕")) { values[it.value] ?: "〔私密内容〕" }
+
+internal suspend fun JsonObject.applyImpressionRefresh(
+    personId: String, record: (ImpressionRefreshUi) -> Unit, reload: suspend () -> Unit,
+) {
+    val result = parseImpressionRefresh(personId)
+    record(result)
+    if (result.failedReason != null && result.batchesRun == 0 && rows("refreshed").isEmpty()) return
+    networkResult { reload() }.onFailure {
+        val reason = it.message ?: "连接中断"
+        val message = listOfNotNull(result.message?.takeIf { result.failedReason != null }, "印象加载失败：$reason")
+            .joinToString("\n")
+        record(result.copy(failedReason = result.failedReason ?: reason, message = message))
+    }
+}
