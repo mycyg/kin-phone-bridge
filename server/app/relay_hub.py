@@ -89,7 +89,7 @@ def _redact_rooms(bundle: dict) -> None:
     private_ids = set()
 
     def identifiers(room):
-        return {key: room[key] for key in ("id", "roomId", "room_id")
+        return {key: room[key] for key in ("id", "roomId", "room_id", "taskId", "task_id")
                 if type(room.get(key)) in (int, str)}
 
     # Collect first so an earlier copy or a tail cannot bypass a later taint flag.
@@ -105,14 +105,7 @@ def _redact_rooms(bundle: dict) -> None:
             for key, child in value.items():
                 collect(child, key)
 
-    _SAFE_TAINTED_STATUS_KEYS = (
-        "generation",
-        "state",
-        "needsApproval",
-        "pendingApprovalCount",
-        "needs_approval",
-        "pending_approval_count",
-    )
+    task_states = ("running", "waiting", "done", "completed", "stopped", "failed", "interrupted", "cancelled", "archived")
 
     def redact(value, *, preserve_status: bool = False):
         if isinstance(value, list):
@@ -123,8 +116,13 @@ def _redact_rooms(bundle: dict) -> None:
         if value.get("tainted") or any(str(i) in private_ids for i in ids.values()):
             base = {**ids, "tainted": True}
             if preserve_status:
-                for key in _SAFE_TAINTED_STATUS_KEYS:
-                    if key in value and type(value[key]) in (int, str, bool):
+                if value.get("state") in task_states:
+                    base["state"] = value["state"]
+                for key in ("generation", "pendingApprovalCount", "pending_approval_count"):
+                    if type(value.get(key)) is int:
+                        base[key] = value[key]
+                for key in ("needsApproval", "needs_approval"):
+                    if type(value.get(key)) is bool:
                         base[key] = value[key]
             return base
         return {k: redact(v, preserve_status=preserve_status) for k, v in value.items() if str(k) not in private_ids}
@@ -351,11 +349,13 @@ class RelayHub:
         else:
             self._streams.pop(stream.req_id)
             if kind == "res_err":
-                raw_status = frame.get("status")
-                err_status = raw_status if type(raw_status) is int and 400 <= raw_status <= 599 else 502
                 raw_code = frame.get("code")
-                err_code = raw_code if isinstance(raw_code, str) and raw_code.strip() else None
-                raw_err = frame.get("error")
+                err_code = (raw_code.strip() or None) if isinstance(raw_code, str) else None
+                err_status = frame.get("status")
+                if type(err_status) is not int:
+                    # Host upload errors carry the HTTP status in code.
+                    err_status = int(err_code) if err_code and len(err_code) == 3 and err_code.isdecimal() else 502
+                raw_err = frame.get("error") or frame.get("detail")
                 err_msg = raw_err if isinstance(raw_err, str) and raw_err.strip() else (err_code or "relay_error")
                 stream.finish(RelayResponseError(err_msg, status=err_status, code=err_code))
             else:
@@ -388,7 +388,7 @@ class RelayHub:
                 return
             item = alert.model_dump()
             if alert.tainted:
-                item["title_hint"] = "工作室有件私密的事等你点头"
+                item["title_hint"] = "私密任务已结束" if alert.kind == "task_completed" else "工作室有件私密的事等你点头"
             self._alerts.append({**item, "received_at": self._now()})
             self._alerts_changed.notify_all()
 

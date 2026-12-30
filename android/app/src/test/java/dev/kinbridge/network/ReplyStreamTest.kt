@@ -44,7 +44,7 @@ class ReplyStreamTest {
         assertThrows(IOException::class.java) { stream.accept("data: {") }
         for (frame in listOf("""{"ok":false,"error":"failed"}""", """{"event":"error","text":"bad"}""")) {
             assertThrows(IOException::class.java) { stream.accept(frame) }
-            assertEquals("恢复", stream.finish())
+            assertThrows(IOException::class.java) { stream.finish() }
         }
     }
 
@@ -63,10 +63,11 @@ class ReplyStreamTest {
         val stream = ReplyStream()
         assertEquals("", stream.accept("""{"type":"ack","seq":0,"turnId":"t1"}"""))
         assertEquals("第一段", stream.accept("""{"type":"delta","seq":1,"turnId":"t1","text":"第一段"}"""))
-        assertEquals("第一段第二段", stream.accept("""{"type":"delta","seq":2,"turnId":"t1","text":"第二段"}"""))
-        assertEquals("第一段第二段", stream.accept("""{"type":"done","seq":3,"turnId":"t1","text":""}"""))
+        assertEquals("第一段", stream.accept("""{"type":"tool","seq":2,"turnId":"t1","text":"phone_usage"}"""))
+        assertEquals("第一段第二段", stream.accept("""{"type":"delta","seq":3,"turnId":"t1","text":"第二段"}"""))
+        assertEquals("第一段第二段", stream.accept("""{"type":"done","seq":4,"turnId":"t1","text":""}"""))
         assertTrue(stream.completed)
-        assertEquals(3L, stream.lastFrameSeq)
+        assertEquals(4L, stream.lastFrameSeq)
         assertEquals("第一段第二段", stream.finish())
     }
 
@@ -74,6 +75,22 @@ class ReplyStreamTest {
         val stream = ReplyStream()
         assertEquals("半句", stream.accept("""{"type":"delta","seq":1,"text":"半句"}"""))
         assertFalse(stream.completed)
-        assertEquals("半句", stream.finish())
+        assertThrows(IOException::class.java) { stream.finish() }
+    }
+
+    @Test fun emptyAndAckOnlyEofFailButExplicitEmptyDoneSucceeds() {
+        val stream = ReplyStream()
+        assertThrows(IOException::class.java) { stream.finish() }
+        stream.accept("""{"type":"ack","seq":0,"text":""}""")
+        assertThrows(IOException::class.java) { stream.finish() }
+        stream.accept("""{"type":"done","seq":1,"text":""}""")
+        assertEquals("", stream.finish())
+    }
+
+    @Test fun interruptedWhisperCannotBecomeACompletedTurn() {
+        val stream = ReplyStream()
+        stream.accept("event: delta")
+        assertEquals("半句", stream.accept("""data: {"text":"半句"}"""))
+        assertThrows(IOException::class.java) { stream.finish() }
     }
 }

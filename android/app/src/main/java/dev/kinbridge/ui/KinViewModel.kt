@@ -6,6 +6,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.kinbridge.KinBridgeApp
+import dev.kinbridge.data.AppPrefs
+import dev.kinbridge.data.LocationMode
 import dev.kinbridge.data.local.*
 import dev.kinbridge.network.*
 import dev.kinbridge.service.*
@@ -784,6 +786,9 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             lockscreenRedactProactive = value.lockscreenRedactProactive
             blacklistedPackages = value.blacklist
             if (value.launcherSeason != current.settings.launcherSeason) LauncherIconManager.switchSeason(app, this, value.launcherSeason)
+            if (old.locationMode != LocationMode.OFF && locationMode == LocationMode.OFF && telemetryEnabled && isConfigured()) {
+                TelemetryWorker.syncNow(app)
+            }
             if (relayChanged || value.telemetryEnabled != old.telemetryEnabled || value.telemetryIntervalMin != old.telemetryIntervalMin) {
                 if (telemetryEnabled && isConfigured()) TelemetryWorker.schedule(app, telemetryIntervalMin) else TelemetryWorker.cancel(app)
             }
@@ -823,7 +828,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
 }
 
 internal fun SettingsState.validRelayConfig() =
-    baseUrl.toHttpUrlOrNull()?.isHttps == true && baseUrl.startsWith("https://") && phoneToken.length >= 16 &&
+    baseUrl.toHttpUrlOrNull()?.isHttps == true && baseUrl.startsWith("https://") && phoneToken.trim().length >= AppPrefs.MIN_PHONE_TOKEN_LENGTH &&
         (tlsPin.isBlank() || PinnedTlsFactory.parseSha256Pin(tlsPin) != null)
 
 internal fun StudioState.generationFor(id: String) = generation ?: tasks.find { it.id == id }?.generation ?: 1

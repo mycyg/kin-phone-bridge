@@ -36,6 +36,7 @@ internal fun JsonObject.parseTasks(): ImmutableList<StudioTaskUi> {
             t.flag("archived") || status == "archived" -> StudioGroup.ARCHIVED
             status in setOf("done", "completed", "failed", "stopped", "interrupted", "cancelled") -> StudioGroup.DONE
             status.startsWith("waiting") || status in setOf("paused", "ask", "blocked") ||
+                t.flag("needsApproval", "needs_approval") || (t.int("pendingApprovalCount", "pending_approval_count") ?: 0) > 0 ||
                 approvals.isNotEmpty() || questions.isNotEmpty() -> StudioGroup.WAITING
             else -> StudioGroup.RUNNING
         }

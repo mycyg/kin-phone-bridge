@@ -1,6 +1,9 @@
 package dev.kinbridge.telemetry
 
 import dev.kinbridge.data.LocationMode
+import dev.kinbridge.network.BridgeClient
+import dev.kinbridge.network.DeviceStateDto
+import dev.kinbridge.network.LocationStateDto
 import dev.kinbridge.telemetry.LocationCollector.geocodeCellKey
 import dev.kinbridge.telemetry.LocationCollector.isGeoCacheValid
 import dev.kinbridge.telemetry.LocationCollector.resolveEffectiveWantFine
@@ -21,6 +24,23 @@ class LocationCollectorTest {
 
     private fun shape(fine: Boolean, provider: String? = "network", time: Long = now) =
         LocationCollector.shapeLocationDto(12.345678, -23.456789, provider, 20, time, now, fine, fields, "UTC")
+
+    @Test fun uploadDistinguishesRevocationFromTemporaryMissingFix() {
+        val device = DeviceStateDto(80, false, "none", true, false, "normal", false, "wifi", false)
+        val fix = checkNotNull(shape(true))
+        fun wire(mode: LocationMode, granted: Boolean, location: LocationStateDto?) = Json.parseToJsonElement(
+            BridgeClient.json.encodeToString(phoneSnapshot(fix.updatedAt, device, null, mode, granted, location)),
+        ).jsonObject
+        val off = wire(LocationMode.OFF, true, fix)
+        val denied = wire(LocationMode.FINE, false, fix)
+        assertEquals("off", off.getValue("location_status").jsonPrimitive.content)
+        assertEquals("permission_denied", denied.getValue("location_status").jsonPrimitive.content)
+        assertFalse("location" in off || "location" in denied)
+        assertEquals("unavailable", wire(LocationMode.COARSE, true, null).getValue("location_status").jsonPrimitive.content)
+        val on = wire(LocationMode.FINE, true, fix)
+        assertEquals("available", on.getValue("location_status").jsonPrimitive.content)
+        assertEquals(fix.street, on.getValue("location").jsonObject.getValue("street").jsonPrimitive.content)
+    }
 
     @Test
     fun coarseFixIsRoundedAndStripsStreetAndPoiEvenForRichAddress() {

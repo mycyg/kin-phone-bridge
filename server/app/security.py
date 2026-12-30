@@ -135,6 +135,8 @@ class SecurityHeadersAndSizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
+        if scope["path"].rstrip("/") == "/api/v1/app/kin/chat/ephemeral":
+            MutableHeaders(scope=scope)["X-Kin-Ephemeral"] = "1"
         incoming = Headers(scope=scope)
         ephemeral = scope["path"].startswith("/api/v1/app/kin/") and incoming.get("x-kin-ephemeral") == "1"
 

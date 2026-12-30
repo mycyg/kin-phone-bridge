@@ -577,7 +577,7 @@ def test_poll_disconnect_and_expiry(client, clock):
     assert offline.json() == {"error": "mac_offline", "mac_last_seen_sec": 31}
 
 
-def test_tainted_studio_active_preserves_safe_status_and_res_err_preserves_status(client):
+def test_tainted_studio_active_preserves_only_safe_status(client):
     bundle = {
         "rev": 21,
         "sessionId": "sess-1",
@@ -593,8 +593,12 @@ def test_tainted_studio_active_preserves_safe_status_and_res_err_preserves_statu
                 "title": "secret-title",
                 "summary": "secret-summary",
             },
+            {
+                "taskId": "other", "tainted": True, "state": "secret text",
+                "generation": "secret-gen", "needsApproval": "secret-ask", "pendingApprovalCount": "secret-count",
+            },
         ],
-        "studioRoomTails": {"w-priv": [{"text": "secret-room-line"}]},
+        "studioRoomTails": {"w-priv": [{"text": "secret-room-line"}], "other": [{"text": "secret-tail"}]},
     }
     assert client.post(MAC + "/respond", headers=KIN, json={"type": "hot_screen_push", "bundle": bundle}).is_success
     snap = client.get(APP + "/hot-screen").json()
@@ -608,9 +612,11 @@ def test_tainted_studio_active_preserves_safe_status_and_res_err_preserves_statu
         "state": "waiting",
         "needsApproval": True,
         "pendingApprovalCount": 2,
-    }]
+    }, {"taskId": "other", "tainted": True}]
     assert snap["studioRoomTails"] == {}
 
+
+def test_res_err_preserves_status_and_host_detail(client):
     with client.websocket_connect(MAC, headers=KIN) as ws, ThreadPoolExecutor() as pool:
         req = pool.submit(client.post, PROXY + "work/answer", json={"allow": True})
         head, _ = _request(ws)
@@ -619,10 +625,34 @@ def test_tainted_studio_active_preserves_safe_status_and_res_err_preserves_statu
         assert res.status_code == 409
         assert res.json() == {"error": "任务已进入新一轮", "code": "generation_conflict"}
 
-        # Ephemeral path sets ephemeral=True even without explicit X-Kin-Ephemeral header
-        req_eph = pool.submit(client.post, PROXY + "chat/ephemeral", content=b"hi")
-        head_eph, _ = _request(ws)
-        assert head_eph["ephemeral"] is True
-        _head(ws, head_eph["id"])
-        _finish(ws, head_eph["id"], "ok")
-        assert req_eph.result(2).status_code == 200
+        req = pool.submit(client.post, PROXY + "work/reply", json={})
+        head, _ = _request(ws)
+        ws.send_json({"type": "res_err", "id": head["id"], "ok": False, "code": "413", "detail": "上传内容过大"})
+        res = req.result(2)
+        assert res.status_code == 413
+        assert res.json() == {"error": "上传内容过大", "code": "413"}
+
+
+def test_ephemeral_path_alone_forces_private_response(client):
+    path = PROXY + "chat/ephemeral"
+    offline = client.post(path)
+    assert offline.status_code == 503 and offline.headers.get("x-kin-ephemeral") == "1"
+    with client.websocket_connect(MAC, headers=KIN) as ws, ThreadPoolExecutor() as pool:
+        req = pool.submit(client.post, path, content=b"hi")
+        head, _ = _request(ws)
+        _head(ws, head["id"], **{"Cache-Control": "public"})
+        _finish(ws, head["id"], "ok")
+        res = req.result(2)
+        assert head["ephemeral"] and head["headers"]["x-kin-ephemeral"] == "1"
+        assert res.status_code == 200 and res.text == "ok"
+        assert res.headers["x-kin-ephemeral"] == "1"
+        assert res.headers["cache-control"] == "no-store"
+
+
+def test_private_completion_alert_does_not_request_approval(client):
+    frame = _alert(10, tainted=True)
+    frame["alert"]["kind"] = "task_completed"
+    assert client.post(MAC + "/respond", headers=KIN, json=frame).is_success
+    alert, = client.get(APP + "/alerts").json()["alerts"]
+    assert alert["kind"] == "task_completed" and alert["title_hint"] == "私密任务已结束"
+    assert "private-title" not in json.dumps(alert)

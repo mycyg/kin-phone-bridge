@@ -43,11 +43,11 @@ object AlertNotifications {
                 val channel = if (studio) STUDIO else PROACTIVE
                 val title = if (studio) "Kin 工作室" else "Kin"
                 val generic = when {
+                    alert.kind == "task_completed" || alert.kind == "task_done" -> "任务已结束"
                     alert.tainted && studio -> "工作室有一项私密任务等待确认"
                     alert.kind == "approval" -> "有一项任务等待确认"
                     alert.kind == "question" -> "有一个问题等你回答"
                     alert.kind == "weather_warn" -> "有新的天气预警"
-                    studio -> "任务已结束"
                     else -> "有一条新消息"
                 }
                 val hint = alert.titleHint?.takeUnless { alert.tainted || it.isBlank() || "@kin-ref:" in it }

@@ -111,6 +111,10 @@ object LocationCollector {
         )
     }
 
+    fun hasPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     suspend fun collect(
         context: Context,
         prefs: AppPrefs,
@@ -119,10 +123,8 @@ object LocationCollector {
     ): LocationStateDto? {
         val mode = prefs.locationMode
         if (mode == LocationMode.OFF) return null
-        fun granted(permission: String) =
-            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-        val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
-        if (!fine && !granted(Manifest.permission.ACCESS_COARSE_LOCATION)) return null
+        if (!hasPermission(context)) return null
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
         if (!LocationManagerCompat.isLocationEnabled(lm)) return null
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager

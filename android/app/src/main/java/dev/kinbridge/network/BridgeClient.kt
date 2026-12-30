@@ -112,6 +112,7 @@ data class PhoneTelemetryDto(
     val device: DeviceStateDto,
     val usage: UsageSummaryDto? = null,
     val location: LocationStateDto? = null,
+    @SerialName("location_status") val locationStatus: String,
 )
 
 @Serializable

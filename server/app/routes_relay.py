@@ -208,7 +208,7 @@ async def relay_request(request: Request, subpath: str) -> Response:
         raise HTTPException(403, "Relay route not allowed")
     hub: RelayHub = request.app.state.relay_hub
     headers = {k: v for k, v in request.headers.items() if k in _REQUEST_HEADERS}
-    is_ephemeral = headers.get("x-kin-ephemeral") == "1" or subpath.rstrip("/") == "chat/ephemeral"
+    is_ephemeral = headers.get("x-kin-ephemeral") == "1"
     try:
         stream = hub.open_request(ephemeral=is_ephemeral)
     except RelayOfflineError:

@@ -87,6 +87,12 @@ class PhoneTelemetryIn(BaseModel):
     location: LocationState | None = None
     location_status: LocationStatus | None = None
 
+    @model_validator(mode="after")
+    def _strip_revoked_location(self) -> "PhoneTelemetryIn":
+        if self.location_status in ("off", "permission_denied"):
+            self.location = None
+        return self
+
 
 AlertKind = Literal["proactive", "approval", "question", "weather_warn", "task_completed"]
 

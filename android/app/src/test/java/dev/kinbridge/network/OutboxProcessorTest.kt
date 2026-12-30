@@ -5,6 +5,8 @@ import dev.kinbridge.data.local.ChatMessageEntity
 import dev.kinbridge.data.local.OutboxItemEntity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -24,6 +26,7 @@ class OutboxProcessorTest {
         val messages = mutableMapOf<String, ChatMessageEntity>()
         val saved = mutableListOf<OutboxItemEntity>()
         var confirmedSeq: Long? = null
+        val writes = mutableListOf<Pair<String, Boolean>>()
 
         override suspend fun get(id: String) = queue[id]
         override suspend fun pending(now: Long) =
@@ -49,12 +52,37 @@ class OutboxProcessorTest {
             if (queue[requestId]?.kind == "CHAT_SEND") queue.remove(requestId)
         }
         override suspend fun confirm(turn: ReconcileTurn, partial: Boolean) {
+            writes += turn.text to partial
             reconcileChatTurns(this, listOf(turn), protectDrafts = false, partial = partial)
         }
     }
 
     private val store = MemoryStore()
     private val draft = """{"text":"示例草稿"}"""
+
+    @Test fun interruptedReplyIsStoredOnceAndOnlyDoneCompletesTheOutbox() = runTest {
+        val streaming = MutableStateFlow<Pair<String, String>?>(null)
+        val ack = """{"type":"ack","seq":0,"text":""}"""
+        val delta = """{"type":"delta","seq":1,"text":"半句@kin-ref:ab"}"""
+        val attempts = listOf(
+            flowOf(ack, delta),
+            flowOf(ack),
+            flowOf(ack, """{"type":"delta","seq":1,"text":"完整回复"}""", """{"type":"done","seq":2}"""),
+        ).iterator()
+        val processor = OutboxProcessor(store) { item ->
+            attempts.next().receiveChatReply(item.clientRequestId, store, streaming)
+        }
+        val id = processor.enqueueAndSend("CHAT_SEND", "app/chat/send", draft)
+        assertEquals("FAILED", store.get(id)?.status)
+        assertEquals(listOf("半句" to true), store.writes)
+        assertEquals("STREAMING_PARTIAL", store.messages.values.single().status)
+        assertNull(streaming.value)
+        processor.retryItem(id)
+        assertNull(store.get(id))
+        assertEquals(listOf("半句" to true, "完整回复" to false), store.writes)
+        assertEquals("CONFIRMED", store.messages.values.single().status)
+        assertEquals("完整回复", store.messages.values.single().text)
+    }
 
     @Test
     fun durableBeforeDispatchAndManualRetryUsesTheSameId() = runTest {

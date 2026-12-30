@@ -107,6 +107,7 @@ class WeatherBridgeTest {
         val wire = stream.accept("""{"delta":"f:$suffix"}""")
         assertEquals("开头〔私密内容〕", displayText(wire, emptyMap()))
         assertEquals("开头示例", displayText(wire, mapOf("@kin-ref:$suffix" to "示例")))
+        stream.accept("""{"type":"done","text":""}""")
         assertEquals("开头@kin-ref:$suffix", stream.finish())
     }
 }

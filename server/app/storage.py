@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 import asyncio
 import json
@@ -62,6 +63,20 @@ def _require_integers(**values: int | None) -> None:
 
 class ToyOfflineError(RuntimeError):
     """Raised when Kin attempts to drive the toy while phone/BLE is not actively online."""
+
+
+def iso_age_sec(iso_ts: Any, now: float, fallback_ts: float) -> float:
+    transport_age = round(max(0.0, now - fallback_ts), 1)
+    if isinstance(iso_ts, str) and iso_ts.strip():
+        try:
+            parsed = datetime.fromisoformat(iso_ts.strip().replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            # A fix captured before upload cannot be younger than its server receipt age (guards client clock skew).
+            return round(max(transport_age, now - parsed.timestamp()), 1)
+        except ValueError:
+            pass
+    return transport_age
 
 
 class TelemetryStore:
@@ -150,31 +165,26 @@ class TelemetryStore:
     async def get_latest_location(
         self, *, max_age_hours: float = 24.0, now: float | None = None
     ) -> dict[str, Any] | None:
-        cutoff = (time.time() if now is None else now) - max_age_hours * 3600
-        conn = self._require_conn()
-        async with conn.execute(
-            """SELECT id, received_at, captured_at, payload_json FROM phone_telemetry
-               WHERE received_at >= ? AND json_extract(payload_json, '$.location') IS NOT NULL
+        now = time.time() if now is None else now
+        # A revocation supersedes earlier fixes. A temporarily unavailable fix does not.
+        async with self._require_conn().execute(
+            """SELECT received_at, captured_at, payload_json FROM phone_telemetry
+               WHERE received_at >= ? AND (json_extract(payload_json, '$.location') IS NOT NULL
+                   OR json_extract(payload_json, '$.location_status') IN ('off', 'permission_denied'))
                ORDER BY id DESC LIMIT 1""",
-            (cutoff,),
+            (now - max_age_hours * 3600,),
         ) as cur:
             row = await cur.fetchone()
         if not row:
             return None
-        loc_row_id = row[0]
-        # Respect explicit user revocation (off / permission_denied) recorded after the last fix.
-        async with conn.execute(
-            """SELECT 1 FROM phone_telemetry
-               WHERE id > ? AND json_extract(payload_json, '$.location_status') IN ('off', 'permission_denied')
-               LIMIT 1""",
-            (loc_row_id,),
-        ) as cur:
-            if await cur.fetchone():
-                return None
-        loc = json.loads(row[3])["location"]
-        if not isinstance(loc, dict):
+        payload = json.loads(row[2])
+        loc = payload.get("location")
+        if payload.get("location_status") in ("off", "permission_denied") or not isinstance(loc, dict):
             return None
-        return {"received_at": row[1], "captured_at": row[2], "location": loc}
+        fix_age = iso_age_sec(loc.get("updated_at"), now, row[0])
+        if fix_age > max_age_hours * 3600:
+            return None
+        return {"received_at": row[0], "captured_at": row[1], "location": loc, "fix_age_sec": fix_age}
 
     async def save_health_snapshot(
         self, data: HealthSnapshotIn, now: float | None = None

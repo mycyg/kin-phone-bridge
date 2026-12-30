@@ -4,6 +4,9 @@ import androidx.room.withTransaction
 import dev.kinbridge.data.local.ChatMessageEntity
 import dev.kinbridge.data.local.KinLocalDatabase
 import dev.kinbridge.data.local.OutboxItemEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -93,7 +96,7 @@ class RelayOutboxTransport(
     private val relay: KinRelayClient,
     private val store: OutboxStore? = null,
 ) : OutboxTransport {
-    internal val streaming = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+    internal val streaming = MutableStateFlow<Pair<String, String>?>(null)
 
     override suspend fun send(item: OutboxItemEntity): Long? {
         val payload = item.requestBody().toString()
@@ -101,31 +104,34 @@ class RelayOutboxTransport(
             relay.postJson(item.endpoint, payload, item.clientRequestId)
             return null
         }
-        val stream = ReplyStream()
-        try {
-            relay.streamNdjson(item.endpoint, payload, item.clientRequestId).collect { line ->
-                streaming.value = item.clientRequestId to stream.accept(line)
-            }
-            val wire = stream.finish()
-            if (!stream.completed && wire.isNotBlank()) {
-                store?.confirm(ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", wire), partial = true)
-                throw IOException("回复中断，等待恢复")
-            }
-            if (wire.isNotBlank()) {
-                store?.confirm(ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", wire))
-            }
-            return stream.userSeq
-        } catch (e: IOException) {
-            // Preserve only the ordinary wire stream. Reconciliation replaces it by request ID or sequence.
-            val partial = streaming.value?.second
-            if (!partial.isNullOrBlank()) {
-                val turn = ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", partial)
-                store?.confirm(turn, partial = true)
-            }
-            throw e
-        } finally {
-            streaming.value = null
+        return relay.streamNdjson(item.endpoint, payload, item.clientRequestId)
+            .receiveChatReply(item.clientRequestId, store, streaming)
+    }
+}
+
+internal suspend fun Flow<String>.receiveChatReply(
+    requestId: String, store: OutboxStore?, streaming: MutableStateFlow<Pair<String, String>?>,
+): Long? {
+    val stream = ReplyStream()
+    try {
+        firstOrNull { line ->
+            streaming.value = requestId to stream.accept(line)
+            stream.completed
         }
+        val wire = stream.finish()
+        if (wire.isNotBlank()) {
+            store?.confirm(ReconcileTurn(stream.assistantSeq, requestId, "assistant", wire))
+        }
+        return stream.userSeq
+    } catch (e: IOException) {
+        // Keep only visible wire text, without a buffered fragment of a private reference.
+        val partial = streaming.value?.second
+        if (!partial.isNullOrBlank()) {
+            store?.confirm(ReconcileTurn(stream.assistantSeq, requestId, "assistant", partial), partial = true)
+        }
+        throw e
+    } finally {
+        streaming.value = null
     }
 }
 

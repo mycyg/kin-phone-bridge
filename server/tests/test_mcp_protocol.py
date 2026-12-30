@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from secrets import token_hex
 import pytest
@@ -199,8 +200,6 @@ async def test_invalid_online_pattern_channel(online, kind):
 
 
 async def test_phone_status_and_usage_json_format_and_location_revocation(tmp_path: Path):
-    import json as _json
-
     clock_val = [1_700_003_600.0]  # 2023-11-14T23:13:20Z
 
     app = create_app(
@@ -217,7 +216,7 @@ async def test_phone_status_and_usage_json_format_and_location_revocation(tmp_pa
             kin_h = {"Authorization": f"Bearer {KIN_TOKEN}"}
 
             r0 = await client.post("/mcp/status", headers=kin_h, json=_call("phone_status", {"format": "json"}))
-            assert _json.loads(_rpc(r0, 82)["content"][0]["text"]) == {"ok": False, "reason": "no_telemetry"}
+            assert json.loads(_rpc(r0, 82)["content"][0]["text"]) == {"ok": False, "reason": "no_telemetry"}
 
             r_up = await client.post(
                 "/api/v1/telemetry/phone",
@@ -262,9 +261,11 @@ async def test_phone_status_and_usage_json_format_and_location_revocation(tmp_pa
             assert r_up.status_code == 200
 
             r_st = await client.post("/mcp/status", headers=kin_h, json=_call("phone_status", {"format": "json"}))
-            st_json = _json.loads(_rpc(r_st, 82)["content"][0]["text"])
+            st_json = json.loads(_rpc(r_st, 82)["content"][0]["text"])
             assert st_json["ok"] is True
             assert st_json["telemetry_age_sec"] == 120.0
+            assert st_json["received_at"] == "2023-11-14T23:13:20+00:00"
+            assert "location" not in st_json and "usage" not in st_json
             assert st_json["status"]["device"]["battery_pct"] == 82
             assert st_json["status"]["device"]["charging"] is True
 
@@ -272,14 +273,16 @@ async def test_phone_status_and_usage_json_format_and_location_revocation(tmp_pa
             assert "电量：82%" in _rpc(r_st_txt, 82)["content"][0]["text"]
 
             r_us = await client.post("/mcp/status", headers=kin_h, json=_call("phone_usage", {"format": "json", "top_n": 1}))
-            us_json = _json.loads(_rpc(r_us, 82)["content"][0]["text"])
+            us_json = json.loads(_rpc(r_us, 82)["content"][0]["text"])
             assert us_json["ok"] is True
             assert us_json["telemetry_age_sec"] == 120.0
             assert us_json["usage"]["total_screen_time_min"] == 95
-            assert len(us_json["usage"]["top_apps_today"]) == 1
+            assert us_json["received_at"] == st_json["received_at"]
+            assert us_json["usage"]["top_apps_today"] == [{"label": "Reader", "minutes": 40, "category": "reading"}]
+            assert us_json["usage"]["recent_2h"][0]["minutes"] == 15
 
             r_loc = await client.post("/mcp/status", headers=kin_h, json=_call("phone_location", {}))
-            loc_json = _json.loads(_rpc(r_loc, 82)["content"][0]["text"])
+            loc_json = json.loads(_rpc(r_loc, 82)["content"][0]["text"])
             assert loc_json["ok"] is True
             assert loc_json["fix_age_sec"] == 7200.0
             assert loc_json["age_sec"] == 7200.0
@@ -298,4 +301,14 @@ async def test_phone_status_and_usage_json_format_and_location_revocation(tmp_pa
             )
             assert r_off.status_code == 200
             r_loc_off = await client.post("/mcp/status", headers=kin_h, json=_call("phone_location", {}))
-            assert _json.loads(_rpc(r_loc_off, 82)["content"][0]["text"]) == {"ok": False, "reason": "no_location"}
+            assert json.loads(_rpc(r_loc_off, 82)["content"][0]["text"]) == {"ok": False, "reason": "no_location"}
+
+
+async def test_standalone_watch_does_not_fabricate_phone_freshness(online):
+    client, _ = online
+    watch = await client.get("/api/v1/toy/poll?live_hr=78", headers={"Authorization": f"Bearer {PHONE_TOKEN}"})
+    assert watch.status_code == 200
+    reply = await client.post("/mcp/status", json=_call("phone_status", {"format": "json"}))
+    status = json.loads(_rpc(reply, 82)["content"][0]["text"])
+    assert status["live_hr"]["bpm"] == 78 and 0 <= status["live_hr"]["age_sec"] < 30
+    assert "telemetry_age_sec" not in status and "status" not in status

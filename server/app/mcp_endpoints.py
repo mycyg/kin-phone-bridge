@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import uuid
 from typing import Any
@@ -10,7 +11,7 @@ from fastapi.responses import JSONResponse
 from .config import Settings
 from .models import CHANNELS
 from .routes_phone import require_kin_auth
-from .storage import TelemetryStore, ToyOfflineError, ToySessionHub
+from .storage import TelemetryStore, ToyOfflineError, ToySessionHub, iso_age_sec
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
 
@@ -243,20 +244,12 @@ def _valid_usage_args(arguments: dict[str, Any]) -> bool:
     )
 
 
-def _iso_age_sec(iso_ts: Any, now: float, fallback_ts: float) -> float:
-    transport_age = round(max(0.0, now - fallback_ts), 1)
-    if isinstance(iso_ts, str) and iso_ts.strip():
-        try:
-            from datetime import datetime, timezone
-
-            parsed = datetime.fromisoformat(iso_ts.strip().replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-            # A fix captured before upload cannot be younger than its server receipt age (guards client clock skew).
-            return round(max(transport_age, now - parsed.timestamp()), 1)
-        except ValueError:
-            pass
-    return transport_age
+def _telemetry_times(row: dict[str, Any], now: float) -> dict[str, Any]:
+    return {
+        "captured_at": row["captured_at"],
+        "received_at": datetime.fromtimestamp(row["received_at"], timezone.utc).isoformat(),
+        "telemetry_age_sec": iso_age_sec(row["captured_at"], now, row["received_at"]),
+    }
 
 
 async def _run_status_tool(
@@ -273,7 +266,7 @@ async def _run_status_tool(
         if not rec:
             return json.dumps({"ok": False, "reason": "no_location"}, ensure_ascii=False), False
         transport_age_sec = round(max(0.0, now - rec["received_at"]), 1)
-        fix_age_sec = _iso_age_sec(rec["location"].get("updated_at"), now, rec["received_at"])
+        fix_age_sec = rec["fix_age_sec"]
         result = {
             "ok": True,
             **rec["location"],
@@ -292,16 +285,15 @@ async def _run_status_tool(
         snap = await hub.status()
         if not row:
             if fmt == "json":
+                if snap.get("live_hr"):
+                    return json.dumps({"ok": True, "live_hr": snap["live_hr"]}), False
                 return json.dumps({"ok": False, "reason": "no_telemetry"}, ensure_ascii=False), False
             return "手机还没有上报过状态快照（App 尚未同步）。", False
         dev = row["data"]["device"]
         if fmt == "json":
-            telemetry_age_sec = _iso_age_sec(row.get("captured_at"), now, row["received_at"])
             payload = {
                 "ok": True,
-                "telemetry_age_sec": telemetry_age_sec,
-                "captured_at": row["captured_at"],
-                "received_at": row["received_at"],
+                **_telemetry_times(row, now),
                 "status": {"device": dev},
                 "live_hr": snap.get("live_hr"),
             }
@@ -339,7 +331,7 @@ async def _run_status_tool(
         if loc_rec:
             loc = loc_rec["location"]
             loc_age = _format_age(loc_rec["received_at"], now)
-            fix_age = _iso_age_sec(loc.get("updated_at"), now, loc_rec["received_at"])
+            fix_age = loc_rec["fix_age_sec"]
             stale_note = "，位置较旧" if fix_age > settings.location_stale_sec else ""
             place = "".join(p for p in (loc.get("city"), loc.get("district")) if p)
             fine = loc.get("precision_mode") == "fine"
@@ -364,24 +356,18 @@ async def _run_status_tool(
         usage = row["data"].get("usage")
         age = _format_age(row["received_at"], now)
         if fmt == "json":
-            telemetry_age_sec = _iso_age_sec(row.get("captured_at"), now, row["received_at"])
+            times = _telemetry_times(row, now)
             if not usage:
                 return json.dumps(
-                    {"ok": False, "reason": "no_usage", "telemetry_age_sec": telemetry_age_sec},
+                    {"ok": False, "reason": "no_usage", "telemetry_age_sec": times["telemetry_age_sec"]},
                     ensure_ascii=False,
                 ), False
-            projected_usage = {
-                **usage,
-                "top_apps_today": (usage.get("top_apps_today") or [])[:top_n],
-            }
+            if usage.get("usage_permission_granted") is False:
+                projected_usage = {"usage_permission_granted": False}
+            else:
+                projected_usage = {**usage, "top_apps_today": (usage.get("top_apps_today") or [])[:top_n]}
             return json.dumps(
-                {
-                    "ok": True,
-                    "telemetry_age_sec": telemetry_age_sec,
-                    "captured_at": row["captured_at"],
-                    "received_at": row["received_at"],
-                    "usage": projected_usage,
-                },
+                {"ok": True, **times, "usage": projected_usage},
                 ensure_ascii=False,
             ), False
         if not usage:

@@ -177,12 +177,14 @@ async def test_token_isolation_and_telemetry_roundtrip(make_app):
             denied = await _mcp_call(client, "/mcp/status", "tools/call", {"name": "phone_usage"})
             assert denied.status_code == 200 and denied.json()["result"]["isError"] is False
             assert "尚未授予「使用情况访问权限」" in denied.json()["result"]["content"][0]["text"]
+            denied_json = json.loads(await _status(client, "phone_usage", format="json"))
+            assert denied_json["usage"] == {"usage_permission_granted": False}
             for value in ("示例前台", "微信", "哔哩哔哩", "示例近期", "小时", "分钟", "185", "70", "45", "18", "25"):
                 assert value not in denied.text
 
 
 class FakeClock:
-    now = 1_700_000_000.0
+    now = 1_767_268_800.0  # 2026-01-01T12:00:00Z
 
     def __call__(self):
         return self.now
@@ -326,3 +328,27 @@ async def test_diag_redacts_location_coordinates_and_street(phone):
             assert str(round(LOCATION[field], places)) not in diag.text
     for field in ("lat", "lon", "city", "district", "street", "poi"):
         assert str(LOCATION[field]) not in diag.text
+
+
+@pytest.mark.parametrize("status", ["off", "permission_denied"])
+async def test_revocation_overrides_fix_until_a_new_location_arrives(phone, status):
+    client, _ = phone
+    await _upload(client, LOCATION)
+    resp = await client.post(TELEMETRY, headers=PHONE, json={
+        **SNAPSHOT, "location": {**LOCATION, "precision_mode": "fine"}, "location_status": status,
+    })
+    assert resp.status_code == 200
+    await _upload(client, None)
+    assert await _status(client, "phone_location") == {"ok": False, "reason": "no_location"}
+    assert "位置" not in await _status(client)
+    await _upload(client, {**LOCATION, "city": "新位置"})
+    assert (await _status(client, "phone_location"))["city"] == "新位置"
+
+
+async def test_max_age_limits_the_fix_even_on_new_upload(phone):
+    client, _ = phone
+    await _upload(client, {**LOCATION, "updated_at": "2026-01-01T08:00:00Z"})
+    assert await _status(client, "phone_location", max_age_hours=3) == {"ok": False, "reason": "no_location"}
+    assert (await _status(client, "phone_location"))["stale"]
+    await _upload(client, {**LOCATION, "updated_at": "2025-12-31T11:00:00Z"})
+    assert "位置" not in await _status(client)

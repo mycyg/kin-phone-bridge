@@ -19,7 +19,7 @@ internal class ReplyStream {
 
     fun accept(line: String): String {
         val frame = line.trim()
-        if (frame.isEmpty() || frame.startsWith(':')) return wire.toString()
+        if (completed || frame.isEmpty() || frame.startsWith(':')) return wire.toString()
         if (frame.startsWith("event:")) {
             pendingEvent = frame.substringAfter(':').trim()
             return wire.toString()
@@ -54,13 +54,16 @@ internal class ReplyStream {
         val text = value("reply") ?: value("text") ?: value("content") ?: value("answer")
         val isTerminal = type in listOf("done", "final", "complete")
         if (isTerminal) completed = true
-        if (delta == null && !text.isNullOrEmpty() && type in listOf("done", "final", "complete", "message")) {
+        if (delta == null && !text.isNullOrEmpty() && (isTerminal || type == "message")) {
             wire.clear()
             buffer = StreamingRefBuffer()
         }
-        if (type !in listOf("ack", "meta", "status", "thinking")) wire.append(buffer.append(delta ?: text.orEmpty()))
+        if (type !in listOf("ack", "meta", "status", "thinking", "tool")) wire.append(buffer.append(delta ?: text.orEmpty()))
         return wire.toString()
     }
 
-    fun finish(): String = wire.append(buffer.flush()).toString()
+    fun finish(): String {
+        if (!completed) throw IOException("回复中断，等待恢复")
+        return wire.append(buffer.flush()).toString()
+    }
 }

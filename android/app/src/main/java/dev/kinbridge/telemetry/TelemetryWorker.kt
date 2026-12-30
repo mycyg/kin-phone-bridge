@@ -14,12 +14,28 @@ import androidx.work.WorkerParameters
 import dev.kinbridge.data.AppPrefs
 import dev.kinbridge.data.LocationMode
 import dev.kinbridge.network.BridgeClient
+import dev.kinbridge.network.DeviceStateDto
+import dev.kinbridge.network.LocationStateDto
 import dev.kinbridge.network.PhoneTelemetryDto
+import dev.kinbridge.network.UsageSummaryDto
 import dev.kinbridge.service.AlertNotifications
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+
+internal fun phoneSnapshot(
+    capturedAt: String, device: DeviceStateDto, usage: UsageSummaryDto?,
+    mode: LocationMode, permitted: Boolean, fix: LocationStateDto?,
+): PhoneTelemetryDto {
+    val status = when {
+        mode == LocationMode.OFF -> "off"
+        !permitted -> "permission_denied"
+        fix == null -> "unavailable"
+        else -> "available"
+    }
+    return PhoneTelemetryDto(capturedAt, device, usage, fix.takeIf { status == "available" }, status)
+}
 
 /**
  * Zero-persistent-socket periodic phone telemetry pusher.
@@ -70,14 +86,9 @@ class TelemetryWorker(
                 blacklist = prefs.blacklistedPackages,
                 nowMs = nowMs,
             )
-            return PhoneTelemetryDto(
-                capturedAt = capturedAt,
-                device = device,
-                usage = usage,
-                location = if (prefs.locationMode != LocationMode.OFF) {
-                    LocationCollector.collect(context, prefs, device, nowMs)
-                } else null,
-            )
+            val fix = LocationCollector.collect(context, prefs, device, nowMs)
+            // Collection may have waited for GPS or geocoding while sharing was turned off.
+            return phoneSnapshot(capturedAt, device, usage, prefs.locationMode, LocationCollector.hasPermission(context), fix)
         }
 
         fun schedule(context: Context, intervalMinutes: Long) {

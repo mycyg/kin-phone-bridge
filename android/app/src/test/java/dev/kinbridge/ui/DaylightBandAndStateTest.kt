@@ -75,6 +75,20 @@ class DaylightBandAndStateTest {
         assertEquals("昨天", cycle.history.single().text)
     }
 
+    @Test fun privateTaskCanWaitForApprovalWithoutExposingAnAsk() {
+        val bundle = payload("""[{"id":"t","tainted":true,"state":"running","needsApproval":true,"generation":4}]""")
+        val task = KinUiState().withSection("studioActive", bundle, 0).studio.tasks.single()
+        assertEquals(StudioGroup.WAITING, task.group)
+        assertTrue(task.tainted && task.approvals.isEmpty())
+        assertEquals(4, task.generation)
+    }
+
+    @Test fun relayConfigRequiresServerTokenLength() {
+        val config = SettingsState(baseUrl = "https://example.org", phoneToken = "x".repeat(23))
+        assertFalse(config.validRelayConfig())
+        assertTrue(config.copy(phoneToken = "x".repeat(24)).validRelayConfig())
+    }
+
     @Test fun roomRefreshCannotDropScopeRestrictions() {
         for (flag in listOf("highRisk", "tainted")) {
             val initial = KinUiState(studio = StudioState(selectedTaskId = "t")).withSection("work",
