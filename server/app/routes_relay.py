@@ -26,7 +26,7 @@ _TREES = {
     "steward/checkpoints", "contact", "channels", "wechat-archive/event", "models",
     "traits", "talk", "appearance", "health",
 }
-_PREFIXES = ("scene/", "app/chat/", "chat/", "memories/", "orchestrator/") + tuple(
+_PREFIXES = ("scene/", "app/chat/", "chat/", "memories/", "orchestrator/", "operations/") + tuple(
     root + "/" for root in _TREES
 )
 _REQUEST_HEADERS = {
@@ -208,8 +208,9 @@ async def relay_request(request: Request, subpath: str) -> Response:
         raise HTTPException(403, "Relay route not allowed")
     hub: RelayHub = request.app.state.relay_hub
     headers = {k: v for k, v in request.headers.items() if k in _REQUEST_HEADERS}
+    is_ephemeral = headers.get("x-kin-ephemeral") == "1" or subpath.rstrip("/") == "chat/ephemeral"
     try:
-        stream = hub.open_request(ephemeral=headers.get("x-kin-ephemeral") == "1")
+        stream = hub.open_request(ephemeral=is_ephemeral)
     except RelayOfflineError:
         return _offline(hub)
     except RelayBusyError:
@@ -228,8 +229,11 @@ async def relay_request(request: Request, subpath: str) -> Response:
             return response
     except RelayOfflineError:
         return _offline(hub)
-    except RelayResponseError:
-        return JSONResponse({"error": "relay_error"}, 502)
+    except RelayResponseError as exc:
+        body: dict[str, object] = {"error": str(exc) or "relay_error"}
+        if exc.code:
+            body["code"] = exc.code
+        return JSONResponse(body, exc.status)
     except TimeoutError:
         reason = "first_byte_timeout"
         return JSONResponse({"error": "relay_timeout"}, 504)

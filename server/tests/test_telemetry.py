@@ -234,7 +234,8 @@ async def test_coarse_and_fine_location_roundtrip(phone):
     await _upload(client, LOCATION)
     assert await _status(client, "phone_location") == {
         **LOCATION, "ok": True, "precision_mode": "coarse", "provider": "unknown",
-        "street": None, "poi": None, "received_at": clock.now, "age_sec": 0, "stale": False,
+        "street": None, "poi": None, "captured_at": SNAPSHOT["captured_at"],
+        "received_at": clock.now, "fix_age_sec": 0, "transport_age_sec": 0, "age_sec": 0, "stale": False,
     }
     coarse = await _mcp_call(client, "/mcp/status", "tools/call", {"name": "phone_status"})
     assert coarse.json()["result"]["isError"] is False
@@ -244,7 +245,14 @@ async def test_coarse_and_fine_location_roundtrip(phone):
     fine = {**LOCATION, "precision_mode": "fine", "provider": "gps"}
     await _upload(client, fine)
     assert await _status(client, "phone_location") == {
-        **fine, "ok": True, "received_at": clock.now, "age_sec": 0, "stale": False,
+        **fine,
+        "ok": True,
+        "captured_at": SNAPSHOT["captured_at"],
+        "received_at": clock.now,
+        "fix_age_sec": 0,
+        "transport_age_sec": 0,
+        "age_sec": 0,
+        "stale": False,
     }
     precise = await _mcp_call(client, "/mcp/status", "tools/call", {"name": "phone_status"})
     assert precise.json()["result"]["isError"] is False

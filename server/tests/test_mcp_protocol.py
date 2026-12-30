@@ -159,7 +159,9 @@ async def test_malformed_rpc(online, endpoint, payload, status, code):
 @pytest.mark.parametrize("name,args", [
     *(("phone_usage", {"top_n": n}) for n in ("invalid", "1", True, None, 1.5, 0, 21, [], {})),
     ("phone_usage", {"extra_key": 1}),
+    ("phone_usage", {"format": "xml"}),
     ("phone_status", {"top_n": 1}),
+    ("phone_status", {"format": "xml"}),
 ])
 async def test_invalid_status_arguments(online, name, args):
     client, hub = online
@@ -194,3 +196,106 @@ async def test_invalid_online_pattern_channel(online, kind):
     assert result["isError"] is True and "channel" in result["content"][0]["text"]
     after = await hub.status()
     assert (after["rev"], after["state"]) == (before["rev"], before["state"])
+
+
+async def test_phone_status_and_usage_json_format_and_location_revocation(tmp_path: Path):
+    import json as _json
+
+    clock_val = [1_700_003_600.0]  # 2023-11-14T23:13:20Z
+
+    app = create_app(
+        settings=Settings(
+            phone_token=PHONE_TOKEN,
+            kin_token=KIN_TOKEN,
+            db_path=tmp_path / "bridge.db",
+        ),
+        clock=lambda: clock_val[0],
+    )
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            phone_h = {"Authorization": f"Bearer {PHONE_TOKEN}"}
+            kin_h = {"Authorization": f"Bearer {KIN_TOKEN}"}
+
+            r0 = await client.post("/mcp/status", headers=kin_h, json=_call("phone_status", {"format": "json"}))
+            assert _json.loads(_rpc(r0, 82)["content"][0]["text"]) == {"ok": False, "reason": "no_telemetry"}
+
+            r_up = await client.post(
+                "/api/v1/telemetry/phone",
+                headers=phone_h,
+                json={
+                    "captured_at": "2023-11-14T23:11:20Z",
+                    "device": {
+                        "battery_pct": 82,
+                        "charging": True,
+                        "charge_type": "ac",
+                        "screen_on": True,
+                        "locked": False,
+                        "dnd_active": False,
+                        "ringer_mode": "normal",
+                        "network_type": "wifi",
+                        "bt_audio_connected": True,
+                    },
+                    "usage": {
+                        "date": "2023-11-14",
+                        "usage_permission_granted": True,
+                        "total_screen_time_min": 95,
+                        "unlock_count_today": 18,
+                        "late_night_minutes": 10,
+                        "top_apps_today": [
+                            {"label": "Reader", "minutes": 40, "category": "reading"},
+                            {"label": "Notes", "minutes": 25, "category": "work"},
+                        ],
+                        "recent_2h": [{"label": "Reader", "minutes": 15, "last_used_at": "2023-11-14T23:05:00Z"}],
+                    },
+                    "location": {
+                        "lat": 31.23,
+                        "lon": 121.47,
+                        "precision_mode": "coarse",
+                        "provider": "network",
+                        "city": "SampleCity",
+                        "tz": "UTC",
+                        "updated_at": "2023-11-14T21:13:20Z",
+                    },
+                    "location_status": "available",
+                },
+            )
+            assert r_up.status_code == 200
+
+            r_st = await client.post("/mcp/status", headers=kin_h, json=_call("phone_status", {"format": "json"}))
+            st_json = _json.loads(_rpc(r_st, 82)["content"][0]["text"])
+            assert st_json["ok"] is True
+            assert st_json["telemetry_age_sec"] == 120.0
+            assert st_json["status"]["device"]["battery_pct"] == 82
+            assert st_json["status"]["device"]["charging"] is True
+
+            r_st_txt = await client.post("/mcp/status", headers=kin_h, json=_call("phone_status", {}))
+            assert "电量：82%" in _rpc(r_st_txt, 82)["content"][0]["text"]
+
+            r_us = await client.post("/mcp/status", headers=kin_h, json=_call("phone_usage", {"format": "json", "top_n": 1}))
+            us_json = _json.loads(_rpc(r_us, 82)["content"][0]["text"])
+            assert us_json["ok"] is True
+            assert us_json["telemetry_age_sec"] == 120.0
+            assert us_json["usage"]["total_screen_time_min"] == 95
+            assert len(us_json["usage"]["top_apps_today"]) == 1
+
+            r_loc = await client.post("/mcp/status", headers=kin_h, json=_call("phone_location", {}))
+            loc_json = _json.loads(_rpc(r_loc, 82)["content"][0]["text"])
+            assert loc_json["ok"] is True
+            assert loc_json["fix_age_sec"] == 7200.0
+            assert loc_json["age_sec"] == 7200.0
+            assert loc_json["transport_age_sec"] == 0.0
+
+            clock_val[0] += 60.0
+            r_off = await client.post(
+                "/api/v1/telemetry/phone",
+                headers=phone_h,
+                json={
+                    "captured_at": "2023-11-14T23:14:20Z",
+                    "device": {"battery_pct": 81},
+                    "location": None,
+                    "location_status": "off",
+                },
+            )
+            assert r_off.status_code == 200
+            r_loc_off = await client.post("/mcp/status", headers=kin_h, json=_call("phone_location", {}))
+            assert _json.loads(_rpc(r_loc_off, 82)["content"][0]["text"]) == {"ok": False, "reason": "no_location"}

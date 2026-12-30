@@ -109,7 +109,13 @@ STATUS_TOOLS: list[dict[str, Any]] = [
         "description": "查看用户手机最近一次同步的实时设备状态（电量、充电状态、亮屏/锁屏、勿扰/静音、网络、蓝牙耳机连接情况，以及游玩时的手表实时心率与数据同步时间）。只读，随时可查。",
         "inputSchema": {
             "type": "object",
-            "properties": {},
+            "properties": {
+                "format": {
+                    "type": "string",
+                    "enum": ["text", "json"],
+                    "description": "返回格式：text（默认，中文说明）或 json（结构化状态，供主人状态推断）",
+                }
+            },
             "additionalProperties": False,
         },
     },
@@ -124,7 +130,12 @@ STATUS_TOOLS: list[dict[str, Any]] = [
                     "minimum": 1,
                     "maximum": 20,
                     "description": "返回今日常用应用前几名，默认 8",
-                }
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["text", "json"],
+                    "description": "返回格式：text（默认，中文说明）或 json（结构化统计，供主人状态推断）",
+                },
             },
             "additionalProperties": False,
         },
@@ -216,9 +227,36 @@ CONTROL_TOOLS: list[dict[str, Any]] = [
 ]
 
 
+def _valid_status_args(arguments: dict[str, Any]) -> bool:
+    fmt = arguments.get("format", "text")
+    return arguments.keys() <= {"format"} and fmt in ("text", "json")
+
+
 def _valid_usage_args(arguments: dict[str, Any]) -> bool:
     top_n = arguments.get("top_n", 8)
-    return arguments.keys() <= {"top_n"} and type(top_n) is int and 1 <= top_n <= 20
+    fmt = arguments.get("format", "text")
+    return (
+        arguments.keys() <= {"top_n", "format"}
+        and type(top_n) is int
+        and 1 <= top_n <= 20
+        and fmt in ("text", "json")
+    )
+
+
+def _iso_age_sec(iso_ts: Any, now: float, fallback_ts: float) -> float:
+    transport_age = round(max(0.0, now - fallback_ts), 1)
+    if isinstance(iso_ts, str) and iso_ts.strip():
+        try:
+            from datetime import datetime, timezone
+
+            parsed = datetime.fromisoformat(iso_ts.strip().replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            # A fix captured before upload cannot be younger than its server receipt age (guards client clock skew).
+            return round(max(transport_age, now - parsed.timestamp()), 1)
+        except ValueError:
+            pass
+    return transport_age
 
 
 async def _run_status_tool(
@@ -234,22 +272,40 @@ async def _run_status_tool(
         rec = await store.get_latest_location(max_age_hours=max_age, now=now)
         if not rec:
             return json.dumps({"ok": False, "reason": "no_location"}, ensure_ascii=False), False
-        age_sec = round(max(0.0, now - rec["received_at"]), 1)
+        transport_age_sec = round(max(0.0, now - rec["received_at"]), 1)
+        fix_age_sec = _iso_age_sec(rec["location"].get("updated_at"), now, rec["received_at"])
         result = {
             "ok": True,
             **rec["location"],
+            "captured_at": rec["captured_at"],
             "received_at": rec["received_at"],
-            "age_sec": age_sec,
-            "stale": age_sec > settings.location_stale_sec,
+            "fix_age_sec": fix_age_sec,
+            "transport_age_sec": transport_age_sec,
+            "age_sec": fix_age_sec,
+            "stale": fix_age_sec > settings.location_stale_sec,
         }
         return json.dumps(result, ensure_ascii=False), False
 
     if name == "phone_status":
+        fmt = arguments.get("format", "text")
         row = await store.get_latest_phone_telemetry()
         snap = await hub.status()
         if not row:
+            if fmt == "json":
+                return json.dumps({"ok": False, "reason": "no_telemetry"}, ensure_ascii=False), False
             return "手机还没有上报过状态快照（App 尚未同步）。", False
         dev = row["data"]["device"]
+        if fmt == "json":
+            telemetry_age_sec = _iso_age_sec(row.get("captured_at"), now, row["received_at"])
+            payload = {
+                "ok": True,
+                "telemetry_age_sec": telemetry_age_sec,
+                "captured_at": row["captured_at"],
+                "received_at": row["received_at"],
+                "status": {"device": dev},
+                "live_hr": snap.get("live_hr"),
+            }
+            return json.dumps(payload, ensure_ascii=False), False
         age = _format_age(row["received_at"], now)
         charge_text = (
             f"充电中（{CHARGE_CN.get(dev.get('charge_type', ''), dev.get('charge_type', '充电'))}）"
@@ -283,7 +339,8 @@ async def _run_status_tool(
         if loc_rec:
             loc = loc_rec["location"]
             loc_age = _format_age(loc_rec["received_at"], now)
-            stale_note = "，位置较旧" if now - loc_rec["received_at"] > settings.location_stale_sec else ""
+            fix_age = _iso_age_sec(loc.get("updated_at"), now, loc_rec["received_at"])
+            stale_note = "，位置较旧" if fix_age > settings.location_stale_sec else ""
             place = "".join(p for p in (loc.get("city"), loc.get("district")) if p)
             fine = loc.get("precision_mode") == "fine"
             if not place:
@@ -298,11 +355,35 @@ async def _run_status_tool(
 
     if name == "phone_usage":
         top_n = arguments.get("top_n", 8)
+        fmt = arguments.get("format", "text")
         row = await store.get_latest_phone_telemetry()
         if not row:
+            if fmt == "json":
+                return json.dumps({"ok": False, "reason": "no_telemetry"}, ensure_ascii=False), False
             return "手机还没有上报过应用使用统计。", False
         usage = row["data"].get("usage")
         age = _format_age(row["received_at"], now)
+        if fmt == "json":
+            telemetry_age_sec = _iso_age_sec(row.get("captured_at"), now, row["received_at"])
+            if not usage:
+                return json.dumps(
+                    {"ok": False, "reason": "no_usage", "telemetry_age_sec": telemetry_age_sec},
+                    ensure_ascii=False,
+                ), False
+            projected_usage = {
+                **usage,
+                "top_apps_today": (usage.get("top_apps_today") or [])[:top_n],
+            }
+            return json.dumps(
+                {
+                    "ok": True,
+                    "telemetry_age_sec": telemetry_age_sec,
+                    "captured_at": row["captured_at"],
+                    "received_at": row["received_at"],
+                    "usage": projected_usage,
+                },
+                ensure_ascii=False,
+            ), False
         if not usage:
             return f"最近一次快照（{age}同步）未包含应用使用数据。", False
         if not usage.get("usage_permission_granted", True):
@@ -461,7 +542,7 @@ async def _handle_mcp_request(
         store: TelemetryStore = request.app.state.store
         hub: ToySessionHub = request.app.state.hub
         if endpoint_kind == "status":
-            if tool_name == "phone_status" and arguments:
+            if tool_name == "phone_status" and not _valid_status_args(arguments):
                 return _jsonrpc_err(req_id, -32602, "Invalid phone_status arguments")
             if tool_name == "phone_usage" and not _valid_usage_args(arguments):
                 return _jsonrpc_err(req_id, -32602, "Invalid phone_usage arguments")

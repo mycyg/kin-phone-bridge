@@ -406,7 +406,7 @@ def test_alert_ring_redaction_cursor_wakeup_cap_and_ttl(client, clock, monkeypat
         assert time.monotonic() - started < 1
         assert result.json()["latest_alert_id"] == "2"
         assert "private-title" not in result.text
-        assert [a["title_hint"] for a in result.json()["alerts"]] == ["工作室有一项私密任务等待确认"]
+        assert [a["title_hint"] for a in result.json()["alerts"]] == ["工作室有件私密的事等你点头"]
     assert client.post(respond, headers=KIN, json=_alert(2)).is_success
     items = client.get(path).json()["alerts"]
     assert len(items) == 2 and items[0]["title_hint"] == "示例提醒"
@@ -575,3 +575,54 @@ def test_poll_disconnect_and_expiry(client, clock):
     offline = client.get(PROXY + "home")
     assert offline.status_code == 503
     assert offline.json() == {"error": "mac_offline", "mac_last_seen_sec": 31}
+
+
+def test_tainted_studio_active_preserves_safe_status_and_res_err_preserves_status(client):
+    bundle = {
+        "rev": 21,
+        "sessionId": "sess-1",
+        "truncatedSections": ["pagesPreview"],
+        "studioActive": [
+            {
+                "id": "w-priv",
+                "tainted": True,
+                "generation": 4,
+                "state": "waiting",
+                "needsApproval": True,
+                "pendingApprovalCount": 2,
+                "title": "secret-title",
+                "summary": "secret-summary",
+            },
+        ],
+        "studioRoomTails": {"w-priv": [{"text": "secret-room-line"}]},
+    }
+    assert client.post(MAC + "/respond", headers=KIN, json={"type": "hot_screen_push", "bundle": bundle}).is_success
+    snap = client.get(APP + "/hot-screen").json()
+    assert "secret" not in json.dumps(snap)
+    assert snap["sessionId"] == "sess-1"
+    assert snap["truncatedSections"] == ["pagesPreview"]
+    assert snap["studioActive"] == [{
+        "id": "w-priv",
+        "tainted": True,
+        "generation": 4,
+        "state": "waiting",
+        "needsApproval": True,
+        "pendingApprovalCount": 2,
+    }]
+    assert snap["studioRoomTails"] == {}
+
+    with client.websocket_connect(MAC, headers=KIN) as ws, ThreadPoolExecutor() as pool:
+        req = pool.submit(client.post, PROXY + "work/answer", json={"allow": True})
+        head, _ = _request(ws)
+        ws.send_json({"type": "res_err", "id": head["id"], "status": 409, "code": "generation_conflict", "error": "任务已进入新一轮"})
+        res = req.result(2)
+        assert res.status_code == 409
+        assert res.json() == {"error": "任务已进入新一轮", "code": "generation_conflict"}
+
+        # Ephemeral path sets ephemeral=True even without explicit X-Kin-Ephemeral header
+        req_eph = pool.submit(client.post, PROXY + "chat/ephemeral", content=b"hi")
+        head_eph, _ = _request(ws)
+        assert head_eph["ephemeral"] is True
+        _head(ws, head_eph["id"])
+        _finish(ws, head_eph["id"], "ok")
+        assert req_eph.result(2).status_code == 200

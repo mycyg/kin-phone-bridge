@@ -151,8 +151,9 @@ class TelemetryStore:
         self, *, max_age_hours: float = 24.0, now: float | None = None
     ) -> dict[str, Any] | None:
         cutoff = (time.time() if now is None else now) - max_age_hours * 3600
-        async with self._require_conn().execute(
-            """SELECT received_at, captured_at, payload_json FROM phone_telemetry
+        conn = self._require_conn()
+        async with conn.execute(
+            """SELECT id, received_at, captured_at, payload_json FROM phone_telemetry
                WHERE received_at >= ? AND json_extract(payload_json, '$.location') IS NOT NULL
                ORDER BY id DESC LIMIT 1""",
             (cutoff,),
@@ -160,10 +161,20 @@ class TelemetryStore:
             row = await cur.fetchone()
         if not row:
             return None
-        loc = json.loads(row[2])["location"]
+        loc_row_id = row[0]
+        # Respect explicit user revocation (off / permission_denied) recorded after the last fix.
+        async with conn.execute(
+            """SELECT 1 FROM phone_telemetry
+               WHERE id > ? AND json_extract(payload_json, '$.location_status') IN ('off', 'permission_denied')
+               LIMIT 1""",
+            (loc_row_id,),
+        ) as cur:
+            if await cur.fetchone():
+                return None
+        loc = json.loads(row[3])["location"]
         if not isinstance(loc, dict):
             return None
-        return {"received_at": row[0], "captured_at": row[1], "location": loc}
+        return {"received_at": row[1], "captured_at": row[2], "location": loc}
 
     async def save_health_snapshot(
         self, data: HealthSnapshotIn, now: float | None = None

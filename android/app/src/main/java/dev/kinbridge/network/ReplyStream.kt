@@ -12,6 +12,10 @@ internal class ReplyStream {
         private set
     var assistantSeq: Long? = null
         private set
+    var lastFrameSeq: Long? = null
+        private set
+    var completed: Boolean = false
+        private set
 
     fun accept(line: String): String {
         val frame = line.trim()
@@ -26,7 +30,10 @@ internal class ReplyStream {
             pendingEvent = null
             frame.substringAfter(':').trim()
         } else frame
-        if (data == "[DONE]") return wire.toString()
+        if (data == "[DONE]") {
+            completed = true
+            return wire.toString()
+        }
         if (name == "error") throw IOException("发送失败")
         if (data.isEmpty()) return wire.toString()
         val event = try {
@@ -37,6 +44,7 @@ internal class ReplyStream {
         fun value(key: String) = (event[key] as? JsonPrimitive)?.contentOrNull
         val type = name ?: value("type") ?: value("event")
         if (value("type") == "error" || value("event") == "error" || value("ok") == "false") throw IOException("发送失败")
+        value("seq")?.toLongOrNull()?.let { lastFrameSeq = it }
         val seq = (value("sessionSeq") ?: value("session_seq"))?.toLongOrNull()
         val role = value("role")
         if (role == "assistant") assistantSeq = seq ?: assistantSeq
@@ -44,7 +52,9 @@ internal class ReplyStream {
         if (role == "user") return wire.toString()
         val delta = value("delta") ?: value("chunk") ?: value("token")
         val text = value("reply") ?: value("text") ?: value("content") ?: value("answer")
-        if (delta == null && text != null && type in listOf("done", "final", "complete", "message")) {
+        val isTerminal = type in listOf("done", "final", "complete")
+        if (isTerminal) completed = true
+        if (delta == null && !text.isNullOrEmpty() && type in listOf("done", "final", "complete", "message")) {
             wire.clear()
             buffer = StreamingRefBuffer()
         }

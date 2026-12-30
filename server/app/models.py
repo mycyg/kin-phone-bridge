@@ -77,14 +77,18 @@ class LocationState(BaseModel):
         return self
 
 
+LocationStatus = Literal["available", "unavailable", "permission_denied", "off"]
+
+
 class PhoneTelemetryIn(BaseModel):
     captured_at: str = Field(..., min_length=10, max_length=64)
     device: DeviceState
     usage: UsageSummary | None = None
     location: LocationState | None = None
+    location_status: LocationStatus | None = None
 
 
-AlertKind = Literal["proactive", "approval", "question", "weather_warn"]
+AlertKind = Literal["proactive", "approval", "question", "weather_warn", "task_completed"]
 
 
 class HotScreenBundleIn(BaseModel):
@@ -93,6 +97,8 @@ class HotScreenBundleIn(BaseModel):
     rev: int = Field(..., ge=1)
     etag: str | None = Field(default=None, max_length=128)
     captured_at: str | None = Field(default=None, max_length=64, alias="capturedAt")
+    session_id: str | None = Field(default=None, max_length=128, alias="sessionId")
+    truncated_sections: list[str] | None = Field(default=None, alias="truncatedSections")
     dialogue_tail: list | dict | None = Field(default=None, alias="dialogueTail")
     calendar_7d: list | dict | None = Field(default=None, alias="calendar7d")
     pages_preview: list | dict | None = Field(default=None, alias="pagesPreview")

@@ -267,7 +267,7 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         get() = prefs.getLong("keep_alive_confirmed_at_ms", 0L)
         set(value) = prefs.edit().putLong("keep_alive_confirmed_at_ms", value).apply()
 
-    fun isConfigured(): Boolean = baseUrl.startsWith("https://") && phoneToken.length >= 16
+    fun isConfigured(): Boolean = baseUrl.startsWith("https://") && phoneToken.length >= 24
 
     companion object {
         const val DEFAULT_COMPANION_FEATURE_ENABLED = false

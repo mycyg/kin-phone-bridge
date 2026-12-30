@@ -47,7 +47,10 @@ class RelayBusyError(RuntimeError):
 
 
 class RelayResponseError(RuntimeError):
-    pass
+    def __init__(self, message: str = "relay_error", *, status: int = 502, code: str | None = None):
+        super().__init__(message)
+        self.status = status if 400 <= status <= 599 else 502
+        self.code = code
 
 
 @dataclass
@@ -102,21 +105,35 @@ def _redact_rooms(bundle: dict) -> None:
             for key, child in value.items():
                 collect(child, key)
 
-    def redact(value):
+    _SAFE_TAINTED_STATUS_KEYS = (
+        "generation",
+        "state",
+        "needsApproval",
+        "pendingApprovalCount",
+        "needs_approval",
+        "pending_approval_count",
+    )
+
+    def redact(value, *, preserve_status: bool = False):
         if isinstance(value, list):
-            return [redact(item) for item in value]
+            return [redact(item, preserve_status=preserve_status) for item in value]
         if not isinstance(value, dict):
             return value
         ids = identifiers(value)
         if value.get("tainted") or any(str(i) in private_ids for i in ids.values()):
-            return {**ids, "tainted": True}
-        return {k: redact(v) for k, v in value.items() if str(k) not in private_ids}
+            base = {**ids, "tainted": True}
+            if preserve_status:
+                for key in _SAFE_TAINTED_STATUS_KEYS:
+                    if key in value and type(value[key]) in (int, str, bool):
+                        base[key] = value[key]
+            return base
+        return {k: redact(v, preserve_status=preserve_status) for k, v in value.items() if str(k) not in private_ids}
 
     for key in sections:
         collect(bundle.get(key))
     for key in sections:
         if key in bundle:
-            bundle[key] = redact(bundle[key])
+            bundle[key] = redact(bundle[key], preserve_status=key in ("studioActive", "studio_active"))
 
 
 class RelayHub:
@@ -333,17 +350,28 @@ class RelayHub:
             await stream.chunks.put(data)
         else:
             self._streams.pop(stream.req_id)
-            stream.finish(RelayResponseError() if kind == "res_err" else None)
+            if kind == "res_err":
+                raw_status = frame.get("status")
+                err_status = raw_status if type(raw_status) is int and 400 <= raw_status <= 599 else 502
+                raw_code = frame.get("code")
+                err_code = raw_code if isinstance(raw_code, str) and raw_code.strip() else None
+                raw_err = frame.get("error")
+                err_msg = raw_err if isinstance(raw_err, str) and raw_err.strip() else (err_code or "relay_error")
+                stream.finish(RelayResponseError(err_msg, status=err_status, code=err_code))
+            else:
+                stream.finish(None)
 
     def update_hot_screen(self, bundle: dict) -> None:
         model = HotScreenBundleIn.model_validate(bundle)
-        data = model.model_dump_json(by_alias=True, exclude_unset=True).encode()
+        data = model.model_dump_json(by_alias=True, exclude_unset=True).encode("utf-8")
         if len(data) > self.settings.hot_screen_max_bytes:
             raise ValueError("Hot screen too large")
         if "studio_active" in model.model_fields_set or "studio_room_tails" in model.model_fields_set:
             cleaned = model.model_dump(by_alias=True, exclude_unset=True)
             _redact_rooms(cleaned)
-            data = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode()
+            data = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            if len(data) > self.settings.hot_screen_max_bytes:
+                raise ValueError("Hot screen too large")
         etag = model.etag or '"' + hashlib.sha256(data).hexdigest() + '"'
         if any(ord(c) < 32 or ord(c) > 126 for c in etag):
             raise ValueError("Invalid ETag")
@@ -360,7 +388,7 @@ class RelayHub:
                 return
             item = alert.model_dump()
             if alert.tainted:
-                item["title_hint"] = "工作室有一项私密任务等待确认"
+                item["title_hint"] = "工作室有件私密的事等你点头"
             self._alerts.append({**item, "received_at": self._now()})
             self._alerts_changed.notify_all()
 

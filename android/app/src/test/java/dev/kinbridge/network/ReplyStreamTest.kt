@@ -56,5 +56,24 @@ class ReplyStreamTest {
         assertEquals("完整回复", stream.finish())
         assertEquals(3L, stream.userSeq)
         assertEquals(4L, stream.assistantSeq)
+        assertTrue(stream.completed)
+    }
+
+    @Test fun emptyDoneFramePreservesAccumulatedDeltaReply() {
+        val stream = ReplyStream()
+        assertEquals("", stream.accept("""{"type":"ack","seq":0,"turnId":"t1"}"""))
+        assertEquals("第一段", stream.accept("""{"type":"delta","seq":1,"turnId":"t1","text":"第一段"}"""))
+        assertEquals("第一段第二段", stream.accept("""{"type":"delta","seq":2,"turnId":"t1","text":"第二段"}"""))
+        assertEquals("第一段第二段", stream.accept("""{"type":"done","seq":3,"turnId":"t1","text":""}"""))
+        assertTrue(stream.completed)
+        assertEquals(3L, stream.lastFrameSeq)
+        assertEquals("第一段第二段", stream.finish())
+    }
+
+    @Test fun prematureEofWithoutTerminalFrameRemainsIncomplete() {
+        val stream = ReplyStream()
+        assertEquals("半句", stream.accept("""{"type":"delta","seq":1,"text":"半句"}"""))
+        assertFalse(stream.completed)
+        assertEquals("半句", stream.finish())
     }
 }

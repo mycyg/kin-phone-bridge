@@ -107,6 +107,10 @@ class RelayOutboxTransport(
                 streaming.value = item.clientRequestId to stream.accept(line)
             }
             val wire = stream.finish()
+            if (!stream.completed && wire.isNotBlank()) {
+                store?.confirm(ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", wire), partial = true)
+                throw IOException("回复中断，等待恢复")
+            }
             if (wire.isNotBlank()) {
                 store?.confirm(ReconcileTurn(stream.assistantSeq, item.clientRequestId, "assistant", wire))
             }
