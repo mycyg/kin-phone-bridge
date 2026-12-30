@@ -108,7 +108,7 @@ internal fun StudioScreen(s: StudioState, work: WorkState, link: LinkState, vm: 
             LeavesByBack(isOpen && !slide.isLeaving, slide)
             key(task.ref) {
                 RoomPane(
-                    task, work.room?.takeIf { it.task == task.ref }, link, s.conflictBanner, s.filePreview, s.loadingOlderRoom, s.watchServiceActive, now, vm, desk, deeds, { slide.leave() },
+                    task, work.room?.takeIf { it.task == task.ref }, link, s.conflictRequestId, s.filePreview, s.loadingOlderRoom, s.watchServiceActive, now, vm, desk, deeds, { slide.leave() },
                     Modifier.reachesOut(6.dp).slidesOver(slide),
                 )
             }

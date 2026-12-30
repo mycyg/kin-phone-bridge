@@ -35,7 +35,8 @@ interface ChatMessageDao {
     @Query("SELECT sessionId FROM chat_sync_state ORDER BY rowid DESC LIMIT 1")
     suspend fun activeSession(): String?
 
-    @Query("""SELECT * FROM chat_messages WHERE sessionId IS NULL OR NOT EXISTS (SELECT 1 FROM chat_sync_state)
+    @Query("""SELECT * FROM chat_messages WHERE (sessionId IS NULL AND status != 'CONFIRMED')
+        OR NOT EXISTS (SELECT 1 FROM chat_sync_state)
         OR sessionId = (SELECT sessionId FROM chat_sync_state ORDER BY rowid DESC LIMIT 1)
         ORDER BY createdAtMs, sessionSeq""")
     fun observe(): Flow<List<ChatMessageEntity>>
@@ -58,7 +59,9 @@ interface ChatMessageDao {
     suspend fun upsert(item: ChatMessageEntity)
 
     @Query("""
-        UPDATE chat_messages SET status = :status, sessionSeq = COALESCE(:seq, sessionSeq), updatedAtMs = :now
+        UPDATE chat_messages SET status = :status, sessionSeq = COALESCE(:seq, sessionSeq), updatedAtMs = :now,
+            sessionId = CASE WHEN :status = 'CONFIRMED' THEN COALESCE(sessionId,
+                (SELECT sessionId FROM chat_sync_state ORDER BY rowid DESC LIMIT 1)) ELSE sessionId END
         WHERE clientRequestId = :id AND role = 'user' AND status IN ('PENDING', 'FAILED')
     """)
     suspend fun markUser(id: String, status: String, seq: Long?, now: Long)

@@ -268,4 +268,35 @@ class SameAsksTest {
             assertNull("$rule stays as she wrote it", beatsOf(rule))
         assertEquals("每周一、日 20:00", Words.ruleSays(DayRequests.rule(some)))
     }
+
+    @Test fun launchCarriesTheRoundAndAllSeatModesInOneRequest() {
+        val ask = StudioRequests.launch(NewTask("一起看", helpers = listOf(Ref("a"), Ref("b")),
+            independent = true, tier = Tier.ASK_YOU, configVersion = 4), "launch")
+        assertEquals("work/launch", ask.route)
+        assertEquals("apart", ask.told["round"])
+        assertEquals("4", ask.told["expectedConfigVersion"])
+        assertEquals(payload("""{"a":"human-approve","b":"human-approve"}"""), ask.body!!["seatModes"])
+        val all = StudioRequests.tell("room", "一起看", true, Ref("all"), true)
+        assertEquals("all", all.told["target"])
+        assertEquals("true", all.told["structuredTarget"])
+        assertEquals("false", all.told["approveHuman"])
+    }
+
+    @Test fun onlyTheSameMessageToTheSameRecipientResolvesAConflict() {
+        val ask = StudioRequests.tell("r", "明天见", true, Ref("all"), false)
+        val old = OutboxItemEntity("id", "WORK_TELL", ask.route, ask.body.toString(), 4, null, 1, null, "CONFLICT", 0, 0)
+        assertTrue(old.matchesConflict("r", "明天见", Ref("all")))
+        assertFalse(old.matchesConflict("r", "新内容", Ref("all")))
+        assertFalse(old.matchesConflict("r", "明天见", null))
+        assertFalse(old.matchesConflict("other", "明天见", Ref("all")))
+    }
+
+    @Test fun deferredRemovalKeepsOtherDirectoryChanges() {
+        val later = PeopleRequests.remove(Ref("a"))
+        val fresh = payload("""{"people":[{"id":"a"},{"id":"b","name":"新名字"}],"groups":[{"id":"g"}]}""")
+        val body = PeopleRequests.removalBody(fresh, later.told.getValue("removeId"))
+        assertEquals("新名字", body.rows("people").single().str("name"))
+        assertEquals(fresh["groups"], body["groups"])
+        assertThrows(java.io.IOException::class.java) { PeopleRequests.removalBody(emptyObject, "a") }
+    }
 }

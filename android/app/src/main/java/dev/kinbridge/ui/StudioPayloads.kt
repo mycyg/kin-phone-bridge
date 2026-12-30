@@ -4,7 +4,7 @@ import kotlinx.collections.immutable.*
 import kotlinx.serialization.json.*
 import java.time.ZoneId
 
-internal fun JsonObject.isTainted() = flag("tainted") || flag("private") || flag("isTainted")
+internal fun JsonObject.isTainted() = str("tainted") !in setOf(null, "false") || flag("private") || flag("isTainted")
 private fun JsonObject.scopeDenied() = field("canAlwaysAllow") != null && !flag("canAlwaysAllow")
 private fun JsonObject.risky() = flag("highRisk") || str("risk", "riskLevel") in setOf("high", "critical")
 
@@ -251,11 +251,10 @@ private fun JsonObject.taskRows() = section("studioActive", "studio").rows("work
 internal fun JsonObject.parsePlaces(old: ImmutableList<Place>): ImmutableList<Place> {
     val rows = taskRows()
     if (rows.none { it.field("folder") != null }) return old
-    return rows.filterNot { isTainted() || it.isConfidential() || it.flag("scratch") }.sortedByDescending { it.str("started").orEmpty() }.mapNotNull { it.place() }
+    return rows.filterNot { isTainted() || it.isTainted() || it.flag("scratch") }.sortedByDescending { it.str("started").orEmpty() }.mapNotNull { it.place() }
         .distinctBy { it.ref }.toImmutableList()
 }
 private fun JsonObject.place(): Place? = str("folder")?.let { path -> Words.folderWord(path)?.let { Place(Ref(path), it) } }
-private fun JsonObject.isConfidential() = isTainted() || str("tainted") !in setOf(null, "false")
 
 internal fun JsonObject.parseWork(quotas: Map<String, Quota>, zone: ZoneId): ImmutableList<WorkTask> {
     val data = section("studioActive", "studio")
@@ -265,7 +264,7 @@ internal fun JsonObject.parseWork(quotas: Map<String, Quota>, zone: ZoneId): Imm
 
 private fun JsonObject.parseTask(quotas: Map<String, Quota>, zone: ZoneId, allConfidential: Boolean): WorkTask? {
     val ref = ref("id", "taskId") ?: return null
-    val confidential = allConfidential || isConfidential()
+    val confidential = allConfidential || isTainted()
     val ended = time(zone, "ended")
     val state = oneOf(taskStates, "state", "status") ?: if (ended != null) TaskState.DONE else TaskState.RUNNING
     val running = state == TaskState.RUNNING

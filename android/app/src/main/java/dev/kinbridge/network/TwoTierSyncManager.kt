@@ -39,7 +39,8 @@ class TwoTierSyncManager(
             if (result !is HotScreenFetchResult.Updated) return@withLock false
             val bundle = Json.parseToJsonElement(result.rawJson).jsonObject
             val now = System.currentTimeMillis()
-            val turns = parseTurns(bundle["dialogueTail"] ?: bundle["dialogue_tail"], bundle.field("sessionId"))
+            val session = bundle.field("sessionId")
+            val turns = parseTurns(bundle["dialogueTail"] ?: bundle["dialogue_tail"], session)
             database.withTransaction {
                 for ((domain, alias) in sections) {
                     val section = bundle[domain] ?: bundle[alias] ?: continue
@@ -48,6 +49,12 @@ class TwoTierSyncManager(
                     )
                 }
                 merge(turns, protectDrafts = true)
+                // An offline snapshot may be our first view of a different session.
+                // Select it without counting the tail as a continuous history page.
+                val chat = database.chatMessageDao()
+                if (session != null && session != chat.activeSession()) {
+                    chat.advance(ChatSyncState(session, chat.cursor(session) ?: 0L))
+                }
             }
             prefs.lastHotScreenRev = result.rev
             prefs.lastHotScreenEtag = result.etag
@@ -72,12 +79,14 @@ class TwoTierSyncManager(
                 val meta = page as? JsonObject
                 val turns = parseTurns(page)
                 val current = meta?.field("sessionId") ?: turns.firstOrNull()?.sessionId ?: session
-                if (current != session && since != 0L) {
+                if (current != session) {
                     session = current
-                    since = session?.let { dao.cursor(it) } ?: 0L
-                    continue
+                    val cursor = current?.let { dao.cursor(it) } ?: 0L
+                    if (cursor != since) {
+                        since = cursor
+                        continue
+                    }
                 }
-                session = current
                 val next = meta?.field("newestSeq")?.toLongOrNull() ?: turns.mapNotNull { it.sessionSeq }.maxOrNull() ?: since
                 val more = meta?.field("hasMore") == "true"
                 if (more && next <= since) throw IOException("聊天记录没有翻到下一页")

@@ -94,7 +94,7 @@ internal fun RoomPane(
         focus.clearFocus()
         if (talk.text.isBlank()) talk.isWhy = false
     }
-    LaunchedEffect(task.ref) { desk.takeUp(task.ref) }
+    LaunchedEffect(task.ref, conflict) { desk.takeUp(task.ref) }
 
     val asks = remember(task.approvals, task.questions, link) { task.approvals.map { Asked.Nod(it, it.unseen(link)) } + task.questions.map(Asked::Word) }
     var turn by remember(task.ref) { mutableIntStateOf(0) }
@@ -169,14 +169,16 @@ private fun RowScope.AskBeside(asked: Asked?, card: @Composable (Asked) -> Unit)
 @Composable
 private fun RoomFoot(task: WorkTask, talk: RoomTalk, question: Question?, conflict: String?, desk: RoomDesk, onSaid: () -> Unit) {
     val text = talk.text
-    val voice = Addressed(task, talk, question, desk)
+    val voice = Addressed(task, talk, question.takeIf { conflict == null }, desk)
     fun send(nod: Boolean) {
+        if (voice.missingRecipient) return
         if (voice.send(text, nod)) onSaid()
     }
     val before = when {
         text.isBlank() -> null
-        conflict != null -> Before("刚刚有变动，这句没发出去", "再发一次") { send(nod = true) }
+        voice.missingRecipient -> Before("原来的收件人不在了", "改发给 Kin") { talk.address(null) }
         voice.needsNod -> Before("${voice.to.name} 动手前都先问你，发给它就是答应它做这一次", "答应，发给它") { send(nod = true) }
+        conflict != null -> Before("刚刚有变动，这句没发出去", "再发一次") { send(nod = false) }
         else -> null
     }
     Composer(
@@ -189,6 +191,7 @@ private fun RoomFoot(task: WorkTask, talk: RoomTalk, question: Question?, confli
 /** Whom the field speaks to and what becomes of its words. */
 private class Addressed(private val task: WorkTask, private val talk: RoomTalk, question: Question?, private val desk: RoomDesk) {
     private val chosen = if (talk.to == everyone.ref) everyone.takeIf { task.isACircle } else task.seats.find { it.helper.ref == talk.to }?.helper
+    val missingRecipient = !task.confidential && talk.to != null && chosen == null
     /** While a question stands there the words are its answer, unless somebody else was chosen. */
     private val answers = question?.takeIf { task.confidential || !talk.isWhy && (chosen == null || chosen.ref == it.by.ref) }
     private val alone = if (task.seats.none { it.leads }) task.helpers.singleOrNull() else null

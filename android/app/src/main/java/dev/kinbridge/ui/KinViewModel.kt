@@ -681,9 +681,11 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         val failed = failures.lastOrNull {
             it.status == "CONFLICT" && it.endpoint == "work/tell" && payload(it.payloadJson).str("id", "taskId") == id
         } ?: return
-        if (studio.conflictRequestId == failed.clientRequestId) return
-        work { copy(roomDraft = roomDraft.ifBlank { payload(failed.payloadJson).str("text", "message").orEmpty() },
-            conflictRequestId = failed.clientRequestId, conflictBanner = Words.changed) }
+        if (studio.conflictRequestId == failed.clientRequestId || studio.roomTainted) return
+        val draft = payload(failed.payloadJson).str("text", "message") ?: return
+        if (studio.roomDraft.isNotBlank() && studio.roomDraft.trim() != draft) return
+        work { copy(roomDraft = draft, conflictRequestId = failed.clientRequestId) }
+        load(StudioRequests.list)
         restartRoomPoll()
     }
 
@@ -698,7 +700,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isBlank() || studio.roomTainted && id == studio.selectedTaskId || studio.tasks.any { it.id == id && it.tainted }) return null
         val task = task(id) ?: return null
         if (id == studio.selectedTaskId) editRoomDraft(text)
-        val generation = studio.generation.takeIf { id == studio.selectedTaskId } ?: task.generation
+        val generation = maxOf(task.generation, studio.generation.takeIf { id == studio.selectedTaskId } ?: 0)
         // Only a word to one helper has to know how that helper stands.
         val rev = to?.takeUnless { it.raw == "all" }?.let { task.seats.find { seat -> seat.helper.ref == it }?.rev ?: 0 }
         val rebase = studio.conflictRequestId.takeIf { id == studio.selectedTaskId }
@@ -707,16 +709,15 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         return runAction(Doing.SEND) {
             outbox.enqueueAndSend("WORK_TELL", ask.route, ask.body.toString(), generation, rev, requestId)
             val item = db.outboxDao().get(requestId)
-            // Once the replacement is durable, only that request can be retried.
-            if (rebase != null) db.outboxDao().get(rebase)?.let { db.outboxDao().delete(it) }
+            // A different draft or recipient in the same room does not resolve a 409.
+            if (rebase != null && item == null) db.outboxDao().get(rebase)
+                ?.takeIf { it.matchesConflict(id, text, to) }?.let { db.outboxDao().delete(it) }
             if (item == null) {
-                if (id == studio.selectedTaskId) work {
-                    copy(roomDraft = if (roomDraft == text) "" else roomDraft, conflictBanner = null, conflictRequestId = null)
+                if (id == studio.selectedTaskId && studio.conflictRequestId == rebase) work {
+                    copy(roomDraft = if (roomDraft == text) "" else roomDraft, conflictRequestId = null)
                 }
             } else if (item.status == "CONFLICT") {
                 restoreConflict(listOf(item))
-            } else if (id == studio.selectedTaskId && rebase != null) {
-                work { copy(conflictBanner = null, conflictRequestId = null) }
             }
             if (watching(id)) restartRoomPoll()
         }
@@ -729,7 +730,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             onSuccess()
             load(StudioRequests.list)
         } catch (e: RelayException.Conflict) {
-            if (studio.selectedTaskId == id) work { copy(conflictBanner = Words.sayError(e)) }
+            if (studio.selectedTaskId == id) error(Words.sayError(e))
         } finally {
             if (id != null && watching(id)) restartRoomPoll()
         }
@@ -833,8 +834,12 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         val old = current.settings
         val relayChanged = value.baseUrl != old.baseUrl || value.phoneToken != old.phoneToken || value.tlsPin != old.tlsPin
         if (relayChanged) {
-            require(value.validRelayConfig())
-            bridge.verifyPairing(value.baseUrl, value.phoneToken.trim(), value.tlsPin)
+            if (!value.validRelayConfig()) throw Said("请检查中转地址、访问密钥和证书指纹")
+            networkResult { bridge.verifyPairing(value.baseUrl, value.phoneToken.trim(), value.tlsPin) }
+                .onFailure {
+                    settings { copy(testResult = null) }
+                    throw Said("中转验证失败，设置没有保存")
+                }
         }
         with(prefs) {
             if (relayChanged) {
@@ -907,7 +912,14 @@ internal fun SettingsState.validRelayConfig() =
     baseUrl.toHttpUrlOrNull()?.isHttps == true && baseUrl.startsWith("https://") && phoneToken.trim().length >= AppPrefs.MIN_PHONE_TOKEN_LENGTH &&
         (tlsPin.isBlank() || PinnedTlsFactory.parseSha256Pin(tlsPin) != null)
 
-internal fun StudioState.generationFor(id: String) = generation ?: tasks.find { it.id == id }?.generation ?: 1
+internal fun OutboxItemEntity.matchesConflict(id: String, text: String, to: Ref?): Boolean {
+    if (status != "CONFLICT" || endpoint != "work/tell") return false
+    val body = payload(payloadJson)
+    return body.str("id", "taskId") == id && body.str("text", "message") == text.trim() && body.str("target") == to?.raw
+}
+
+internal fun StudioState.generationFor(id: String) = maxOf(
+    generation.takeIf { id == selectedTaskId } ?: 0, tasks.find { it.id == id }?.generation ?: 1)
 
 internal fun StudioState.withUnsealedBatch(id: String, batchId: String, expected: Int): StudioState =
     if (selectedTaskId == id && generationFor(id) == expected)

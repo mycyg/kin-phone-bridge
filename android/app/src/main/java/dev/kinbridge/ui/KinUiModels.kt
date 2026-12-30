@@ -209,7 +209,7 @@ typealias Entries = ImmutableList<EntryUi>
     val seats: ImmutableList<StudioSeatUi> = persistentListOf(), val quotas: Entries = persistentListOf(),
     val checkpoints: Entries = persistentListOf(), val recipes: Entries = persistentListOf(),
     val outputCursor: String? = null, val roomTainted: Boolean = false, val outputPages: Entries = persistentListOf(), val filePreview: FilePreviewUi? = null,
-    val conflictBanner: String? = null, val roomDraft: String = "", val conflictRequestId: String? = null,
+    val roomDraft: String = "", val conflictRequestId: String? = null,
     val watchServiceActive: Boolean = false, val loadingOlderRoom: Boolean = false, val launchDraft: String = "",
 ) {
     fun canAlwaysAllow(approval: StudioApprovalUi): Boolean =

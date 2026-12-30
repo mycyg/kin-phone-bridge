@@ -257,7 +257,8 @@ private fun Tells(state: KinUiState, vm: KinViewModel) {
     LaunchedEffect(state.error) {
         state.error?.let { trouble ->
             // The sign at the head of the page says it in its own time, and once is enough.
-            if (state.settings.baseUrl.isNotBlank() && LinkState.entries.none { it.label == trouble }) notices.show(trouble, ToastTone.WARN)
+            if ((state.settings.baseUrl.isNotBlank() || state.housePage == HousePage.RELAY) &&
+                LinkState.entries.none { it.label == trouble }) notices.show(trouble, ToastTone.WARN)
             vm.clearError()
         }
     }

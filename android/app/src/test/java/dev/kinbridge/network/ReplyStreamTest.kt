@@ -105,4 +105,12 @@ class ReplyStreamTest {
         assertEquals("等我想想。有了。", stream.finish())
         assertEquals("她想了想以前的事，又查了查「弹簧阻尼」", dev.kinbridge.ui.Words.toolsSay(stream.tools))
     }
+
+    @Test fun emptySseDoneAlsoPreservesTheReply() {
+        val stream = ReplyStream()
+        stream.accept("""data: {"text":"已收到"}""")
+        stream.accept("event: done")
+        stream.accept("data:")
+        assertEquals("已收到", stream.finish())
+    }
 }

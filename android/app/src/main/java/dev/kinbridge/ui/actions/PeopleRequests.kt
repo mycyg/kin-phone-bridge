@@ -5,6 +5,7 @@ import dev.kinbridge.ui.Directory
 import dev.kinbridge.ui.Impression
 import dev.kinbridge.ui.ImpressionGroup
 import dev.kinbridge.ui.Ref
+import dev.kinbridge.ui.rows
 import dev.kinbridge.ui.str
 import kotlinx.serialization.json.*
 import java.time.LocalDate
@@ -90,6 +91,13 @@ internal object PeopleRequests {
         old.changed("name" to change.name?.let(::JsonPrimitive), "chime" to change.mayJoinIn?.let(::JsonPrimitive), "chats" to change.chats?.addresses(old["chats"]))
     })
     fun without(all: Directory, id: Ref) = save(all.people.filterNot { it.str("id") == id.raw }, all.groups.filterNot { it.str("id") == id.raw })
+
+    fun remove(id: Ref) = sends("people") { put("removeId", id.raw) }
+    fun removalBody(current: JsonObject, id: String): JsonObject {
+        if (current["people"] !is JsonArray || current["groups"] !is JsonArray)
+            throw java.io.IOException("通讯录没读完整")
+        return without(Directory(current.rows("people"), current.rows("groups")), Ref(id)).body!!
+    }
 
     private val newPerson = buildJsonObject {
         put("name", "")

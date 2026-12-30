@@ -98,7 +98,7 @@ internal object StudioRequests {
             put("text", text)
             known("target", to?.raw)
             put("structuredTarget", true)
-            put("approveHuman", to != null && nod)
+            put("approveHuman", to != null && to.raw != "all" && nod)
         } else put("message", text)
     }
 

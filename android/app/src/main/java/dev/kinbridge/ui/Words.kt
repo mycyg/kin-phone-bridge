@@ -641,6 +641,7 @@ object Words {
             is RelayException.Conflict -> changed
             is RelayException.Forbidden -> notAllowed
             is RelayException.HttpError -> byStatus[error.code] ?: doing.failed
+            is dev.kinbridge.network.ReplyRejected -> "这次回复中断了，点一下重试"
             is IOException -> "没连上，过一会儿再试"
             else -> doing.failed
         }

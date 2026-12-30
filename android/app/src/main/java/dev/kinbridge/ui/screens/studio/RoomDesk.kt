@@ -15,6 +15,9 @@ import dev.kinbridge.ui.WorkFile
 import dev.kinbridge.ui.WorkTask
 import dev.kinbridge.ui.actions.NewTask
 import dev.kinbridge.ui.everyone
+import dev.kinbridge.ui.payload
+import dev.kinbridge.ui.ref
+import dev.kinbridge.ui.str
 import dev.kinbridge.ui.glass.ToastHostState
 import dev.kinbridge.ui.screens.Notices
 import kotlinx.coroutines.CoroutineScope
@@ -36,8 +39,15 @@ internal class RoomDesk(private val vm: KinViewModel, private val notices: Toast
 
     /** Brings back what was half written, here or before this page was left. */
     fun takeUp(task: Ref) {
-        val known = vm.state.value.studio.roomDraft
-        write(task, talkIn(task).text.ifBlank { known })
+        val state = vm.state.value
+        if (state.studio.selectedTaskId != task.raw || state.studio.roomTainted) return
+        val talk = talkIn(task)
+        val draft = talk.text.ifBlank { state.studio.roomDraft }
+        state.dialogue.outboxFailures.find { it.clientRequestId == state.studio.conflictRequestId }?.let {
+            val body = payload(it.payloadJson)
+            if (body.str("text", "message") == draft.trim()) talk.address(body.ref("target"), writes = false)
+        }
+        write(task, draft)
     }
 
     /** 不行, 允许这一次, 这件事里都允许. */
@@ -78,7 +88,7 @@ internal class RoomDesk(private val vm: KinViewModel, private val notices: Toast
         scope.launch {
             job.join()
             // Somebody was faster: the words come back to the field.
-            if (vm.state.value.studio.conflictBanner != null) {
+            if (vm.state.value.studio.let { it.selectedTaskId == task.ref.raw && it.conflictRequestId != null }) {
                 talk.takeBack(echo)
                 if (talk.text.isBlank()) write(task.ref, text)
             }

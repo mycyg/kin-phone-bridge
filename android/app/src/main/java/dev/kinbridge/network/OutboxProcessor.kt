@@ -5,6 +5,9 @@ import dev.kinbridge.data.local.ChatMessageEntity
 import dev.kinbridge.data.local.KinLocalDatabase
 import dev.kinbridge.data.local.OutboxItemEntity
 import dev.kinbridge.ui.Words
+import dev.kinbridge.ui.actions.PeopleRequests
+import dev.kinbridge.ui.payload
+import dev.kinbridge.ui.str
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -103,11 +106,17 @@ class RoomOutboxStore(
     override suspend fun upsert(message: ChatMessageEntity) = chat.upsert(message)
     override suspend fun delete(message: ChatMessageEntity) = chat.delete(message)
     override suspend fun deleteChatOutbox(requestId: String) {
-        queue.get(requestId)?.takeIf { it.kind == "CHAT_SEND" }?.let { queue.delete(it) }
+        queue.get(requestId)?.takeIf { it.kind == "CHAT_SEND" && it.status != "CONFLICT" }?.let { queue.delete(it) }
     }
 
     override suspend fun confirm(turn: ReconcileTurn, partial: Boolean) {
-        db.withTransaction { reconcileChatTurns(this@RoomOutboxStore, listOf(turn), protectDrafts = false, partial = partial) }
+        db.withTransaction {
+            // Full history may have finished this request while the stream was open.
+            if (turn.clientRequestId != null && queue.get(turn.clientRequestId) == null) return@withTransaction
+            val scoped = turn.copy(sessionId = turn.sessionId ?: chat.activeSession())
+            // complete() removes the request together with confirming the user bubble.
+            reconcileChatTurns(this@RoomOutboxStore, listOf(scoped), protectDrafts = true, partial = partial)
+        }
     }
 }
 
@@ -137,10 +146,15 @@ class RelayOutboxTransport(
 
     override suspend fun command(item: OutboxItemEntity): JsonObject {
         val id = item.clientRequestId
-        val raw = relay.postJson(item.endpoint, item.requestBody().toString(), id)
+        val body = item.requestBody()
+        val request = if (item.kind == HELD && item.endpoint == "people") {
+            val remove = body.str("removeId") ?: throw RelayException.Conflict("{}")
+            PeopleRequests.removalBody(payload(relay.getJson("people")), remove)
+        } else body
+        val raw = relay.postJson(item.endpoint, request.toString(), id)
         if (runCatching { Json.parseToJsonElement(raw) }.getOrNull() !is JsonObject)
             throw RelayException.HttpError(400, "无法确认消息")
-        val result = dev.kinbridge.ui.payload(raw)
+        val result = payload(raw)
         if (result["ok"].toString() == "false" || result["success"].toString() == "false" ||
             result["error"] is kotlinx.serialization.json.JsonPrimitive && result["error"] != kotlinx.serialization.json.JsonNull)
             throw RelayException.HttpError(400, raw)
@@ -281,7 +295,7 @@ class OutboxProcessor(private val store: OutboxStore, private val transport: Out
                 val attempts = item.attemptCount + 1
                 val code = (e as? RelayException.HttpError)?.code
                 val conflict = e is RelayException.Conflict || code == 409
-                val permanent = e is RelayException.Forbidden || conflict ||
+                val permanent = e is RelayException.Forbidden || e is ReplyRejected || conflict ||
                     (code != null && code in 400..499 && code !in setOf(408, 429))
                 val deferred = !permanent && (item.kind == HELD || code in setOf(429, 503, 504) ||
                     e is RelayException.MacOffline || e !is RelayException && it + 1 == maxAttempts)
@@ -313,9 +327,15 @@ internal suspend fun reconcileChatTurns(
 ): Int {
     var count = 0
     var asked: String? = null
+    var session: String? = null
     for (turn in turns) {
+        if (session != turn.sessionId) {
+            session = turn.sessionId
+            asked = null
+        }
+        val answer = turn.role == "assistant" && turn.kind in setOf(null, "assistant")
         if (turn.role == "user") asked = turn.clientRequestId
-        else if (asked == null && turn.sessionSeq != null) asked = store.precedingUser(turn.sessionId, turn.sessionSeq)
+        else if (answer && asked == null && turn.sessionSeq != null) asked = store.precedingUser(turn.sessionId, turn.sessionSeq)
         // The host names her answer after its place, the phone after the question it was given to: before both are one, it stands there twice.
         fun compatible(row: ChatMessageEntity): Boolean {
             if (row.sessionId != turn.sessionId && !(row.sessionId == null && row.clientRequestId != null &&
@@ -323,16 +343,20 @@ internal suspend fun reconcileChatTurns(
             if (row.messageId != null && turn.messageId != null) return row.messageId == turn.messageId
             return row.sessionSeq == null || turn.sessionSeq == null || row.sessionSeq == turn.sessionSeq
         }
-        val matches = store.matching(turn.role, turn.sessionSeq, turn.clientRequestId).filter(::compatible).ifEmpty {
-            if (turn.role == "user" || asked == null) emptyList() else store.matching(turn.role, null, asked).filter { it.sessionSeq == null && compatible(it) }
-        }
+        // The hot tail may already have the addressed row while a live stream has
+        // written a second, unnumbered one. Merge both on the full history pass.
+        val direct = store.matching(turn.role, turn.sessionSeq, turn.clientRequestId).filter(::compatible)
+        val streamed = if (answer && asked != null && asked != turn.clientRequestId)
+            store.matching(turn.role, null, asked).filter { it.sessionSeq == null && compatible(it) }
+        else emptyList()
+        val matches = streamed + direct
         if (protectDrafts && turn.role == "user" && matches.any { it.status in setOf("PENDING", "FAILED") }) continue
         if (partial && matches.any { it.status == "CONFIRMED" }) continue
         val local = matches.firstOrNull { it.status != "CONFIRMED" } ?: matches.firstOrNull()
         matches.filter { it != local }.forEach { store.delete(it) }
         val confirmed = turn.confirmed(local)
         store.upsert(if (partial) confirmed.copy(status = "STREAMING_PARTIAL") else confirmed)
-        if (!protectDrafts && !partial && turn.role == "assistant" && turn.kind in setOf(null, "assistant")) {
+        if (!protectDrafts && !partial && answer) {
             // A user echo alone does not prove that her reply finished.
             asked?.let { store.deleteChatOutbox(it) }
             turn.clientRequestId?.let { store.deleteChatOutbox(it) }

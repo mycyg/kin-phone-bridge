@@ -3,6 +3,8 @@ package dev.kinbridge.network
 import kotlinx.serialization.json.*
 import java.io.IOException
 
+internal class ReplyRejected : IOException("发送失败")
+
 internal typealias ToolCall = Pair<String, JsonObject>
 
 /** Accumulate wire text. Partial reference prefixes are held until the next delta. */
@@ -40,8 +42,11 @@ internal class ReplyStream(initial: String = "", afterSeq: Long? = null) {
             completed = true
             return wire.toString()
         }
-        if (name == "error") throw IOException("发送失败")
-        if (data.isEmpty()) return wire.toString()
+        if (name == "error") throw ReplyRejected()
+        if (data.isEmpty()) {
+            if (name == "done") completed = true
+            return wire.toString()
+        }
         val event = try {
             Json.parseToJsonElement(data).jsonObject
         } catch (e: IllegalArgumentException) {
@@ -49,7 +54,7 @@ internal class ReplyStream(initial: String = "", afterSeq: Long? = null) {
         }
         fun value(key: String) = (event[key] as? JsonPrimitive)?.contentOrNull
         val type = name ?: value("type") ?: value("event")
-        if (value("type") == "error" || value("event") == "error" || value("ok") == "false") throw IOException("发送失败")
+        if (value("type") == "error" || value("event") == "error" || value("ok") == "false") throw ReplyRejected()
         value("seq")?.toLongOrNull()?.let {
             if (it <= (lastFrameSeq ?: -1L)) return wire.toString()
             lastFrameSeq = it

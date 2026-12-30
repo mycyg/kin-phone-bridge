@@ -91,7 +91,11 @@ class PeopleActions internal constructor(private val desk: Desk) {
     fun mayReachOut(one: Person, may: Boolean): Job? = changePerson(one, PersonChange(mayReachOut = may))
     fun removePerson(one: Person) = remove(one.ref, people { known -> known.filterNot { it.ref == one.ref } })
     private fun remove(ref: Ref, show: (PeopleState) -> PeopleState) {
-        book({ PeopleRequests.without(it, ref) }, Words.Doing.ACT, show = show)?.let { desk.later(it, Words.deleted) }
+        // Either the screen or the worker can send this later. Keep only the intended deletion.
+        val removal = PeopleRequests.remove(ref)
+        desk.later(Deed("people", removal, listOf(PeopleRequests.people, PeopleRequests.contact)) { state ->
+            people(state, show)
+        }, Words.deleted)
     }
     /** Somebody who wrote to her becomes somebody she knows. */
     fun welcome(one: Stranger, name: String = one.name.orEmpty(), onDone: () -> Unit = {}): Job? {

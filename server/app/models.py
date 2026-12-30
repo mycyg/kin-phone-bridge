@@ -121,6 +121,8 @@ class AlertPushIn(BaseModel):
     title_hint: str | None = Field(default=None, max_length=160, alias="titleHint")
     target_id: str | None = Field(default=None, max_length=80, alias="targetId")
     tainted: bool = False
+    purpose: Literal["period", "other"] | None = None
+    cycle_id: str | None = Field(default=None, max_length=80, alias="cycleId")
 
 
 class AppStatusOut(BaseModel):

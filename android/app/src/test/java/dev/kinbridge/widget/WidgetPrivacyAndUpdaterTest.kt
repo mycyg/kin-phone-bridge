@@ -121,7 +121,7 @@ class WidgetPrivacyAndUpdaterTest {
     @Test fun nestedPrivateFieldsDoNotReachAnyWidget() {
         val open = marked("").toString()
         for (part in "甲乙丙丁戊己庚") assertTrue("标记$part is read when nothing is private", open.contains("标记$part"))
-        for (flag in listOf(""""ephemeral":true,""", """"shutter":true,""", """"mode":"shutter",""", """"tainted":true,""")) {
+        for (flag in listOf(""""ephemeral":true,""", """"shutter":true,""", """"mode":"shutter",""", """"tainted":"wechat-sensitive",""", """"tainted":true,""")) {
             assertFalse(flag, marked(flag).toString().contains("标记"))
             assertFalse(flag, marked("", all = flag).toString().contains("标记"))
         }

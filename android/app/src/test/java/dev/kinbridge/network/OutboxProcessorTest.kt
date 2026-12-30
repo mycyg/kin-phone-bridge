@@ -526,4 +526,36 @@ class OutboxProcessorTest {
         assertEquals("前后", store.messages.values.single().text)
         assertEquals(3L, store.messages.values.single().lastFrameSeq)
     }
+
+    @Test fun hotTailAndStreamConvergeWhenHistoryArrives() = runTest {
+        val user = ReconcileTurn(42, "request", "user", "在吗", sessionId = "app")
+        val reply = ReconcileTurn(43, "e43", "assistant", "在", messageId = "m43", sessionId = "app", kind = "assistant")
+        reconcileChatTurns(store, listOf(reply), protectDrafts = true)
+        store.confirm(ReconcileTurn(null, "request", "assistant", "在", tools = listOf("search")))
+        reconcileChatTurns(store, listOf(user, reply), protectDrafts = false)
+        val answer = store.messages.values.single { it.role == "assistant" }
+        assertEquals("m43", answer.messageId)
+        assertEquals("search", answer.tools)
+    }
+
+    @Test fun proactiveMessagesCannotConsumeThePendingAnswer() = runTest {
+        store.confirm(ReconcileTurn(null, "request", "assistant", "半句"), partial = true)
+        reconcileChatTurns(store, listOf(
+            ReconcileTurn(42, "request", "user", "在吗", sessionId = "app"),
+            ReconcileTurn(43, "e43", "assistant", "提醒", sessionId = "app", kind = "kin-said")
+        ), protectDrafts = false)
+        assertEquals("半句", store.messages.values.single { it.status == "STREAMING_PARTIAL" }.text)
+    }
+
+    @Test fun abortedTurnsAreNotAutomaticallySentAgain() = runTest {
+        var calls = 0
+        val processor = OutboxProcessor(store) { item ->
+            calls++
+            flowOf("""{"type":"error","code":"turn_interrupted","text":"本轮对话已中断"}""")
+                .receiveChatReply(item.clientRequestId, store, MutableStateFlow(null))
+        }
+        val id = processor.enqueueAndSend("CHAT_SEND", "app/chat/send", draft)
+        assertEquals(1, calls)
+        assertEquals("FAILED", store.get(id)?.status)
+    }
 }

@@ -100,7 +100,7 @@ internal fun RelayPage(s: SettingsState, link: LinkState, vm: KinViewModel, back
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             LivingGlassButton(if (isChanged) "存下" else "都存好了", { keep(false) }, Modifier.weight(1f), GlassButtonStyle.SOLID, enabled = isChanged)
-            LivingGlassButton(if (isTrying) "正在试" else if (isChanged) "存下再试" else "试一下", { keep(true) }, Modifier.weight(1f), enabled = !isTrying)
+            LivingGlassButton(if (isTrying) "正在试" else if (isChanged) "验证并保存" else "试一下", { keep(true) }, Modifier.weight(1f), enabled = !isTrying)
         }
         Hair(Modifier.padding(top = 18.dp))
         Line("从剪贴板带进来", note = "把她给的那一段复制好，再点这里") { LivingGlassButton("带进来", ::paste) }
