@@ -58,19 +58,39 @@ import dev.kinbridge.ui.screens.studio.tableOf
 import dev.kinbridge.ui.screens.studio.viewOf
 import dev.kinbridge.ui.theme.withNumerals
 import java.util.Base64
+import java.net.URI
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal const val CreationAssetLimit = 4 * 1024 * 1024
+private const val Origin = "https://kin.creation.local/"
+private typealias AssetLoader = suspend (String) -> Pair<String, ByteArray>?
+
+private fun cleanPath(path: String) = path.none { it == '\\' || it == '%' || it.isISOControl() } &&
+    path.split('/').none { it.isBlank() || it == "." || it == ".." }
+
+internal fun resolveCreationAssetPath(entryPath: String, requestUrl: String): String? {
+    val entry = entryPath.removePrefix("/")
+    if (!cleanPath(entry) || '/' !in entry) return null
+    val uri = runCatching { URI(requestUrl) }.getOrNull() ?: return null
+    if (uri.scheme != "https" || uri.rawAuthority != "kin.creation.local") return null
+    val path = uri.path.removePrefix("/")
+    return path.takeIf { cleanPath(it) && it.startsWith(entry.substringBefore('/') + "/") }
+}
+
 /** A file on a pane of its own. */
 @Composable
-internal fun FileReaderSheet(file: FilePreviewUi, close: () -> Unit) = Sheet(file.path.substringAfterLast('/'), close) { FileContent(file) }
+internal fun FileReaderSheet(file: FilePreviewUi, close: () -> Unit, loadAsset: AssetLoader? = null) =
+    Sheet(file.path.substringAfterLast('/'), close) { FileContent(file, loadAsset) }
 
 /** What is in a file, shown as what it is: a patch as changes, a table as a table, a text as something to read. */
 @Composable
-internal fun FileContent(file: FilePreviewUi) {
+internal fun FileContent(file: FilePreviewUi, loadAsset: AssetLoader? = null) {
     val name = file.path.substringAfterLast('/')
     val view = remember(file) { viewOf(name, file.mime) }
-    if (view == FileView.PAGE) return PageInside(file)
+    if (view == FileView.PAGE) return PageInside(file, loadAsset)
     if (view == FileView.PICTURE) return Base64Image(file.content)
     val text = remember(file) { if (file.base64) runCatching { decode(file.content).decodeToString() }.getOrNull() else file.content }
     when {
@@ -168,35 +188,64 @@ private fun Rows(table: Table) {
     }
 }
 
-/** A page, drawn without scripts and without a network. */
+/** Only Almanac creations have a relay-backed origin. Other previews stay inert. */
 @Composable
-private fun PageInside(file: FilePreviewUi) {
-    val isDrawing = file.path.endsWith(".svg", ignoreCase = true) || file.mime.startsWith("image/svg")
-    val data = remember(file) { if (file.base64) file.content.substringAfter("base64,") else Base64.getEncoder().encodeToString(file.content.toByteArray()) }
-    AndroidView(
-        factory = { context ->
-            WebView(context).apply {
-                settings.apply {
-                    javaScriptEnabled = false
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    blockNetworkLoads = true
-                    domStorageEnabled = false
-                    setSupportMultipleWindows(false)
+private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
+    val drawing = file.path.endsWith(".svg", ignoreCase = true) || file.mime.startsWith("image/svg")
+    val entry = file.path.removePrefix("/")
+    val creation = !drawing && loadAsset != null && cleanPath(entry)
+    val bytes = remember(file) { if (file.base64) decode(file.content) else file.content.toByteArray() }
+    androidx.compose.runtime.key(file) {
+        AndroidView(
+            factory = { context ->
+                WebView(context).apply {
+                    settings.apply {
+                        javaScriptEnabled = creation
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        blockNetworkLoads = true
+                        domStorageEnabled = false
+                        setSupportMultipleWindows(false)
+                    }
+                    webViewClient = CreationClient(entry, loadAsset.takeIf { creation })
+                    if (creation) {
+                        val base = Origin + URI(null, null, "/$entry", null).rawPath.drop(1)
+                        val policy = "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+                            "script-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self'; " +
+                            "connect-src 'self'; base-uri 'none'; form-action 'none'"
+                        val html = """<meta http-equiv="Content-Security-Policy" content="$policy">""" + bytes.decodeToString()
+                        loadDataWithBaseURL(base, html, "text/html", "UTF-8", null)
+                    } else loadData(Base64.getEncoder().encodeToString(bytes),
+                        if (drawing) "image/svg+xml" else "text/html", "base64")
                 }
-                webViewClient = Shut
-                loadData(data, if (isDrawing) "image/svg+xml" else "text/html", "base64")
-            }
-        },
-        modifier = Modifier.fillMaxWidth().height(480.dp).clip(RoundedCornerShape(18.dp)), onRelease = { it.destroy() },
-    )
+            },
+            modifier = Modifier.fillMaxWidth().height(480.dp).clip(RoundedCornerShape(18.dp)), onRelease = { it.destroy() },
+        )
+    }
 }
 
-/** Nothing leads out of a page that is only to be looked at. */
-private object Shut : WebViewClient() {
+private class CreationClient(private val entry: String, private val load: AssetLoader?) : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
-        if (request.url.scheme == "data") null else WebResourceResponse("text/plain", "UTF-8", null)
+
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+        if (request.url.scheme == "data" && !request.isForMainFrame) return null
+        fun blocked() = WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
+        if (request.isForMainFrame || request.method != "GET" || load == null) return blocked()
+        val path = resolveCreationAssetPath(entry, request.url.toString()) ?: return blocked()
+        val (type, data) = try {
+            runBlocking { withTimeoutOrNull(5000) { load.invoke(path) } }
+        } catch (e: Exception) {
+            android.util.Log.w("KinCreation", "作品里的文件没读到", e)
+            null
+        } ?: return blocked()
+        if (data.size > CreationAssetLimit) return blocked()
+        val mime = when (path.substringAfterLast('.').lowercase()) {
+            "css" -> "text/css"
+            "js", "mjs" -> "application/javascript"
+            else -> type.substringBefore(';')
+        }
+        return WebResourceResponse(mime, null, 200, "OK", mapOf("Cache-Control" to "no-store"), data.inputStream())
+    }
 }
 
 private fun decode(value: String) = Base64.getMimeDecoder().decode(value.substringAfter("base64,"))

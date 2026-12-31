@@ -87,6 +87,11 @@ internal fun RelayPage(s: SettingsState, link: LinkState, vm: KinViewModel, back
         vm.importRelayConfigJson(clipboard.getText()?.text.orEmpty(), typed.baseUrl, typed.tlsPin)
     }
 
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    if (scanning) QrScannerSheet({ scanning = false }) { scanned ->
+        scanning = false
+        vm.importRelayConfigJson(scanned, typed.baseUrl, typed.tlsPin)
+    }
     HousePane(HousePage.RELAY.label, back) {
         Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 18.dp), Arrangement.spacedBy(4.dp)) {
             Words(if (isSetUp) link.label.substringBefore("，") + "。" else "先告诉手机去哪儿找她。", style = type.title2.copy(fontSize = 23.sp, lineHeight = 32.sp))
@@ -104,6 +109,7 @@ internal fun RelayPage(s: SettingsState, link: LinkState, vm: KinViewModel, back
             LivingGlassButton(if (isTrying) "正在试" else if (isChanged) "验证并保存" else "试一下", { keep(true) }, Modifier.weight(1f), enabled = !isTrying)
         }
         Hair(Modifier.padding(top = 18.dp))
+        LivingGlassButton("扫一扫配对", { scanning = true })
         NamedField("一次性配对码", code, { code = it }, hint = "粘贴在这儿", secret = true, isWarm = false)
         if (code.isNotBlank()) LivingGlassButton("配对", {
             vm.importRelayConfigJson(code, typed.baseUrl, typed.tlsPin)

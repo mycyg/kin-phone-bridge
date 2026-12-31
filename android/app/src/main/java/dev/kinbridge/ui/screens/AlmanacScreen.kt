@@ -26,6 +26,7 @@ import dev.kinbridge.ui.AlmanacTab
 import dev.kinbridge.ui.KinUiState
 import dev.kinbridge.ui.KinViewModel
 import dev.kinbridge.ui.PageKind
+import dev.kinbridge.ui.parsePreview
 import dev.kinbridge.ui.glass.LivingGlassTabs
 import dev.kinbridge.ui.glass.LivingMotion
 import dev.kinbridge.ui.glass.LocalReducedMotion
@@ -107,7 +108,19 @@ internal fun AlmanacScreen(state: KinUiState, vm: KinViewModel, astronomy: Astro
             PersonOver(room, state, vm, Modifier.overTheEdges(edge))
         }
     }
-    state.almanac.activeCreation?.let { FileReaderSheet(it, vm::closeCreation) }
+    state.almanac.activeCreation?.let { file ->
+        val relay = dev.kinbridge.KinBridgeApp.from(androidx.compose.ui.platform.LocalContext.current).container.relayClient
+        FileReaderSheet(file, vm::closeCreation) { path ->
+            val (mime, bytes) = relay.getBytes("creations/file", mapOf("path" to path), CreationAssetLimit)
+            if (mime == "application/json") {
+                val preview = dev.kinbridge.ui.payload(bytes.decodeToString()).parsePreview(path)
+                if (preview.content.isEmpty()) mime to bytes
+                else preview.mime.substringBefore(';') to if (preview.base64)
+                    java.util.Base64.getMimeDecoder().decode(preview.content.substringAfter("base64,"))
+                else preview.content.toByteArray()
+            } else mime to bytes
+        }
+    }
 }
 
 /** The parts beside the open one are there already, but the back gesture is not for them. */

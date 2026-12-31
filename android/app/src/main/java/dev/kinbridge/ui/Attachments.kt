@@ -117,9 +117,41 @@ internal class Attachments(
 
 @Composable
 internal fun attachmentMenu(files: Attachments): List<MenuItem> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var pending by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    fun notice(message: String) = android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    fun uri(file: File) = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        pending?.let { path ->
+            val file = File(path)
+            if (taken && file.length() > 0) files.pick(uri(file)) else file.delete()
+        }
+        pending = null
+    }
+    fun takePhoto() {
+        try {
+            val folder = File(context.cacheDir, "camera").apply { mkdirs() }
+            val file = File.createTempFile("kin-", ".jpg", folder)
+            pending = file.path
+            camera.launch(uri(file))
+        } catch (e: Exception) {
+            pending?.let { File(it).delete() }
+            pending = null
+            android.util.Log.w("KinCamera", "相机没打开", e)
+            notice("相机没打开，试试从相册选一张")
+        }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) takePhoto() else notice("拍照需要允许 Kin 使用相机")
+    }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(files::pick) }
     val doc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(files::pick) }
     return listOf(
+        MenuItem("拍一张") {
+            val cameraPermission = android.Manifest.permission.CAMERA
+            if (context.checkSelfPermission(cameraPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePhoto()
+            else permission.launch(cameraPermission)
+        },
         MenuItem("选照片") { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         MenuItem("选文件") { doc.launch(arrayOf("*/*")) },
     )
