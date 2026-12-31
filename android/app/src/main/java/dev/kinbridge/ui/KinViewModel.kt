@@ -1007,7 +1007,8 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     fun syncFontToComputer() = house.setLook(LookChange(fontPack = current.settings.fontPack.id))
 
     private suspend fun computerFont(allowDefault: Boolean = false): FontPack? {
-        val look = payload(relay.getJson(HouseRequests.appearance.route))
+        val query = if (allowDefault) mapOf("effectiveFont" to "1") else emptyMap()
+        val look = payload(relay.getJson(HouseRequests.appearance.route, query))
         val raw = look.obj("livingGlass").str("fontPack") ?: look.str("fontPack")
         if (raw == null) return if (allowDefault) LivingGlassFonts.resolveFontPack(null, app) else null
         if (raw != "native" && raw != "source-han" && FontPack.entries.none { it.id == raw }) return null

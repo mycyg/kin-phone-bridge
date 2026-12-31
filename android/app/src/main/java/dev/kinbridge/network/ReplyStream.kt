@@ -57,11 +57,10 @@ internal class ReplyStream(initial: String = "", afterSeq: Long? = null, history
         }
         fun value(key: String) = (event[key] as? JsonPrimitive)?.contentOrNull
         val type = name ?: value("type") ?: value("event")
+        val frameSeq = value("seq")?.toLongOrNull()
+        if (frameSeq != null && frameSeq <= (lastFrameSeq ?: -1L)) return wire.toString()
         if (value("type") == "error" || value("event") == "error" || value("ok") == "false") throw ReplyRejected()
-        value("seq")?.toLongOrNull()?.let {
-            if (it <= (lastFrameSeq ?: -1L)) return wire.toString()
-            lastFrameSeq = it
-        }
+        if (frameSeq != null) lastFrameSeq = frameSeq
         val seq = (value("sessionSeq") ?: value("session_seq"))?.toLongOrNull()
         val role = value("role")
         if (role == "assistant") assistantSeq = seq ?: assistantSeq

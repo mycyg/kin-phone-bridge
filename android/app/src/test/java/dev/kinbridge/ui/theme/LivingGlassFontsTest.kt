@@ -3,6 +3,8 @@ package dev.kinbridge.ui.theme
 import androidx.compose.ui.text.font.FontFamily
 import dev.kinbridge.ui.actions.HouseRequests
 import dev.kinbridge.ui.actions.LookChange
+import dev.kinbridge.data.AppPrefs
+import dev.kinbridge.network.inMemoryPreferences
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
@@ -41,6 +43,20 @@ class LivingGlassFontsTest {
         }
         assertEquals(FontFamily.Cursive, type.title3.withNumerals().fontFamily)
         for (style in listOf(type.small, type.body, type.label, type.micro)) assertEquals(FontFamily.SansSerif, style.fontFamily)
+    }
+
+    @Test fun upgradeAddsOnlyTheChosenPackToExistingPreferences() {
+        val storage = inMemoryPreferences()
+        storage.edit().putString("phone_token_enc", "fixture").putString("tls_pin_sha256_enc", "pin")
+            .putString("base_url", "https://fixture.invalid").putBoolean("companion_feature_enabled", false).apply()
+        val before = storage.all.toMap()
+        val prefs = AppPrefs(storage)
+        assertFalse(prefs.hasChosenFontPack)
+        assertEquals(FontPack.SUNNY, normalizeFontPack(prefs.fontPack, public))
+        assertEquals(before, storage.all)
+        prefs.fontPack = "clean"
+        assertEquals("clean", AppPrefs(storage).fontPack)
+        assertEquals(before + ("font_pack" to "clean"), storage.all)
     }
 
     @Test fun onlyTheFontGoesToTheComputer() {

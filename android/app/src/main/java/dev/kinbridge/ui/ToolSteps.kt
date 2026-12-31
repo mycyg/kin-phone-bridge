@@ -18,7 +18,8 @@ internal fun List<ToolStepUi>.overallStatus() = when {
 
 internal fun List<ToolCallRecord>.toToolSteps() = map { call ->
     val status = call.status?.stepStatus() ?: ToolStepStatus.DONE
-    val raw = listOfNotNull(call.arguments?.takeIf { it.isNotEmpty() }?.toString(), call.detail).joinToString("\n")
+    val raw = listOfNotNull(call.arguments?.takeIf { it.isNotEmpty() }?.toString(), call.detail,
+        call.durationMs?.let { "耗时 $it 毫秒" }).joinToString("\n")
     ToolStepUi(
         call.id?.let { displayText(it, emptyMap()) }, displayText(call.name, emptyMap()),
         Words.toolStepSummary(call.name, call.arguments ?: emptyObject, call.summary, status, call.count),

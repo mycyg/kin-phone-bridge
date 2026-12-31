@@ -37,6 +37,7 @@ data class ReconcileTurn(
     val retracted: Boolean = false,
     val toolSteps: List<ToolCallRecord> = emptyList(),
     val toolSummary: String? = null,
+    val hasToolSnapshot: Boolean = false,
 )
 
 interface ChatMergeStore {
@@ -398,7 +399,10 @@ private fun ReconcileTurn.confirmed(local: ChatMessageEntity?): ChatMessageEntit
         blocksJson = if (withdrawn) null else blocksJson ?: local?.blocksJson,
         attachmentsJson = if (withdrawn) null else attachmentsJson ?: local?.attachmentsJson,
         lastFrameSeq = lastFrameSeq,
-        tools = if (withdrawn) null else {
+        tools = if (withdrawn) null else if (hasToolSnapshot) {
+            // An explicit empty list clears earlier live details after redaction.
+            ToolHistory(toolSteps, toolSummary).encode()
+        } else {
             val prior = decodeTools(local?.tools)
             val steps = toolSteps.ifEmpty { tools.map(::ToolCallRecord) }.ifEmpty { prior.tools }
             ToolHistory(steps, toolSummary ?: prior.toolSummary).encode()

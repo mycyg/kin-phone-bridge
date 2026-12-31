@@ -67,7 +67,8 @@ object LivingGlassFonts {
                 pack == FontPack.SUNNY -> chain(family(Font.Builder(context.resources, R.font.zcool_kuaile_regular).build()))
                 else -> {
                     val asset = if (pack == FontPack.MUYAO) Soft else Freehand
-                    chain(family(Font.Builder(context.assets, "local-fonts/$asset").build()))
+                    runCatching { chain(family(Font.Builder(context.assets, "local-fonts/$asset").build())) }
+                        .getOrElse { chain(wenkai) }
                 }
             }
             val voice = if (pack == FontPack.SUIXIN || pack == FontPack.WENKAI) display else chain(wenkai)

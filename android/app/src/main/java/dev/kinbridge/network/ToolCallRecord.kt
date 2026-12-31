@@ -13,6 +13,7 @@ data class ToolCallRecord(
     val status: String? = null,
     val count: Int? = null,
     val detail: String? = null,
+    val durationMs: Long? = null,
 )
 
 @Serializable
@@ -39,6 +40,7 @@ internal fun MutableList<ToolCallRecord>.acceptTool(event: JsonObject) {
     val index = if (id == null) -1 else indexOfFirst { it.id == id }
     val old = getOrNull(index)
     val status = event.word("status") ?: old?.status
+    if (status == "running" && (old?.status == "done" || old?.status == "error")) return
     val name = event.word("name") ?: event.word("tool") ?: old?.name ?: event.word("text")
         ?: if (event.word("summary") != null || id != null) "" else return
     val rawArgs = event["arguments"] ?: event["args"]
@@ -48,6 +50,7 @@ internal fun MutableList<ToolCallRecord>.acceptTool(event: JsonObject) {
         name.trim(), id, parsedArgs,
         event.word("summary") ?: old?.summary?.takeIf { status == old.status }, status,
         event.word("count")?.toIntOrNull() ?: old?.count, event.word("detail") ?: old?.detail ?: fallbackDetail,
+        event.word("durationMs")?.toLongOrNull()?.takeIf { it >= 0 } ?: old?.durationMs,
     )
     if (index < 0) add(step) else this[index] = step
 }

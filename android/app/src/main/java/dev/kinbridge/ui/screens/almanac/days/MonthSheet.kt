@@ -69,7 +69,6 @@ import dev.kinbridge.ui.glass.rememberLivingGlassHaptics
 import dev.kinbridge.ui.screens.glassColors
 import dev.kinbridge.ui.screens.type
 import dev.kinbridge.ui.theme.LivingGlassColors
-import dev.kinbridge.ui.theme.withNumerals
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.abs
@@ -301,7 +300,7 @@ private fun BoxScope.Lens(lens: DayLens, colors: LivingGlassColors) {
 @Composable
 internal fun rememberNumbers(): List<TextLayoutResult> {
     val density = LocalDensity.current
-    val style = type.title3.withNumerals()
+    val style = type.numeral(type.title3)
     val measurer = rememberTextMeasurer(0)
     return remember(measurer, style, density) {
         val size = with(density) { (20.5f * fontScale.coerceAtMost(1.15f)).dp.toSp() }

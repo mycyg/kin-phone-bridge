@@ -166,7 +166,7 @@ private fun MonthHead(month: YearMonth, isAway: Boolean, onYear: () -> Unit, onT
             PassingDay(month.atDay(1), far = 12.dp) { first ->
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words("${first.monthValue}月", style = type.title2.copy(fontSize = 24.sp), lines = 1)
-                    Words("${first.year}", style = type.title3.withNumerals().copy(fontSize = 16.sp), color = colors.ink3, lines = 1)
+                    Words("${first.year}", style = type.numeral(type.title3).copy(fontSize = 16.sp), color = colors.ink3, lines = 1)
                 }
             }
             GlassIcon(GlassIcons.ChevronDown, colors.ink3, 15.dp)

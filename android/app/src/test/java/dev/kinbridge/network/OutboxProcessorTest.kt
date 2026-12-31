@@ -71,6 +71,27 @@ class OutboxProcessorTest {
     private val store = MemoryStore()
     private val draft = """{"text":"示例草稿"}"""
 
+    @Test fun hostToolFramesConvergeWithHistoryAndAnEmptySnapshotClearsDetails() = runTest {
+        val step = """{"name":"grep","id":"a","status":"done","arguments":"{\"pattern\":\"demo\"}","detail":"match","durationMs":37,"count":1,"summary":"找到了 1 处匹配"}"""
+        flowOf("""{"type":"tool","seq":1,"name":"grep","id":"a","status":"running"}""",
+            """{"type":"tool","seq":2,${step.drop(1)}""",
+            """{"type":"error","seq":1}""",
+            """{"type":"tool","seq":3,"name":"grep","id":"a","status":"running"}""",
+            """{"type":"delta","seq":4,"text":"示例"}""",
+            """{"type":"done","seq":5,"toolSummary":"找到了 1 处匹配"}""")
+            .receiveChatReply("r", store, MutableStateFlow(null))
+        fun saved() = decodeTools(store.messages.values.single().tools)
+        val live = saved()
+        assertEquals("done", live.tools.single().status)
+        assertEquals(37L, live.tools.single().durationMs)
+        assertEquals("demo", live.tools.single().arguments!!["pattern"]!!.jsonPrimitive.content)
+        fun page(fields: String) = parseTurns(Json.parseToJsonElement("""[{"sessionSeq":8,"clientRequestId":"r","role":"assistant","text":"示例",$fields}]"""))
+        reconcileChatTurns(store, page(""""tools":[$step],"toolSummary":"找到了 1 处匹配""""), false)
+        assertEquals(live, saved())
+        reconcileChatTurns(store, page(""""tools":[]"""), false)
+        assertNull(store.messages.values.single().tools)
+    }
+
     @Test fun aToolCanFinishAfterResumeAndDisappearsOnWithdrawal() = runTest {
         val writing = MutableStateFlow<Writing?>(null)
         try {
