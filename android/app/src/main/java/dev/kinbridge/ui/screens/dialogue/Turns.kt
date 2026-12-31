@@ -406,21 +406,29 @@ internal fun DayLine(date: LocalDate, today: LocalDate, isNew: Boolean) = Box(
     BasicText(says, style = LivingGlassTheme.typography.small.withNumerals().copy(color = LivingGlassTheme.colors.ink3))
 }
 
+internal fun repeatsDidHeader(says: String, steps: List<ToolStepUi>): Boolean =
+    steps.size == 1 && steps[0].summary == says
+
+internal fun canExpandDid(says: String, steps: List<ToolStepUi>): Boolean =
+    steps.isNotEmpty() && (!repeatsDidHeader(says, steps) || steps[0].detail != null)
+
 /** 她想了想温室的事. */
 @Composable
 internal fun DidLine(says: String, steps: List<ToolStepUi>, status: ToolStepStatus, isNew: Boolean) {
     var open by remember { mutableStateOf(false) }
     val colors = LivingGlassTheme.colors
     val style = LivingGlassTheme.typography.small.copy(color = colors.ink2)
+    val repeatsHeader = repeatsDidHeader(says, steps)
+    val expandable = canExpandDid(says, steps)
     Column(Modifier.makesRoom(isNew).fillMaxWidth().padding(end = 40.dp, bottom = 9.dp), Arrangement.spacedBy(6.dp)) {
-        val toggle = if (steps.isEmpty()) Modifier else Modifier.glassClickable(10.dp) { open = !open }
+        val toggle = if (!expandable) Modifier else Modifier.glassClickable(10.dp) { open = !open }
         Row(toggle.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BasicText(Words.toolStepGlyph(status), style = if (status == ToolStepStatus.ERROR) style.copy(color = colors.danger) else style)
             BasicText(says, Modifier.weight(1f, fill = false), style, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (steps.isNotEmpty()) BasicText(if (open) "▴" else "▾", style = style)
+            if (expandable) BasicText(if (open) "▴" else "▾", style = style)
         }
-        if (open) for (step in steps) {
-            BasicText("${Words.toolStepGlyph(step.status)}  ${step.summary}", style = style)
+        if (open && expandable) for (step in steps) {
+            if (!repeatsHeader) BasicText("${Words.toolStepGlyph(step.status)}  ${step.summary}", style = style)
             step.detail?.let { ToolDetail(it) }
         }
     }

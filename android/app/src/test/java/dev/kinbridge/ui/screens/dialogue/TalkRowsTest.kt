@@ -3,6 +3,9 @@ package dev.kinbridge.ui.screens.dialogue
 import dev.kinbridge.ui.ChatTurnUi
 import dev.kinbridge.ui.DialogueState
 import dev.kinbridge.ui.ShutterTurnUi
+import dev.kinbridge.ui.ToolStepStatus
+import dev.kinbridge.ui.ToolStepUi
+import dev.kinbridge.ui.Verbatim
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -131,5 +134,24 @@ class TalkRowsTest {
         seen.look(emptyList(), isWatched = false)
         seen.look(more + rows(mine("e", "晚安")).last(), isWatched = true)
         assertFalse("the phone was put away in between", seen.isNew("e"))
+    }
+
+    @Test fun singleStepMatchingHeaderSkipsDuplicateSummaryLine() {
+        val withDetail = listOf(ToolStepUi("c1", "kin_recall", "想了想湖边的事", ToolStepStatus.DONE, detail = Verbatim("耗时 50 毫秒")))
+        assertTrue(repeatsDidHeader("想了想湖边的事", withDetail))
+        assertTrue(canExpandDid("想了想湖边的事", withDetail))
+        val withoutDetail = listOf(ToolStepUi("c1", "kin_recall", "想了想湖边的事", ToolStepStatus.DONE))
+        assertTrue(repeatsDidHeader("想了想湖边的事", withoutDetail))
+        assertFalse(canExpandDid("想了想湖边的事", withoutDetail))
+        assertFalse(repeatsDidHeader("她想了想湖边的事", withoutDetail))
+        assertTrue(canExpandDid("她想了想湖边的事", withoutDetail))
+        val multiple = listOf(
+            ToolStepUi("c1", "kin_recall", "想了想湖边的事", ToolStepStatus.DONE),
+            ToolStepUi("c2", "web_search", "查了查风铃", ToolStepStatus.DONE),
+        )
+        assertFalse(repeatsDidHeader("已完成 2 步", multiple))
+        assertTrue(canExpandDid("已完成 2 步", multiple))
+        assertFalse(repeatsDidHeader("她在看温室的记录", emptyList()))
+        assertFalse(canExpandDid("她在看温室的记录", emptyList()))
     }
 }

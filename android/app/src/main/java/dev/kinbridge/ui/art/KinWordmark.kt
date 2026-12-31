@@ -140,7 +140,7 @@ internal fun DrawScope.drawKinBirdMark(cx: Float, cy: Float, width: Float, colou
     withTransform({
         translate(cx, cy)
         scale(factor, factor, Offset.Zero)
-        translate(-244f, -299f)
+        translate(-244.95f, -299f)
     }) {
         drawPath(silhouette, colour, alpha)
     }
