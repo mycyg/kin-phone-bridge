@@ -49,7 +49,8 @@ class TelemetryWorker(
     override suspend fun doWork(): Result {
         val prefs = AppPrefs(applicationContext)
         if (!prefs.isConfigured()) return Result.success()
-        val client = BridgeClient(prefs)
+        val daily = HealthConnectPrefs(applicationContext)
+        val client = BridgeClient(prefs, healthEnabled = { daily.enabled })
         val location = inputData.getBoolean("revokeLocation", false)
         val health = inputData.getBoolean("revokeHealth", false)
         if (location || health) {
@@ -69,6 +70,16 @@ class TelemetryWorker(
         if (!prefs.telemetryEnabled) return Result.success()
         val upload = client.uploadPhoneTelemetry(snapshot)
         if (prefs.telemetryEnabled) client.uploadHealthIfAvailable().onFailure { android.util.Log.w("KinHealth", "健康数据没同步", it) }
+        if (prefs.telemetryEnabled && daily.enabled) {
+            dev.kinbridge.network.networkResult {
+                val base = prefs.baseUrl
+                val token = prefs.phoneToken
+                val pin = prefs.tlsPinForConnection()
+                HealthConnectCollector.collectIfReady(applicationContext)?.let {
+                    client.uploadHealthSnapshot(base, token, pin, it).getOrThrow()
+                }
+            }.onFailure { android.util.Log.w("KinHealth", "日常健康没同步", it) }
+        }
         return upload.fold(
             onSuccess = {
                 prefs.lastTelemetrySyncMs = System.currentTimeMillis()

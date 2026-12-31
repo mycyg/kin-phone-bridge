@@ -193,6 +193,7 @@ internal fun pairRequest(url: String, code: String): Request {
 class BridgeClient(
     private val prefs: AppPrefs,
     private val clientProvider: PinnedHttpClientProvider = PinnedHttpClientProvider.shared,
+    private val healthEnabled: () -> Boolean = { true },
 ) {
     @Volatile private var activePollCall: Call? = null
 
@@ -280,6 +281,17 @@ class BridgeClient(
             if (health && !sharesHeartRate) put("health_shared", JsonPrimitive(false))
         }
         if (fields.isNotEmpty()) postJson("/api/v1/telemetry/revoke", JsonObject(fields).toString())
+    }
+
+    suspend fun uploadHealthSnapshot(baseUrl: String, phoneToken: String, tlsPin: String, payloadJson: String): Result<Unit> = share {
+        if (!prefs.telemetryEnabled || !healthEnabled()) return@share
+        if (baseUrl != requireBaseUrl() || phoneToken != requireToken() || tlsPin != prefs.tlsPinForConnection()) return@share
+        val request = Request.Builder().url("${baseUrl.trimEnd('/')}/api/v1/telemetry/health")
+            .header("Authorization", "Bearer $phoneToken")
+            .post(payloadJson.toRequestBody(JSON_MEDIA)).build()
+        clientProvider.clientFor(baseUrl, tlsPin).newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+        }
     }
 
     suspend fun uploadHealthIfAvailable(): Result<Unit> = share {

@@ -170,6 +170,18 @@ class KinRelayClient(
         clientRequestId: String? = null,
     ): String = execute(request(relayPath(subpath), query, clientRequestId))
 
+    internal suspend fun getBytes(subpath: String, query: Map<String, String>, limit: Int): Pair<String, ByteArray> {
+        val request = request(relayPath(subpath), query).build()
+        return clientProvider.clientFor(prefs, 5).newBuilder().followRedirects(false).build()
+            .newCall(request).awaitBody { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val body = response.body ?: throw IOException("No file in the answer")
+                val source = body.source()
+                if (body.contentLength() > limit || source.request(limit + 1L)) throw IOException("File too large")
+                (body.contentType()?.toString()?.substringBefore(';') ?: "application/octet-stream") to source.readByteArray()
+            }
+    }
+
     // Preserve binary previews and speech in memory. JSON responses already describe their encoding.
     suspend fun getPreview(subpath: String, query: Map<String, String>, bodyJson: String? = null): String {
         val builder = request(relayPath(subpath), query)

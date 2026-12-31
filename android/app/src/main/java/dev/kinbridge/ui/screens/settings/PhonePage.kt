@@ -1,6 +1,12 @@
 package dev.kinbridge.ui.screens.settings
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
+import dev.kinbridge.telemetry.HealthConnectCollector
+import dev.kinbridge.telemetry.HealthConnectPrefs
+import dev.kinbridge.telemetry.TelemetryWorker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -134,6 +140,7 @@ internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, b
             busy.forEach { Note(it) }
         }
         if (late) DoorLine("看看自启动", { OemIntents.openAutostart(context) }, note = "已经错过两次同步了")
+        if (s.telemetryEnabled) DailyHealth()
         if (s.telemetryEnabled && s.watchLiveHr) SwitchLine("同步手表心率", heart, {
             heart = it
             prefs.shareHeartRate = it
@@ -191,5 +198,47 @@ internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, b
             }
             DoorLine("系统里的 Kin", { OemIntents.openAppDetails(context) })
         }
+    }
+}
+
+@Composable
+private fun DailyHealth() {
+    val context = LocalContext.current
+    val prefs = remember { HealthConnectPrefs(context) }
+    var enabled by remember { mutableStateOf(prefs.enabled) }
+    var client by remember { mutableStateOf(HealthConnectCollector.client(context)) }
+    var granted by remember { mutableStateOf(emptySet<String>()) }
+    val scope = rememberCoroutineScope()
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        client = HealthConnectCollector.client(context)
+        val job = scope.launch {
+            granted = dev.kinbridge.network.networkResult { client?.permissionController?.getGrantedPermissions().orEmpty() }
+                .getOrDefault(emptySet())
+        }
+        onPauseOrDispose { job.cancel() }
+    }
+    val requested = remember(client) { client?.let(HealthConnectCollector::permissions).orEmpty() }
+    val background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+    val hasData = (requested - background).any { it in granted }
+    SwitchLine("同步日常健康", enabled, {
+        enabled = it
+        prefs.enabled = it
+        if (it && hasData) TelemetryWorker.syncNow(context)
+        if (!it) TelemetryWorker.retryRevocation(context, location = false, health = true)
+    }, isEnabled = client != null || enabled, note = when {
+        client == null -> "未安装 Health Connect，当前仅可同步手表心率"
+        enabled && !hasData -> "选一选，哪些记录可以让她知道"
+        enabled && background !in granted -> "只能在 Kin 打开时读取，按你允许的项目同步"
+        else -> "从 Health Connect 读取你允许的步数、睡眠、心率、血氧和运动"
+    })
+    if (enabled && client != null && !granted.containsAll(requested)) {
+        val request = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+            granted = it
+            if ((it - background).isNotEmpty()) TelemetryWorker.syncNow(context)
+        }
+        LivingGlassButton("选择允许的项目", {
+            try { request.launch(requested) }
+            catch (_: android.content.ActivityNotFoundException) { client = null }
+        })
     }
 }
