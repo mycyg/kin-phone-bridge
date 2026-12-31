@@ -3,6 +3,10 @@ package dev.kinbridge.network
 import dev.kinbridge.data.AppPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlin.random.Random
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -89,6 +93,25 @@ internal fun attachmentQuery(name: String, mime: String, session: String) =
     mapOf("sessionId" to session, "filename" to name, "mimeType" to mime,
         "type" to if (mime.startsWith("image/")) "image" else "file")
 
+internal class RelayGate {
+    private val slots = Semaphore(4)
+
+    suspend fun <T> run(request: Request, send: suspend () -> T): T {
+        val safe = request.method == "GET" ||
+            (request.method == "POST" && request.url.encodedPath.endsWith("/kin/recall")) ||
+            !request.header("X-Client-Request-Id").isNullOrBlank()
+        var attempt = 0
+        while (true) {
+            try {
+                return slots.withPermit { send() }
+            } catch (error: RelayException.HttpError) {
+                if (!safe || attempt >= 2 || error.code != 503 || "relay_busy" !in error.body || "mac_offline" in error.body) throw error
+                delay((if (attempt++ == 0) 250L else 650L) + Random.nextLong(100))
+            }
+        }
+    }
+}
+
 class KinRelayClient(
     private val prefs: AppPrefs,
     private val clientProvider: PinnedHttpClientProvider = PinnedHttpClientProvider.shared,
@@ -158,11 +181,17 @@ class KinRelayClient(
     }
 
     /** The relay waits half a minute for the computer at home. Waiting a little longer than that, one learns why there is no answer. */
-    private suspend fun execute(builder: Request.Builder, timeout: Long = 35L): String =
-        clientProvider.clientFor(prefs, timeout, timeout).newCall(builder.build()).awaitBody {
+    private val gate = RelayGate()
+
+    private suspend fun jsonResponse(request: Request, timeout: Long = 35L) = gate.run(request) {
+        clientProvider.clientFor(prefs, timeout, timeout).newCall(request).awaitBody {
             it.checkSuccess()
-            it.body?.string().orEmpty()
+            it.code to it.body?.string().orEmpty()
         }
+    }
+
+    private suspend fun execute(builder: Request.Builder, timeout: Long = 35L): String =
+        jsonResponse(builder.build(), timeout).second
 
     suspend fun getJson(
         subpath: String,
@@ -219,10 +248,7 @@ class KinRelayClient(
             val key = "$route|$id|$person"
             val asyncBody = JsonObject(body + mapOf("async" to JsonPrimitive(true), "requestId" to JsonPrimitive(id)))
             val req = request(path, requestId = id).post(asyncBody.toString().toRequestBody(jsonMedia)).build()
-            val (status, raw) = clientProvider.clientFor(prefs, 35, 35).newCall(req).awaitBody {
-                it.checkSuccess()
-                it.code to it.body?.string().orEmpty()
-            }
+            val (status, raw) = jsonResponse(req)
             val operation = acceptedOperation(status, raw) ?: return raw
             prefs.operation(key, operation)
             return resumeOperation(key, operation).toString()

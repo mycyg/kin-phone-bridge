@@ -92,7 +92,6 @@ internal fun Feed(
     LaunchedEffect(list.isScrollInProgress) {
         if (!list.isScrollInProgress && isAtEnd && list.firstVisibleItemScrollOffset > 0) list.animateScrollBy(-list.firstVisibleItemScrollOffset.toFloat())
     }
-    LoadsOlder(list, hasOlder && !isLoadingOlder, turned.size, deeds.older)
     val newest = remember(parts) { parts.maxOfOrNull { (it as? Part.Said)?.event?.seq ?: -1L } ?: -1L }
     LaunchedEffect(newest, isAtEnd) { if (isAtEnd && !isHeld && newest > talk.seen) talk.seen = newest }
     // Only a line that comes or goes moves the others softly: what grows by itself has them follow at once.
@@ -127,6 +126,9 @@ internal fun Feed(
                 )
             }
             if (isLoadingOlder) item("older") { Waiting(lines = 2) }
+            else if (hasOlder) item("older") {
+                dev.kinbridge.ui.glass.LivingGlassButton("加载更早消息", deeds.older)
+            }
         }
         if (parts.isEmpty()) NothingSaid(reading, deeds.refresh)
         ToTheNewest(!isAtEnd && parts.isNotEmpty(), remember(parts, talk.seen) { parts.count { it is Part.Said && !it.event.byYou && it.event.seq > talk.seen } }, Modifier.align(Alignment.BottomEnd)) {
@@ -189,14 +191,6 @@ private fun StaysAtTheEnd(parts: List<Part>, isAtEnd: Boolean, list: LazyListSta
             if (parts.last().key != old.last().key) list.requestScrollToItem(0)
             arrived.lastOrNull { it is Part.Said && !it.event.byYou || it is Part.Outcome }?.let { onArrival(it.key) }
         }
-    }
-}
-
-@Composable
-private fun LoadsOlder(list: LazyListState, isWanted: Boolean, count: Int, onLoad: () -> Unit) {
-    if (!isWanted) return
-    LaunchedEffect(list, count) {
-        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { if (count > 0 && it >= count - 3) onLoad() }
     }
 }
 

@@ -1,12 +1,15 @@
 package dev.kinbridge.ui.screens.almanac.memory
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,7 +83,7 @@ internal fun TidyUp.changes(): ImmutableList<Change> {
 
 /** What she would put away and join tonight, as it is and as it will be. It can be done now, and what was put away can come back. */
 @Composable
-internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinViewModel, modifier: Modifier = Modifier) {
+internal fun Night(plan: TidyUp?, refresh: Int, isTidying: Boolean, link: LinkState, vm: KinViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val away = PutAwayShelf.items
     var previous by remember { mutableStateOf<String?>(null) }
@@ -91,7 +94,7 @@ internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinVi
                 PutAwayShelf.restoreList(context, items)
             }.onFailure { previous = "上次整理记录读取失败" }
     }
-    val reading = rememberReading(Unit, vm, isThere = plan != null) { vm.memories.previewTidyUp() }
+    val reading = rememberReading(refresh, vm, isThere = plan?.ran == true) { vm.memories.previewTidyUp() }
     LaunchedEffect(plan) {
         val now = System.currentTimeMillis()
         PutAwayShelf.open(context, now)
@@ -106,7 +109,22 @@ internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinVi
         else Missing(reading, link, 2) { }
         if (changes.isNotEmpty()) {
             Changes(changes.take(ShownChanges), isTidying)
-            if (changes.size > ShownChanges) Fold("还有${Words.howMany(changes.size - ShownChanges, "处")}") { Changes(changes.drop(ShownChanges), isTidying) }
+            val total = maxOf(plan?.archiveTotal ?: 0, changes.size)
+            if (total > ShownChanges) Fold("还有${Words.howMany(total - ShownChanges, "处")}") {
+                var shown by remember(refresh) { mutableIntStateOf(ShownChanges + 20) }
+                LazyColumn(Modifier.heightIn(max = 480.dp).padding(start = 6.dp, end = 10.dp)) {
+                    items((minOf(shown, changes.size) - ShownChanges).coerceAtLeast(0)) { index ->
+                        if (index > 0) Hair()
+                        ChangeRow(changes[index + ShownChanges], isTidying)
+                    }
+                    if (changes.size > shown || plan?.hasMore == true) item {
+                        LivingGlassButton("加载更多", {
+                            if (shown + 20 > changes.size && plan?.hasMore == true) vm.memories.loadMoreTidyUp()
+                            shown += 20
+                        }, enabled = !isTidying)
+                    }
+                }
+            }
             LivingGlassButton(if (isTidying) "正在整理" else "立刻整理", { vm.memories.tidyUp() }, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp), enabled = !isTidying)
         }
         val (tonight, before) = away.partition { it.item.text.isNotEmpty() }
@@ -130,7 +148,7 @@ private fun AwayRow(says: String, away: List<PutAway>, place: Int, vm: KinViewMo
     val context = LocalContext.current
     if (place > 0) Hair(Modifier.padding(start = 6.dp, end = 14.dp))
     Row(Modifier.fillMaxWidth().padding(start = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Words(says, Modifier.weight(1f).padding(vertical = 10.dp))
+        Words(says.take(2000), Modifier.weight(1f).padding(vertical = 10.dp), lines = 4)
         LivingGlassButton("恢复", {
             away.forEach { one -> vm.memories.bringBack(one.item) { PutAwayShelf.take(context, one) } }
         }, style = GlassButtonStyle.BARE)
@@ -148,6 +166,9 @@ private fun Changes(changes: List<Change>, isTidying: Boolean) = Column(Modifier
 /** Two lines run into one; what is out of date only fades. While it happens one can watch it. */
 @Composable
 private fun ChangeRow(change: Change, isTidying: Boolean) {
+    var expanded by remember(change) { mutableStateOf(false) }
+    val toggle = Modifier.clickable { expanded = !expanded }
+    val lines = if (expanded) 24 else 4
     val colors = glassColors
     val done by animateFloatAsState(if (isTidying) 1f else 0f, movesBy(LivingMotion.springOf(60f, 15f)), label = "tidying")
     val thread = colors.lum.copy(alpha = 0.50f)
@@ -155,7 +176,7 @@ private fun ChangeRow(change: Change, isTidying: Boolean) {
     val new = voice.copy(lineHeight = 26.sp)
     if (change.after == null) {
         Row(Modifier.fillMaxWidth().padding(vertical = 11.dp).graphicsLayer { alpha = 1f - 0.65f * done }, Arrangement.spacedBy(14.dp)) {
-            Words(change.before.first(), Modifier.weight(1f), color = colors.ink2)
+            Words(change.before.first().take(2000), toggle.weight(1f), color = colors.ink2, lines = lines)
             change.why?.let { Words(it, Modifier.padding(top = 3.dp), type.small, colors.ink2, 1) }
         }
         return
@@ -174,16 +195,16 @@ private fun ChangeRow(change: Change, isTidying: Boolean) {
                     lineTo(x, size.height + 4.dp.toPx() + lineOf(new) / 2)
                 }, thread, style = Stroke(1.dp.toPx()))
             }.graphicsLayer { alpha = 1f - 0.8f * done; translationY = 10.dp.toPx() * done }) {
-                Words(text, Modifier.padding(start = 22.dp, top = 2.dp, bottom = 2.dp), old, colors.ink2)
+                Words(text.take(2000), toggle.padding(start = 22.dp, top = 2.dp, bottom = 2.dp), old, colors.ink2, lines)
             }
         }
         val glow = remember(colors) { Glow(colors.lum) }
         Words(
-            change.after, Modifier.drawBehind {
+            change.after.take(2000), toggle.drawBehind {
                 val middle = Offset(3.5.dp.toPx(), 4.dp.toPx() + lineOf(new) / 2)
                 drawGlow(glow, middle.x, middle.y, (9 + 6 * done).dp.toPx(), 0.6f)
                 drawCircle(colors.lum, 3.5.dp.toPx(), middle)
-            }.padding(start = 22.dp, top = 4.dp, bottom = 2.dp), new,
+            }.padding(start = 22.dp, top = 4.dp, bottom = 2.dp), new, lines = lines,
         )
     }
 }

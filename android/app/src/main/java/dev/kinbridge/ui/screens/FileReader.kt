@@ -97,14 +97,28 @@ internal fun FileContent(file: FilePreviewUi, loadAsset: AssetLoader? = null) {
         view == FileView.NONE || text == null -> Empty("请在电脑端打开此文件")
         text.isBlank() -> Empty("文件为空")
         else -> Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-            SelectionContainer { Readable(name, if (text.length > MostLetters) text.take(MostLetters).substringBeforeLast('\n') else text, view) }
-            if (text.length > MostLetters) Hint("内容过长，请在电脑端查看全文")
+            ProgressiveText(text) { chunk -> SelectionContainer { Readable(name, chunk, view) } }
         }
     }
 }
 
-/** Nobody reads more than this on a phone, and setting it would hold everything up. */
-private const val MostLetters = 40_000
+/** Bound each text layout, including single-line logs. */
+@Composable
+internal fun ProgressiveText(text: String, render: @Composable (String) -> Unit) {
+    val visible = remember(text) { androidx.compose.runtime.mutableIntStateOf(1) }
+    var start = 0
+    repeat(visible.intValue) {
+        var end = (start + 4000).coerceAtMost(text.length)
+        if (end < text.length) {
+            val newline = start + text.substring(start, end).lastIndexOf('\n')
+            if (newline > start + 2000) end = newline + 1
+            else if (text[end - 1].isHighSurrogate()) end--
+        }
+        render(text.substring(start, end))
+        start = end
+    }
+    if (start < text.length) dev.kinbridge.ui.glass.LivingGlassButton("显示更多", { visible.intValue++ })
+}
 
 @Composable
 private fun Readable(name: String, text: String, view: FileView) {

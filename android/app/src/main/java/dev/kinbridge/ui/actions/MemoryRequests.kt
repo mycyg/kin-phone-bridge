@@ -10,9 +10,10 @@ import kotlinx.serialization.json.put
 
 internal object MemoryRequests {
     val topics = reads("memories/topics")
-    fun threads(query: String? = null, limit: Int? = null) = reads("memories/events", "query" to query, "limit" to limit?.toString())
+    fun threads(query: String? = null, limit: Int = 20, offset: Int = 0) = reads("memories/events", "offset" to offset.toString(), "query" to query, "limit" to limit.toString())
     fun thread(id: Ref) = reads("memories/event", "id" to id.raw)
-    val tidyPreview = reads("memory/sleep/preview")
+    fun tidyPreview(offset: Int = 0, limit: Int = 30) = reads("memory/sleep/preview",
+        "limit" to limit.toString(), "offset" to offset.toString(), "max_chars" to "280")
     val wechatStatus = reads("wechat-archive/status")
 
     fun search(query: String) = sends("recall") { put("query", query) }
@@ -52,8 +53,8 @@ internal object MemoryRequests {
 
     private val states = mapOf(WeChatState.ONGOING to "ongoing", WeChatState.WAITING to "pending", WeChatState.SETTLED to "resolved", WeChatState.AWAY to "archived")
     /** Without a state the host tells of what still goes on, and with [everything] of what is settled or put away too. */
-    fun wechat(state: WeChatState? = null, query: String? = null, limit: Int? = null, everything: Boolean = false) =
-        reads("wechat-archive/events", "status" to (state?.let(states::getValue) ?: "all".takeIf { everything }), "query" to query, "limit" to limit?.toString())
+    fun wechat(state: WeChatState? = null, query: String? = null, limit: Int = 20, everything: Boolean = false, offset: Int = 0) =
+        reads("wechat-archive/events", "offset" to offset.toString(), "compact" to "1", "status" to (state?.let(states::getValue) ?: "all".takeIf { everything }), "query" to query, "limit" to limit.toString())
     fun wechatEvent(id: Ref) = reads("wechat-archive/event", "eventId" to id.raw)
     fun progress(event: WeChatEvent, note: String) = sends("wechat-archive/event/update") {
         put("eventId", event.ref.raw)

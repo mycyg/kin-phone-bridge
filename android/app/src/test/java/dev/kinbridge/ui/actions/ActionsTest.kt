@@ -303,10 +303,10 @@ class ActionsTest {
     @Test fun afterAChangeTheSameListIsReadAgain() = with("wechat-archive-events", "memories-events") { phone ->
         val memories = MemoryActions(phone)
         memories.readWeChat()
-        assertEquals("what is settled counts too", mapOf("status" to "all"), phone.asked.last().query)
+        assertEquals("what is settled counts too", mapOf("status" to "all", "offset" to "0", "limit" to "20", "compact" to "1"), phone.asked.last().query)
         memories.readWeChat(WeChatState.WAITING, "温室")
         val asked = phone.asked.last()
-        assertEquals(mapOf("status" to "pending", "query" to "温室"), asked.query)
+        assertEquals(mapOf("status" to "pending", "query" to "温室", "offset" to "0", "limit" to "20", "compact" to "1"), asked.query)
         phone.reread.clear()
         memories.changeWeChat(phone.state.memory.wechat.first(), state = WeChatState.SETTLED)
         assertEquals(WeChatState.SETTLED, phone.state.memory.wechat.first().state)
@@ -314,7 +314,7 @@ class ActionsTest {
         memories.readThreads("温室")
         phone.reread.clear()
         memories.correctThread(phone.state.memory.threads.first(), title = "温室里丢的数")
-        assertEquals(mapOf("query" to "温室"), phone.reread.first().query)
+        assertEquals(mapOf("query" to "温室", "limit" to "20", "offset" to "0"), phone.reread.first().query)
     }
 
     @Test fun aTurnIsFoundByItsAddress() = with("provenance") { phone ->

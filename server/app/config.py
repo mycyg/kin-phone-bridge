@@ -33,7 +33,7 @@ class Settings:
     debug_docs: bool = False
     location_max_age_hours: float = 24.0
     location_stale_sec: float = 10800.0
-    relay_max_streams: int = 6
+    relay_max_streams: int = 12
     relay_max_queue_chunks: int = 16
     relay_first_byte_timeout_sec: float = 30.0
     relay_max_stream_sec: float = 120.0
@@ -86,7 +86,7 @@ class Settings:
             debug_docs=os.environ.get("BRIDGE_DEBUG_DOCS", "0") in ("1", "true", "yes"),
             location_max_age_hours=float(os.environ.get("LOCATION_MAX_AGE_HOURS", "24.0")),
             location_stale_sec=float(os.environ.get("LOCATION_STALE_SEC", "10800.0")),
-            relay_max_streams=int(os.environ.get("BRIDGE_RELAY_MAX_STREAMS", "6")),
+            relay_max_streams=int(os.environ.get("BRIDGE_RELAY_MAX_STREAMS", "12")),
             relay_max_queue_chunks=int(os.environ.get("BRIDGE_RELAY_MAX_QUEUE_CHUNKS", "16")),
             relay_first_byte_timeout_sec=float(os.environ.get("BRIDGE_RELAY_FIRST_BYTE_TIMEOUT_SEC", "30.0")),
             relay_max_stream_sec=float(os.environ.get("BRIDGE_RELAY_MAX_STREAM_SEC", "120.0")),

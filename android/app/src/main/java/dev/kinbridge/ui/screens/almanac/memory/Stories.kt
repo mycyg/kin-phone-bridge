@@ -44,11 +44,11 @@ internal fun MemorySheet(name: String, under: String?, modifier: Modifier = Modi
 /** What took more than one talk. Each opens as a thread; it can be renamed, rewritten, and two that are one can be joined. */
 @Composable
 internal fun Stories(
-    threads: ImmutableList<EventThread>, asked: String, link: LinkState, now: Long, vm: KinViewModel, talk: (String) -> Unit, modifier: Modifier = Modifier,
+    threads: ImmutableList<EventThread>, hasMore: Boolean, refresh: Int, asked: String, link: LinkState, now: Long, vm: KinViewModel, talk: (String) -> Unit, modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     // Nothing yet is not nothing at all: they are read when one comes, and once more when one looks for something else.
-    val reading = rememberReading(asked, vm, isThere = asked.isEmpty() && threads.isNotEmpty()) { vm.memories.readThreads(asked) }
+    val reading = rememberReading(asked to refresh, vm, isThere = false) { vm.memories.readThreads(asked) }
     // While she cannot be asked, that is said once, by what stands above.
     if (threads.isEmpty() && link != LinkState.ONLINE) return
     MemorySheet("事件脉络", null, modifier) {
@@ -58,6 +58,7 @@ internal fun Stories(
                 Story(thread, threads, open == thread.ref.raw, { open = if (open == thread.ref.raw) null else thread.ref.raw }, now, vm, talk)
             }
         }
+        if (hasMore) dev.kinbridge.ui.glass.LivingGlassButton("加载更早", { vm.memories.olderThreads() })
         if (threads.isEmpty()) Missing(reading, link, 3) {
             Words(if (asked.isEmpty()) "暂无持续跟进的事件" else "未找到相关事件", Modifier.padding(6.dp, 8.dp), quiet, glassColors.ink2)
         }

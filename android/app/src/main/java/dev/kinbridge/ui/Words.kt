@@ -1047,7 +1047,7 @@ object Words {
     internal val basisWords = mapOf("direct" to "亲口所说", "explicit" to "亲口所说", "observed" to "观察所得", "inferred" to "推测得出", "internal_thought" to "自我思考",
         "imagined" to "梦境内容", "documented" to "已有记录", "log" to "已有记录", "studio" to "工作室记录", "design" to "讨论设计时提到", "manual" to "手动记录", "owner_edited" to "你编辑过")
     /** 会收起来三条，合起来两条: what the night would do with her memories, or without 会 what it did. */
-    fun nightSays(plan: TidyUp): String = tidied(plan.letGo.size, plan.merged.size, plan.ran)
+    fun nightSays(plan: TidyUp): String = tidied(if (plan.ran) plan.letGo.size else plan.archiveTotal, plan.merged.size, plan.ran)
     private fun tidied(away: Int, joined: Int, ran: Boolean): String {
         val steps = listOfNotNull(counted("归档", away, "条"), counted("合并", joined, "条"))
         return if (steps.isNotEmpty()) (if (ran) "" else "预计") + steps.joinToString("，") else if (ran) "整理完成，暂无需要归档的记忆" else "暂无需要整理的记忆"

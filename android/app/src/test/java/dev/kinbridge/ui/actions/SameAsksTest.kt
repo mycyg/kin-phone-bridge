@@ -121,7 +121,7 @@ class SameAsksTest {
         "hush a memory" to MemoryRequests.act(memory, MemoryRequests.Act.HUSH),
         "unhush a memory" to MemoryRequests.act(memory, MemoryRequests.Act.UNHUSH),
         "forget a memory" to MemoryRequests.act(memory, MemoryRequests.Act.FORGET),
-        "what the night would do" to MemoryRequests.tidyPreview,
+        "what the night would do" to MemoryRequests.tidyPreview(),
         "tidy up" to MemoryRequests.tidyUp,
         "bring one back" to MemoryRequests.bringBack(Ref("arch_1")),
         "wechat stories" to MemoryRequests.wechat(),

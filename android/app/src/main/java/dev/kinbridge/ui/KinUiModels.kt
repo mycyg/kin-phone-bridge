@@ -519,6 +519,9 @@ enum class TraitState { SETTLED, FORMING, UNSURE }
     val wechatLink: WeChatLink? = null,
     val elsewhere: ImmutableList<ElsewhereTurn> = persistentListOf(),
     val tidyUp: TidyUp? = null,
+    val nextThreads: Int? = null,
+    val nextWeChat: Int? = null,
+    val refresh: Int = 0,
 )
 /** [from] is who said it, or what it rests on when nobody did: 梦里的, 她猜的. */
 @Immutable data class Memory(
@@ -546,7 +549,8 @@ enum class WeChatState { ONGOING, WAITING, SETTLED, AWAY }
 enum class TidyReason { EXPIRED, SAME, ALIKE }
 @Immutable data class TidyItem(val ref: Ref, val text: String, val why: TidyReason?, val back: Ref? = null, val archivedAt: Long? = null)
 /** What tonight's tidying would do, before anything is done. Once it [ran], [letGo] is what was put away: each has a [TidyItem.back]. */
-@Immutable data class TidyUp(val looked: Int, val letGo: ImmutableList<TidyItem>, val merged: ImmutableList<String>, val ran: Boolean = false)
+@Immutable data class TidyUp(val looked: Int, val letGo: ImmutableList<TidyItem>, val merged: ImmutableList<String>, val ran: Boolean = false,
+    val archiveTotal: Int = letGo.size, val hasMore: Boolean = false, val nextOffset: Int = letGo.size)
 
 /** What she had in mind when she wrote one answer: what she used for it, and what came to mind beside it. */
 enum class RecallTier { USED, BESIDE }

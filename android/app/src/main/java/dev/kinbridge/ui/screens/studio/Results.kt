@@ -212,7 +212,7 @@ private fun Original(task: WorkTask, room: Room?, run: Ref, vm: KinViewModel) {
             output == null -> if (isRead) Again({ tries++ }) else Waiting(lines = 3)
             output.isBlank() -> Hint("暂无输出")
             else -> {
-                CodeWell(output.trimEnd(), wraps = true)
+                dev.kinbridge.ui.screens.ProgressiveText(output) { CodeWell(it, wraps = true) }
                 if (room.outputNext != null) LivingGlassButton("加载更多", { vm.tasks.moreOutput(task) })
             }
         }

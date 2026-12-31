@@ -406,7 +406,7 @@ private val decisions = mapOf("allow" to DecisionAnswer.YES, "deny" to DecisionA
 internal fun WorkState.roomRequest(id: String): Ask {
     val known = tasks.find { it.ref.raw == id }
     val seq = room?.takeIf { it.task.raw == id && (known == null || known.generation == it.generation) }?.lastSeq
-    return StudioRequests.room(id, seq, seq?.let { 50 })
+    return StudioRequests.room(id, seq, limit = if (seq == null) 40 else 50)
 }
 
 internal fun WorkTask.pollRoom() = running && !away

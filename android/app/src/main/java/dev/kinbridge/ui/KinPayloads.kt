@@ -754,10 +754,14 @@ private fun JsonObject.parseMemory(zone: ZoneId): Memory? {
     val text = prose(zone, "text", "content") ?: return null
     return Memory(ref("id", "memoryId") ?: Ref(text), text, time(zone, "at"), name("who") ?: oneOf(Words.basisWords, "basis"), flag("memorable"), flag("quiet"), ref("kind"))
 }
-internal fun JsonObject.parseFound(zone: ZoneId): ImmutableList<Memory> = rows("memories", "hits", "items", "results").mapNotNull { it.parseMemory(zone) }.fixed()
+internal fun JsonObject.parseFound(zone: ZoneId): ImmutableList<Memory> = rows("memories", "hits", "items", "results").mapNotNull {
+    val text = it.str("text", "content").orEmpty()
+    if (text.startsWith("Fetched http", true) || text.contains("External web content follows", true)) null else it.parseMemory(zone)
+}.fixed()
 
 internal fun JsonObject.parseTopics(zone: ZoneId): ImmutableList<Topic> = rows("topics", "items").mapNotNull { row ->
     val title = row.human("title", "name") ?: return@mapNotNull null
+    if (title.trim().lowercase() in setOf("topic", "message", "bash")) return@mapNotNull null
     Topic(row.ref("id") ?: Ref(title), title, row.int("count"), row.time(zone, "updatedAt"))
 }.fixed()
 
@@ -809,9 +813,12 @@ internal fun JsonObject.restoredMemory() = str("ok") != "false" && field("restor
 
 internal fun JsonObject.parseTidyUp(zone: ZoneId): TidyUp? {
     val looked = int("examined") ?: return null
-    return TidyUp(looked, rows("archiveProposed").mapNotNull { row ->
+    val entries = rows("archiveProposed")
+    return TidyUp(looked, entries.mapNotNull { row ->
         row.prose(zone, "content", "text")?.let { TidyItem(row.ref("originalId", "id") ?: Ref(it), it, row.oneOf(tidyReasons, "reason"), row.ref("archiveId"), row.time(zone, "archivedAt")) }
-    }.fixed(), rows("synthesisProposed").mapNotNull { it.prose(zone, "content", "text") }.fixed(), ran = field("archived", "synthesized") != null)
+    }.fixed(), rows("synthesisProposed").mapNotNull { it.prose(zone, "content", "text") }.fixed(), ran = field("archived", "synthesized") != null,
+        archiveTotal = int("archiveTotal") ?: entries.size, hasMore = flag("hasMore") && entries.isNotEmpty(),
+        nextOffset = (int("offset") ?: 0) + entries.size)
 }
 
 private val recallTiers = mapOf("direct" to RecallTier.USED, "window" to RecallTier.BESIDE)

@@ -38,8 +38,8 @@ internal object StudioRequests {
         put("claudeCnDesensitize", on)
         known("expectedConfigVersion", setup.int("configVersion"))
     }
-    fun room(workId: String, sinceSeq: Int? = null, limit: Int? = null) =
-        reads("work/room", "id" to workId, "sinceSeq" to sinceSeq?.toString(), "limit" to limit?.toString())
+    fun room(workId: String, sinceSeq: Int? = null, limit: Int = 40) =
+        reads("work/room", "id" to workId, "sinceSeq" to sinceSeq?.toString(), "limit" to limit.toString())
     fun points(task: Ref, compare: Ref? = null) = reads("steward/checkpoints", "workId" to task.raw, "tree" to compare?.raw)
     fun goal(task: Ref) = reads("steward/goal", "workId" to task.raw)
     fun recipes(task: Ref) = reads("skills/recipes", "workId" to task.raw)

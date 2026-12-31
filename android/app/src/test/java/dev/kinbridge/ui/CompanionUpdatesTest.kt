@@ -16,7 +16,7 @@ class CompanionUpdatesTest {
     private fun KinUiState.poll(json: String) = withSection("work/room", payload(json), 0, work.roomRequest("w").query)
 
     @Test fun pollTracksRawCursorAndUpdatesTheTaskWithoutAnotherListRead() {
-        assertEquals(mapOf("id" to "w"), initial.work.roomRequest("w").query)
+        assertEquals(mapOf("id" to "w", "limit" to "40"), initial.work.roomRequest("w").query)
         val first = initial.poll("""{"events":[{"seq":5,"text":"开始了"},{"seq":6,"retracted":true}]}""")
         assertEquals(mapOf("id" to "w","sinceSeq" to "6","limit" to "50"), first.work.roomRequest("w").query)
         val next = first.poll("""{"task":{"state":"running","configVersion":4,"generation":1,
@@ -37,7 +37,7 @@ class CompanionUpdatesTest {
         val restarted = empty.poll("""{"task":{"generation":2},"events":[]}""")
         assertEquals(2, restarted.work.tasks.single().generation)
         assertTrue(restarted.work.room!!.events.isEmpty())
-        assertEquals(mapOf("id" to "w"), restarted.work.roomRequest("w").query)
+        assertEquals(mapOf("id" to "w", "limit" to "40"), restarted.work.roomRequest("w").query)
         assertNull(empty.poll("""{"reset":true}""").work.roomRequest("w").query["sinceSeq"])
     }
 
@@ -134,7 +134,7 @@ class CompanionUpdatesTest {
         assertEquals(listOf(1L, 2L, 3L), done.work.room!!.events.map { it.seq })
         val reset = payload("""{"workId":"w","generation":2,"task":{"state":"running"},"events":[]}""")
         val new = done.withSection("work/room", reset, 0, last.query)
-        assertEquals(mapOf("id" to "w"), new.work.nextRoomPage("w", last, reset)!!.query)
+        assertEquals(mapOf("id" to "w", "limit" to "40"), new.work.nextRoomPage("w", last, reset)!!.query)
         assertEquals(new, new.withSection("work/room", end, 0, last.query))
     }
 

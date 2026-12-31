@@ -78,7 +78,17 @@ class MemoryActions internal constructor(private val desk: Desk) {
             memory(state) { it.copy(threads = it.threads.filterNot { old -> old.ref == one.ref }.toImmutableList()) }
         })
 
-    fun previewTidyUp() = desk.read(MemoryRequests.tidyPreview)
+    fun previewTidyUp() = desk.read(MemoryRequests.tidyPreview())
+    fun loadMoreTidyUp() = desk.state.memory.tidyUp?.takeIf { it.hasMore }?.let {
+        desk.read(MemoryRequests.tidyPreview(it.nextOffset))
+    }
+    private fun next(ask: Ask, offset: Int?) = offset?.let {
+        desk.read(ask.copy(query = ask.query + ("offset" to it.toString())))
+    }
+    fun olderThreads() = next(threadsInSight, desk.state.memory.nextThreads)
+    fun moreWeChat() = next(wechatInSight, desk.state.memory.nextWeChat)
+    fun readWeChatStatus() = desk.read(MemoryRequests.wechatStatus)
+    fun readElsewhere() = desk.read(reads("elsewhere"))
     /** Takes a while: [Slow.TIDY_MEMORY]. Afterwards [MemoryState.tidyUp] holds what was put away, each to be brought back. */
     fun tidyUp() = desk.act(Deed(Slow.TIDY_MEMORY, MemoryRequests.tidyUp, again, learn = { state, answer -> state.withSection("memory/sleep/run", answer, desk.now, zone = desk.zone) },
         says = Words::nightTidied))

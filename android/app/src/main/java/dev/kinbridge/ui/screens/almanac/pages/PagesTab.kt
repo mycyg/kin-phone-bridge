@@ -212,14 +212,10 @@ private fun LazyListScope.stickers(
             if (wanted.isNotEmpty()) RoundKey(GlassIcons.Close, "取消", { search("") })
         }
     }
-    if (shown.isNotEmpty()) item(StickersKey, StickersKey) {
-        Column(Modifier.animateItem().arrives(2).fillMaxWidth().panel(PaperCorner).padding(12.dp), Arrangement.spacedBy(8.dp)) {
-            shown.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { leaf -> PaperLeaf(leaf, now, places.of(leaf.key), { ways.onShelf(leaf) }, { open(leaf) }, Modifier.weight(1f)) }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
+    itemsIndexed(shown.chunked(2), { i, _ -> StickersKey + i }, { _, _ -> StickersKey }) { _, pair ->
+        Row(Modifier.animateItem().fillMaxWidth().panel(PaperCorner).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { leaf -> PaperLeaf(leaf, now, places.of(leaf.key), { ways.onShelf(leaf) }, { open(leaf) }, Modifier.weight(1f)) }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -228,17 +224,15 @@ private fun LazyListScope.stickers(
 private suspend fun LazyListState.bringIntoView(key: String, shown: List<Leaf>, kind: PageKind?) {
     val rows = if (kind == PageKind.STICKER) emptyList() else rowsOf(shown)
     val row = rows.firstOrNull { row -> row.leaves.any { it.key == key } }
-    val item = row?.key ?: StickersKey
+    val pair = shown.indexOfFirst { it.key == key } / 2
+    val item = row?.key ?: StickersKey + pair
     val end = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
     val lies = layoutInfo.visibleItemsInfo.firstOrNull { it.key == item }
     val above = layoutInfo.viewportSize.height / 6
     if (row != null) {
         if (lies == null || lies.offset < 0 || lies.offset + lies.size > end) scrollToItem(layoutInfo.totalItemsCount - rows.size + rows.indexOf(row), -above)
-    } else if (lies != null) {
-        // All stickers are one sheet, two in a line.
-        val line = lies.size / ((shown.size + 1) / 2).coerceAtLeast(1)
-        val top = line * (shown.indexOfFirst { it.key == key } / 2)
-        if (lies.offset + top < 0 || lies.offset + top + line > end) scrollToItem(lies.index, top - above)
+    } else if (kind == PageKind.STICKER && (lies == null || lies.offset < 0 || lies.offset + lies.size > end)) {
+        scrollToItem((layoutInfo.totalItemsCount - (shown.size + 1) / 2 + pair).coerceAtLeast(0), -above)
     }
 }
 

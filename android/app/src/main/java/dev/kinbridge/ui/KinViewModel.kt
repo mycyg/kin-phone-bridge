@@ -378,11 +378,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
                         try { fetch(ShelfRequests.explore) } catch (e: RelayException.HttpError) { if (e.code != 404 || live.isFailure) throw e }
                     }
                 }
-                AlmanacTab.MEMORIES -> {
-                    memories.readThreads()
-                    memories.readWeChat()
-                    load("memories/topics", "wechat-archive/status", "memory/sleep/preview", "elsewhere")
-                }
+                AlmanacTab.MEMORIES -> mutable.update { it.copy(memory = it.memory.copy(refresh = it.memory.refresh + 1)) }
                 AlmanacTab.PEOPLE -> {
                     // The cards come after the people they belong to: the old page adds a stranger for each card it has no person for.
                     runAction(Doing.READ) {
@@ -831,7 +827,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         work { copy(loadingOlderRoom = true) }
         runAction(Doing.READ) {
             try {
-                val room = payload(sync.loadOlderStudioRoom(id, before).getOrThrow())
+                val room = payload(sync.loadOlderStudioRoom(id, before, limit = 40).getOrThrow())
                 if (studio.selectedTaskId == id) mutable.update { it.withOlderRoom(id, room) }
             } finally {
                 if (studio.selectedTaskId == id) work { copy(loadingOlderRoom = false) }

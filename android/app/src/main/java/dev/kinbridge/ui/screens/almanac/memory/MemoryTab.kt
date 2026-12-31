@@ -106,10 +106,17 @@ internal fun MemoryTab(state: KinUiState, vm: KinViewModel) {
         asked = wanted
     }
     val link = state.connectivity.linkState
-    val recall = rememberRecall(asked, vm)
-    val wechat = rememberReading(filter to asked, vm, isThere = filter == null && asked.isEmpty() && memory.wechat.isNotEmpty()) {
-        vm.memories.readWeChat(filter, asked)
+    LaunchedEffect(place, memory.refresh) {
+        when (place) {
+            Place.KEPT -> vm.memories.readTopics()
+            Place.WECHAT -> vm.memories.readWeChatStatus()
+            Place.ELSEWHERE -> vm.memories.readElsewhere()
+        }
     }
+    val recall = if (place == Place.KEPT) rememberRecall(asked, vm, memory.refresh) else null
+    val wechat = if (place == Place.WECHAT) rememberReading(Triple(filter, asked, memory.refresh), vm, isThere = false) {
+        vm.memories.readWeChat(filter, asked)
+    } else null
     val talk: (String) -> Unit = { vm.talk(aboutThis(it)) }
     val key = when {
         place == Place.WECHAT -> FieldKey(filter?.word ?: "全部") {
@@ -126,7 +133,7 @@ internal fun MemoryTab(state: KinUiState, vm: KinViewModel) {
         PageBody(scroll = rememberScrollState(), gap = 10.dp) {
             SearchField(
                 words, { words = it }, { asked = words.text.trim(); focus.clearFocus() }, { lookFor("") },
-                isLooking = if (place == Place.WECHAT) wechat.isBusy && asked.isNotEmpty() else recall.isLookingFor(asked),
+                isLooking = if (place == Place.WECHAT) wechat?.isBusy == true && asked.isNotEmpty() else recall?.isLookingFor(asked) == true,
                 isLanding = flight.word != null, key = key, onPlaced = { flight.field = it }, modifier = Modifier.arrives(0),
             )
             LivingGlassSegmented(Place.entries.map { it.label }, place.ordinal, { place = Place.entries[it] }, Modifier.arrives(1).panel(24.dp))
@@ -134,20 +141,20 @@ internal fun MemoryTab(state: KinUiState, vm: KinViewModel) {
             Box(Modifier.arrives(2).fillMaxWidth().panel().animateContentSize(grows).padding(8.dp, 6.dp, 4.dp, 8.dp)) {
                 when (place) {
                     Place.KEPT -> Kept(
-                        memory.found, memory.topics, asked, recall, link, now, vm, talk, flight,
+                        memory.found, memory.topics, asked, requireNotNull(recall), link, now, vm, talk, flight,
                         toWeChat = { place = Place.WECHAT }.takeIf { memory.wechat.any { it.speaksOf(asked) } },
                     ) { topic, from, size -> flight.go(topic.title, from, size); lookFor(topic.title); focus.clearFocus() }
                     Place.WECHAT -> {
                         val isReading = Slow.SYNC_WECHAT in state.busy || memory.wechatLink?.busy == true
-                        WeChatPart(memory.wechat, filter, asked, wechat, memory.wechatLink, isReading, link, now, vm, talk)
+                        WeChatPart(memory.wechat, memory.nextWeChat != null, filter, asked, requireNotNull(wechat), memory.wechatLink, isReading, link, now, vm, talk)
                     }
                     Place.ELSEWHERE -> ElsewherePart(memory.elsewhere, asked, link, now, talk)
                 }
             }
             // Beside what was said elsewhere the stories would only be in the way of the thumb.
             if (place == Place.KEPT) {
-                Stories(memory.threads, asked, link, now, vm, talk, Modifier.arrives(3))
-                Night(memory.tidyUp, Slow.TIDY_MEMORY in state.busy, link, vm, Modifier.arrives(4))
+                Stories(memory.threads, memory.nextThreads != null, memory.refresh, asked, link, now, vm, talk, Modifier.arrives(3))
+                Night(memory.tidyUp, memory.refresh, Slow.TIDY_MEMORY in state.busy, link, vm, Modifier.arrives(4))
             }
         }
         flight.word?.let { FlyingWord(it, flight) }
@@ -209,9 +216,9 @@ internal class Recall(answered: String) {
 
 /** Looks for [asked]; when the whole says nothing to her, for what it is made of. */
 @Composable
-private fun rememberRecall(asked: String, vm: KinViewModel): Recall {
+private fun rememberRecall(asked: String, vm: KinViewModel, refresh: Int): Recall {
     val recall = remember { Recall(vm.state.value.almanac.recallQuery) }
-    LaunchedEffect(asked, recall.turn) {
+    LaunchedEffect(asked, recall.turn, refresh) {
         if (asked.isEmpty()) {
             if (recall.answered.isNotEmpty()) vm.memories.search("")
             recall.isLost = false

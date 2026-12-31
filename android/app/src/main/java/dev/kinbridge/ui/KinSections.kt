@@ -258,18 +258,37 @@ private fun KinUiState.withModels(
         "traits" -> shelf { copy(traits = data.parseTraits(zone), hunches = data.parseHunches(zone)) }
         "recall" -> if (query["query"] == almanac.recallQuery) memory { copy(found = data.parseFound(zone)) } else this
         "memories/topics" -> memory { copy(topics = data.parseTopics(zone)) }
-        "memories/events" -> memory { copy(threads = data.parseThreads(zone)) }
+        "memories/events" -> memory {
+            val offset = query["offset"]?.toIntOrNull() ?: 0
+            if (offset > 0 && offset != nextThreads) return@memory this
+            val page = data.parseThreads(zone)
+            copy(threads = if (offset == 0) page else (threads + page).distinctBy { it.ref }.toImmutableList(),
+                nextThreads = (data.int("nextOffset") ?: offset + page.size).takeIf { data.flag("hasMore") && it > offset })
+        }
         "memories/event" -> memory {
             val told = data.parseThreads(zone)
             copy(threads = (threads.map { old -> told.find { it.ref == old.ref } ?: old } + told.filter { new -> threads.none { it.ref == new.ref } }).toImmutableList())
         }
-        "wechat-archive/events" -> memory { copy(wechat = data.parseWeChatEvents(zone)) }
+        "wechat-archive/events" -> memory {
+            val offset = query["offset"]?.toIntOrNull() ?: 0
+            if (offset > 0 && offset != nextWeChat) return@memory this
+            val page = data.parseWeChatEvents(zone)
+            copy(wechat = if (offset == 0) page else (wechat + page).distinctBy { it.ref }.toImmutableList(),
+                nextWeChat = (data.int("nextOffset") ?: offset + page.size).takeIf { data.flag("hasMore") && it > offset })
+        }
         "wechat-archive/event" -> memory {
             val told = data.parseWeChatEvents(zone)
             copy(wechat = (wechat.map { old -> told.find { it.ref == old.ref } ?: old } + told.filter { new -> wechat.none { it.ref == new.ref } }).toImmutableList())
         }
         "wechat-archive/status" -> memory { copy(wechatLink = data.parseWeChatLink(zone)) }
-        "memory/sleep", "memory/sleep/preview", "memory/sleep/run" -> memory { copy(tidyUp = data.section("sleep").parseTidyUp(zone) ?: tidyUp) }
+        "memory/sleep", "memory/sleep/preview", "memory/sleep/run" -> memory {
+            val page = data.section("sleep").parseTidyUp(zone) ?: return@memory this
+            val offset = query["offset"]?.toIntOrNull() ?: 0
+            val old = tidyUp
+            if (offset == 0) copy(tidyUp = page)
+            else if (old == null || old.ran || old.nextOffset != offset) this
+            else copy(tidyUp = page.copy(letGo = (old.letGo + page.letGo).distinctBy { it.ref }.toImmutableList(), merged = old.merged))
+        }
         "elsewhere" -> memory { copy(elsewhere = data.parseElsewhere(zone)) }
         "people" -> copy(people = data.parsePeoplePage(people, zone))
         "contact" -> copy(people = data.parseContact(people, nowMs, zone))

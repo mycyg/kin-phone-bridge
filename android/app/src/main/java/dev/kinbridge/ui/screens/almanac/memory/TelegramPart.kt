@@ -72,7 +72,7 @@ internal fun WeChatEvent.speaksOf(asked: String): Boolean = litRanges("$title，
 /** What happened on 微信: with whom, how far it came. */
 @Composable
 internal fun WeChatPart(
-    events: ImmutableList<WeChatEvent>, filter: WeChatState?, asked: String, reading: Reading, archive: WeChatLink?, isLooking: Boolean, link: LinkState,
+    events: ImmutableList<WeChatEvent>, hasMore: Boolean, filter: WeChatState?, asked: String, reading: Reading, archive: WeChatLink?, isLooking: Boolean, link: LinkState,
     now: Long, vm: KinViewModel, talk: (String) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
@@ -88,6 +88,7 @@ internal fun WeChatPart(
         if (shown.isEmpty()) Missing(reading, link, 4) {
             Empty(if (asked.isNotEmpty()) "微信里没人说起「$asked」。" else if (filter == null) "微信里还没有值得记的事。" else "这里还是空的。")
         }
+        if (hasMore) LivingGlassButton("加载更多", { vm.memories.moreWeChat() })
         if (archive != null) Watching(archive, isLooking, now, vm)
     }
 }
@@ -150,7 +151,7 @@ private fun EventRow(event: WeChatEvent, all: List<WeChatEvent>, isOpen: Boolean
             }
         },
     ) {
-        val reading = rememberReading(event.ref, vm, isThere = whole.notes.isNotEmpty()) { vm.memories.readWeChatEvent(event.ref) }
+        val reading = rememberReading(event.ref, vm, isThere = false) { vm.memories.readWeChatEvent(event.ref) }
         fun append(note: String) {
             if (saving) return
             pending = note
