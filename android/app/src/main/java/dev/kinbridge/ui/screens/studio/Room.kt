@@ -104,7 +104,7 @@ internal fun RoomPane(
 
     val seatsMenu = { seat: Seat ->
         seatMenu(
-            task, seat, now, vm.state.value.work.crew?.veiled, { talk.address(seat.helper.ref.takeUnless { seat.leads }) }, { deeds.setTier(task, seat, it) }, deeds::veil,
+            task, seat, now, { talk.address(seat.helper.ref.takeUnless { seat.leads }) }, { deeds.setTier(task, seat, it) },
             { seat.busy?.let { desk.halt(task, it) } },
         ) {
             talk.address(null)

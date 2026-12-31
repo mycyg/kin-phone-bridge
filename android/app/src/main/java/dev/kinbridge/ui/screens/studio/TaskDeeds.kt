@@ -81,13 +81,6 @@ internal class TaskDeeds(private val vm: KinViewModel, private val notices: Toas
         }
     }
 
-    /** This setting applies to Claude across tasks, so it says what holds from now on, and can be taken back. */
-    fun veil(on: Boolean) {
-        sayOnce(vm.tasks.veil(on), { vm.state.value.work.crew?.veiled == on }) {
-            notices.offer(if (on) "发给 Claude 之前，先遮掉私密的内容" else "Claude 的隐私设置已更新") { vm.tasks.veil(!on) }
-        }
-    }
-
     fun forgetRules(task: WorkTask) {
         sayOnce(vm.tasks.clearRules(known(task) ?: return), { known(task)?.rules?.isEmpty() == true }) { notices.show("收回了，下次再碰到会先问你") }
     }

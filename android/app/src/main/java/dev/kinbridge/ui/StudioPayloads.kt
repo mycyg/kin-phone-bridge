@@ -1,5 +1,7 @@
 package dev.kinbridge.ui
 
+import dev.kinbridge.ui.actions.Ask
+import dev.kinbridge.ui.actions.StudioRequests
 import kotlinx.collections.immutable.*
 import kotlinx.serialization.json.*
 import java.time.ZoneId
@@ -84,7 +86,7 @@ internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): Stu
     val taskId = old.selectedTaskId ?: return old
     val meta = old.tasks.find { it.id == taskId }
     val generation = task.int("generation") ?: old.generation ?: meta?.generation
-    val changed = old.generation != null && generation != old.generation
+    val changed = room.flag("reset") || old.generation != null && generation != old.generation
     if (older && changed) return old
     val unsealed = ((if (changed) emptySet() else old.unsealedBatches) +
         room.strings("unsealedBatches", "unsealed")).toImmutableSet()
@@ -140,7 +142,14 @@ internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): Stu
     return old.copy(
         generation = generation, roomTainted = tainted,
         tasks = old.tasks.map {
-            if (it.id != taskId) it else it.copy(tainted = tainted, highRisk = risky, taskScopeAllowed = scopeAllowed, approvals = approvals,
+            if (it.id != taskId) it else it.copy(state = task.str("state", "status") ?: it.state,
+                group = when {
+                    task.flag("archived") || task.field("archivedAt") != null || task.str("state", "status") == "archived" -> StudioGroup.ARCHIVED
+                    task.oneOf(taskStates, "state", "status")?.let { state -> state != TaskState.RUNNING } == true -> StudioGroup.DONE
+                    approvals.isNotEmpty() || questions.isNotEmpty() -> StudioGroup.WAITING
+                    task.field("state", "status") != null -> StudioGroup.RUNNING
+                    else -> it.group
+                }, tainted = tainted, highRisk = risky, taskScopeAllowed = scopeAllowed, approvals = approvals,
                 generation = generation, seatRev = seatRev, questions = questions, results = if (results.isNotEmpty() || changed) results else it.results)
         }.toImmutableList(),
         seatRev = seatRev,
@@ -169,7 +178,7 @@ private fun JsonObject.helpers(vararg keys: String) = keys.flatMap { key -> (fie
 
 internal val tiers = mapOf("human-approve" to Tier.ASK_YOU, "kin-approve" to Tier.ASK_KIN, "auto" to Tier.FREE_HERE, "yolo" to Tier.FREE)
 private val taskStates = mapOf("running" to TaskState.RUNNING, "done" to TaskState.DONE, "completed" to TaskState.DONE, "stopped" to TaskState.STOPPED,
-    "cancelled" to TaskState.STOPPED, "failed" to TaskState.FAILED, "interrupted" to TaskState.CUT_OFF)
+    "archived" to TaskState.DONE, "cancelled" to TaskState.STOPPED, "failed" to TaskState.FAILED, "interrupted" to TaskState.CUT_OFF)
 
 /** What the host lets one see of a request is not always enough to repeat it safely: these stay with a single yes. */
 private val dangerous = listOf(
@@ -291,14 +300,14 @@ private fun JsonObject.parseTask(quotas: Map<String, Quota>, zone: ZoneId, allCo
     val round = rows("blindBatches").lastOrNull { (it.int("generation") ?: int("generation")) == int("generation") && (!it.flag("sealed") || it.str("batchId") in opened) }?.str("batchId")
     val blind = (field("blind") as? JsonObject)?.let { row -> row.int("total")?.let { BlindBatch(ref, it, row.int("completed") ?: 0, true) } }
 
-    val seated = rows("seatStates").associateBy { it.str("specialistId") }
+    val seated = rows("seatStates", "seats").associateBy { it.str("specialistId", "id") }
     val team = (helpers("allowedSpecialists", "spokenSpecialists") + seated.keys.mapNotNull(::helper) + busy.map { it.helper }).distinctBy { it.name }.filterNot { it.isKin }
     val kin = if (flag("swarm") || flag("team")) listOf(Seat(kinHelper, leads = true)) else emptyList()
     val seats = team.map { one -> Seat(one, tier = seated[one.ref.raw]?.oneOf(tiers, "mode"), quota = quotas[one.ref.raw], busy = busy.find { it.helper == one },
         rev = seated[one.ref.raw]?.int("seatRev") ?: 0) }
     return WorkTask(
         ref, if (confidential) Words.confidential else Words.taskName(label, flag("creation")), state,
-        away = field("archivedAt") != null || flag("archived"), confidential = confidential, takenBack = label == Words.takenBack,
+        away = str("state", "status")?.lowercase() == "archived" || field("archivedAt") != null || flag("archived"), confidential = confidential, takenBack = label == Words.takenBack,
         since = time(zone, "started"), ended = ended,
         measure = if (running && !confidential) measure(blind, batches.find { it.sealed }, runs) else null,
         helpers = team.toImmutableList(), seats = (kin + seats).toImmutableList(), busy = busy.toImmutableList(),
@@ -387,11 +396,58 @@ private val answerEnds = mapOf("ok" to AnswerEnd.IN, "failed" to AnswerEnd.FAILE
 private val stances = mapOf("agree" to Stance.AGREE, "diverge" to Stance.DIFFER, "unique" to Stance.ALONE, "open" to Stance.OPEN)
 private val decisions = mapOf("allow" to DecisionAnswer.YES, "deny" to DecisionAnswer.NO, "escalate" to DecisionAnswer.ASKED_YOU)
 
+internal fun WorkState.roomRequest(id: String): Ask {
+    val known = tasks.find { it.ref.raw == id }
+    val seq = room?.takeIf { it.task.raw == id && (known == null || known.generation == it.generation) }?.lastSeq
+    return StudioRequests.room(id, seq, seq?.let { 50 })
+}
+
+internal fun WorkTask.pollRoom() = running && !away
+
+internal fun WorkState.readRoom(id: String, data: JsonObject, zone: ZoneId, incremental: Boolean): WorkState {
+    val envelope = data.section("room")
+    val row = envelope.obj("task")
+    val ref = Ref(id)
+    val previous = tasks.find { it.ref == ref }
+    val old = room?.takeIf { it.task == ref } ?: Room(ref, previous?.generation)
+    val generation = row.int("generation") ?: envelope.int("generation") ?: previous?.generation ?: old.generation
+    val reset = envelope.flag("reset") || old.generation != null && generation != old.generation
+    val live = if (row.isEmpty()) previous else {
+        val fresh = (row + buildJsonObject { put("id", id); generation?.let { put("generation", it) } })
+            .parseTask(quotas, zone, data.isTainted() || previous?.confidential == true)!!
+        if (previous == null || fresh.confidential) fresh else fresh.copy(
+            title = if (row.field("label", "title", "name") == null) previous.title else fresh.title,
+            state = if (row.field("state", "status", "ended") == null && !reset) previous.state else fresh.state,
+            away = if (row.keys.none { it in setOf("archived", "archivedAt", "state", "status") }) previous.away else fresh.away,
+            busy = if (!reset && fresh.running && row.field("runs", "activeRuns", "workers") == null) previous.busy else fresh.busy,
+            progress = if (!reset && fresh.running && "progress" !in row) previous.progress else fresh.progress,
+            measure = if (!reset && fresh.running) fresh.measure ?: previous.measure else fresh.measure,
+            together = if ("swarm" in row) fresh.together else previous.together,
+            configVersion = fresh.configVersion ?: previous.configVersion,
+            since = fresh.since ?: previous.since, where = fresh.where ?: previous.where,
+            seats = if (!reset && row.field("seatStates", "seats") == null) previous.seats else
+                (previous.seats.filter { it.leads && !fresh.together && "swarm" !in row } + fresh.seats).toImmutableList(),
+            helpers = fresh.helpers.ifEmpty { previous.helpers }.toImmutableList(),
+            approvals = if (!reset && row.field("pendingApprovals", "approvals", "asks", "waiting", "pendingApproval") == null) previous.approvals else fresh.approvals,
+            questions = if (!reset && row.field("pendingQuestions", "questions", "asks") == null) previous.questions else fresh.questions,
+            batches = if (!reset && "blindBatches" !in row) previous.batches else fresh.batches,
+            files = if (!reset && "files" !in row) previous.files else fresh.files,
+            rules = if (!reset && "allowRules" !in row) previous.rules else fresh.rules,
+        )
+    }
+    val parsed = data.parseRoom(old, live, zone)
+    // Count even filtered or retracted events. Cached tails and older pages never advance this cursor.
+    val last = envelope.rows("events", "messages", "items", "tail").maxOfOrNull { it.section("payload").int("seq", "sessionSeq") ?: 0 }
+    val cursor = if (incremental && reset) null else maxOf(if (incremental) old.lastSeq ?: 0 else 0, last ?: envelope.int("lastSeq") ?: 0)
+    val updated = if (live == null || live === previous) tasks else (tasks.filterNot { it.ref == ref } + live).sortedBy { it.group }.toImmutableList()
+    return copy(tasks = updated, room = parsed.copy(lastSeq = cursor)).started().withRules()
+}
+
 internal fun JsonObject.parseRoom(old: Room, task: WorkTask?, zone: ZoneId, older: Boolean = false): Room {
     val room = section("room")
-    val generation = room.int("generation") ?: old.generation
+    val generation = room.obj("task").int("generation") ?: room.int("generation") ?: task?.generation ?: old.generation
     if (task?.confidential == true || isTainted() || room.isTainted()) return Room(old.task, generation)
-    val changed = old.generation != null && generation != old.generation
+    val changed = room.flag("reset") || old.generation != null && generation != old.generation
     if (changed && older) return old
     val base = if (changed) Room(old.task) else old
     val opened = base.opened + room.openedBatches().map(::Ref) + task?.batches.orEmpty().filterNot { it.sealed }.map { it.ref }
@@ -461,7 +517,7 @@ internal fun WorkState.withOpened(task: String, batch: String): WorkState = copy
     tasks = tasks.map { one ->
         if (one.ref.raw != task) one else one.copy(batches = one.batches.map { if (it.ref.raw == batch) it.copy(sealed = false) else it }.toImmutableList())
     }.sortedBy { it.group }.toImmutableList(),
-    room = room?.let { if (it.task.raw == task) it.copy(opened = (it.opened + Ref(batch)).toImmutableSet(), sealed = (it.sealed - Ref(batch)).toImmutableSet()) else it },
+    room = room?.let { if (it.task.raw == task) it.copy(lastSeq = null, opened = (it.opened + Ref(batch)).toImmutableSet(), sealed = (it.sealed - Ref(batch)).toImmutableSet()) else it },
 )
 
 internal fun JsonObject.parseGoal(): Goal? {

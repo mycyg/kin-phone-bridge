@@ -38,7 +38,8 @@ internal object StudioRequests {
         put("claudeCnDesensitize", on)
         known("expectedConfigVersion", setup.int("configVersion"))
     }
-    fun room(task: String) = reads("work/room", "id" to task)
+    fun room(workId: String, sinceSeq: Int? = null, limit: Int? = null) =
+        reads("work/room", "id" to workId, "sinceSeq" to sinceSeq?.toString(), "limit" to limit?.toString())
     fun points(task: Ref, compare: Ref? = null) = reads("steward/checkpoints", "workId" to task.raw, "tree" to compare?.raw)
     fun goal(task: Ref) = reads("steward/goal", "workId" to task.raw)
     fun recipes(task: Ref) = reads("skills/recipes", "workId" to task.raw)
@@ -83,8 +84,14 @@ internal object StudioRequests {
         put("allow", allow)
         put("scope", if (allow && forTask && approval.mayAllowForTask) "task" else "once")
     }
-    fun reply(question: Question, generation: Int, text: String, request: String) = about("work/reply", question.task.raw, generation) {
+    fun reply(question: Question, generation: Int, text: String, request: String,
+              seat: Pair<Seat, Tier>? = null, expectedConfigVersion: Int? = null) = about("work/reply", question.task.raw, generation) {
         put("askId", question.ref.raw)
+        if (seat != null) putJsonObject("seat") {
+            put("specialistId", seat.first.helper.ref.raw)
+            put("mode", modes.getValue(seat.second))
+            known("expectedConfigVersion", expectedConfigVersion)
+        }
         put("requestId", request)
         put("text", text)
     }

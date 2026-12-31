@@ -13,7 +13,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +52,6 @@ import java.time.ZoneId
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.coroutines.launch
 
 private const val ShownChanges = 3
 
@@ -90,7 +88,7 @@ internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinVi
         if (link == LinkState.ONLINE) dev.kinbridge.network.networkResult { vm.sleepHistory() }
             .onSuccess { (summary, items) ->
                 previous = summary
-                PutAwayShelf.restoreList(items)
+                PutAwayShelf.restoreList(context, items)
             }.onFailure { previous = "没读到上次的整理" }
     }
     val reading = rememberReading(Unit, vm, isThere = plan != null) { vm.memories.previewTidyUp() }
@@ -113,8 +111,10 @@ internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinVi
         }
         val (tonight, before) = away.partition { it.item.text.isNotEmpty() }
         if (tonight.isNotEmpty()) {
-            Words("刚收起来的", Modifier.padding(start = 6.dp, top = 12.dp), quiet, glassColors.ink2)
-            Sifted(tonight, { it.item.back!!.raw }) { one, place -> AwayRow(one.item.text, listOf(one), place, vm) }
+            Words("收起来的记忆", Modifier.padding(start = 6.dp, top = 12.dp), quiet, glassColors.ink2)
+            Sifted(tonight, { it.item.back!!.raw }) { one, place -> AwayRow(
+                if (one.at > 0) "${Words.sayWhen(one.at, System.currentTimeMillis())} · ${one.item.text}" else one.item.text,
+                listOf(one), place, vm) }
         }
         if (before.isNotEmpty()) Fold("收起来的") {
             val today = LocalDate.now()
@@ -128,13 +128,11 @@ internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinVi
 @Composable
 private fun AwayRow(says: String, away: List<PutAway>, place: Int, vm: KinViewModel) = Column {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     if (place > 0) Hair(Modifier.padding(start = 6.dp, end = 14.dp))
     Row(Modifier.fillMaxWidth().padding(start = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Words(says, Modifier.weight(1f).padding(vertical = 10.dp))
         LivingGlassButton("拿回来", {
-            PutAwayShelf.take(context, away)
-            scope.launch { if (vm.fails { away.map { vm.memories.bringBack(it.item) }.forEach { it?.join() } }) PutAwayShelf.back(context, away) }
+            away.forEach { one -> vm.memories.bringBack(one.item) { PutAwayShelf.take(context, one) } }
         }, style = GlassButtonStyle.BARE)
     }
 }

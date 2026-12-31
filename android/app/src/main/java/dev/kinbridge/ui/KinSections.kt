@@ -103,7 +103,10 @@ private fun KinUiState.withEntries(route: String, data: JsonObject, now: Long, q
             pages(a.copy(outings = (entries + fallback).distinct().toImmutableList()))
         }
         "memes" -> pages(a.copy(memes = rows("memes")))
-        "diary" -> pages(a.copy(diaryEntries = rows("diary", "diaries")))
+        "diary" -> {
+            val incoming = rows("entries", "diary", "diaries", "items")
+            pages(a.copy(diaryEntries = if ("cursor" in query) (a.diaryEntries + incoming).distinctBy { it.id }.toImmutableList() else incoming))
+        }
         "letters" -> pages(a.copy(letters = rows("letters").preserveBodies(a.letters)))
         "dreams" -> pages(a.copy(dreams = rows("dreams")))
         "window-notes" -> pages(a.copy(windowNotes = rows("windowNotes", "notes")))
@@ -233,7 +236,13 @@ private fun KinUiState.withModels(
                 plans = (days.plans + out.parsePlans(zone).filter { new -> days.plans.none { it.ref == new.ref } }).toImmutableList()))
         }
         "memes" -> shelf { copy(stickers = data.parseStickers()) }
-        "diary" -> shelf { copy(diary = data.parseDiary(zone), diaryTakesReplies = data.str("replies") == "enabled") }
+        "diary" -> shelf {
+            val incoming = data.parseDiary(zone)
+            val cursor = data.str("nextCursor") ?: incoming.lastOrNull()?.ref?.raw?.takeIf { data.flag("hasMore") }
+            copy(diary = if ("cursor" in query) (diary + incoming).distinctBy { it.ref }.toImmutableList() else incoming,
+                diaryCursor = cursor?.takeUnless { it == query["cursor"] },
+                diaryTakesReplies = data.str("replies")?.let { it == "enabled" } ?: diaryTakesReplies)
+        }
         "letters" -> shelf { copy(letters = data.parseLetters(letters, zone)) }
         "dreams" -> shelf { copy(dreams = data.parseDreams(zone)) }
         "window-notes" -> shelf { copy(notes = data.parseNotes(zone)) }
@@ -259,7 +268,8 @@ private fun KinUiState.withModels(
             val rows = data.rows("people").ifEmpty { listOf(data.field("person") as? JsonObject ?: data) }
             val cards = rows.mapNotNull { row ->
                 val id = row.str("personId", "id") ?: query["id"]?.takeIf { rows.size == 1 } ?: return@mapNotNull null
-                id to ImpressionCard(row.parseImpressions(zone), row.time(zone, "refreshedAt"), row.flag("dirty"))
+                id to ImpressionCard(row.parseImpressions(zone), row.time(zone, "refreshedAt"), row.flag("dirty"),
+                    row.impressionSummary() ?: data.impressionSummary()?.takeIf { rows.size == 1 })
             }
             copy(people = people.copy(impressions = (people.impressions + cards).toImmutableMap()))
         }
@@ -267,7 +277,11 @@ private fun KinUiState.withModels(
         "orchestrator/config" -> copy(work = work.copy(crew = data.parseCrew() ?: work.crew).withRules())
         "studioActive" -> copy(work = work.withActive(data.parseWork(work.quotas, zone)).withRules())
         "orchestrator/quota" -> copy(work = work.withQuotas(data.parseQuotas(zone)))
-        "work/room" -> room(query["id"] ?: data.str("workId")) { data.parseRoom(this, task(this), zone, older = "beforeSeq" in query) }.let { it.copy(work = it.work.started()) }
+        "work/room" -> {
+            val id = query["id"] ?: data.str("workId") ?: studio.selectedTaskId ?: return this
+            if ("beforeSeq" in query) room(id) { data.parseRoom(this, task(this), zone, older = true) }
+            else copy(work = work.readRoom(id, data, zone, "sinceSeq" in query))
+        }
         "studioRoomTails" -> {
             val id = studio.selectedTaskId ?: return this
             val tail = data[id] ?: data.rows("items", "rooms").find { it.str("id", "roomId", "taskId") == id } ?: return this

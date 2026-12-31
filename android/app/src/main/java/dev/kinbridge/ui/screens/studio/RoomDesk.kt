@@ -65,7 +65,7 @@ internal class RoomDesk(private val vm: KinViewModel, private val notices: Toast
     fun reply(question: Question, text: String, tier: Tier? = null) {
         val talk = talkIn(question.task)
         val echo = talk.said(text, question.by)
-        val job = vm.tasks.reply(question, text) ?: return talk.takeBack(echo)
+        val job = vm.tasks.reply(question, text, tier) ?: return talk.takeBack(echo)
         write(question.task, "")
         scope.launch {
             job.join()
@@ -73,7 +73,7 @@ internal class RoomDesk(private val vm: KinViewModel, private val notices: Toast
             if (task.questions.any { it.ref == question.ref }) {
                 talk.takeBack(echo)
                 if (talk.text.isBlank()) write(question.task, text)
-            } else if (tier != null) task.seats.find { it.helper.ref == question.by.ref }?.let { vm.tasks.setTier(task, it, tier) }
+            }
         }
     }
 

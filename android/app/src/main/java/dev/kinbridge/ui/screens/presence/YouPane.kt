@@ -47,12 +47,13 @@ import dev.kinbridge.ui.word
 /** What you can tell her about yourself. */
 @Stable
 internal class YouDeeds(
-    val correct: (OwnerAxisName, OwnerBand, String?) -> Unit, val takeBack: (OwnerAxisName) -> Unit, val notToday: (Boolean) -> Unit, val openWatch: (() -> Unit)?,
+    val correct: (OwnerAxisName, OwnerBand, String?) -> Unit, val takeBack: (OwnerAxisName?) -> Unit, val notToday: (Boolean) -> Unit, val openWatch: (() -> Unit)?,
 )
 
 /** The same three waves, why they stand where they do, and a place to say that they do not. */
 @Composable
-internal fun YouPane(you: OwnerReading?, isCorrecting: Boolean, deeds: YouDeeds, now: Long) {
+internal fun YouPane(you: OwnerReading?, isCorrecting: Boolean, deeds: YouDeeds, now: Long, mood: List<String>) {
+    MoodDetails(mood)
     you?.let(Words::ownerLine)?.let { Hint(it) }
     val waves = wavesOf(you)
     waves.forEachIndexed { i, wave ->
@@ -64,6 +65,7 @@ internal fun YouPane(you: OwnerReading?, isCorrecting: Boolean, deeds: YouDeeds,
         }
     }
     if (you == null) return
+    if (you.axes.count { it.yourWord } > 1) LivingGlassButton("全部撤回", { deeds.takeBack(null) }, style = GlassButtonStyle.BARE)
     var isOpen by rememberSaveable { mutableStateOf(isCorrecting) }
     if (!you.resting) Fold("不太对？", isOpen = isOpen, onOpen = { isOpen = it }) {
         Words.ownerBasis(you, now)?.let { Hint(it, Modifier.padding(bottom = 4.dp)) }
@@ -72,6 +74,11 @@ internal fun YouPane(you: OwnerReading?, isCorrecting: Boolean, deeds: YouDeeds,
     Hair()
     Toggle("今天别猜我", you.resting, deeds.notToday)
     deeds.openWatch?.let { LivingGlassButton("陪伴设备", it, icon = GlassIcons.Heart) }
+}
+
+@Composable
+internal fun MoodDetails(lines: List<String>) {
+    if (lines.isNotEmpty()) Fold("她的心情细节") { lines.forEach { Hint(it) } }
 }
 
 @Composable

@@ -82,10 +82,15 @@ class MemoryActions internal constructor(private val desk: Desk) {
     /** Takes a while: [Slow.TIDY_MEMORY]. Afterwards [MemoryState.tidyUp] holds what was put away, each to be brought back. */
     fun tidyUp() = desk.act(Deed(Slow.TIDY_MEMORY, MemoryRequests.tidyUp, again, learn = { state, answer -> state.withSection("memory/sleep/run", answer, desk.now, zone = desk.zone) },
         says = Words::nightTidied))
-    fun bringBack(one: TidyItem): Job? = one.back?.let { away ->
-        desk.act(Deed("away/${away.raw}", MemoryRequests.bringBack(away), again, said = Words.broughtBack) { state ->
-            memory(state) { it.copy(tidyUp = it.tidyUp?.let { night -> night.copy(letGo = night.letGo.filterNot { old -> old.back == away }.toImmutableList()) }) }
-        })
+    fun bringBack(one: TidyItem, onRestored: () -> Unit = {}): Job? = one.back?.let { away ->
+        desk.act(Deed("away/${away.raw}", MemoryRequests.bringBack(away), again,
+            says = { if (it.restoredMemory()) Words.broughtBack else "这条记忆没能拿回来，可能已经过了保留期" },
+            done = { if (it.restoredMemory()) onRestored() },
+            learn = { state, answer ->
+                if (!answer.restoredMemory()) state else memory(state) {
+                    it.copy(tidyUp = it.tidyUp?.let { night -> night.copy(letGo = night.letGo.filterNot { old -> old.back == away }.toImmutableList()) })
+                }
+            }))
     }
 
     // 微信

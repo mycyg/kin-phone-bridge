@@ -11,7 +11,9 @@ data class ExploreChange(val resting: Boolean? = null, val directions: List<Stri
 
 internal object ShelfRequests {
     val stickers = reads("memes")
-    val diary = reads("diary")
+    val diary = diary()
+    fun diary(limit: Int? = null, cursor: String? = null) =
+        reads("diary", "limit" to limit?.toString(), "cursor" to cursor)
     val letters = reads("letters")
     val traits = reads("traits")
     val outing = reads("outing")

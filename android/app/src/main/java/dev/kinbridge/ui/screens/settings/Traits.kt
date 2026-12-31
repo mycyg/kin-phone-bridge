@@ -32,21 +32,25 @@ private const val First = 6
 @Composable
 internal fun Traits(traits: ImmutableList<Trait>, isTidying: Boolean, takeBack: (Trait) -> Unit, tidy: () -> Unit, modifier: Modifier = Modifier) {
     val menus = LocalMenus.current
+    val (past, active) = traits.partition { it.retired }
     var showsAll by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             GroupName(if (isTidying) "她的性子，正在理一理" else "她的性子")
-            if (traits.size > 1) RoundKey(GlassIcons.More, "她的性子，更多", {
+            if (active.size > 1) RoundKey(GlassIcons.More, "她的性子，更多", {
                 menus.open("她的性子") { listOf(MenuItem("把相近的合起来", GlassIcons.Link, isEnabled = !isTidying, act = tidy)) }
             })
         }
-        (if (showsAll) traits else traits.take(First)).forEach { trait ->
+        (if (showsAll) active else active.take(First)).forEach { trait ->
             key(trait.ref) {
                 Hair()
                 TraitLine(trait) { takeBack(trait) }
             }
         }
-        val more = traits.size - First
+        if (past.isNotEmpty()) dev.kinbridge.ui.glass.Fold("收回的说法 · ${past.size}") {
+            past.forEach { Words(it.text, style = lineNote, color = glassColors.ink2) }
+        }
+        val more = active.size - First
         if (more > 0 && !showsAll) LivingGlassButton("还有${Words.howMany(more, "条")}", { showsAll = true }, style = GlassButtonStyle.BARE)
     }
 }

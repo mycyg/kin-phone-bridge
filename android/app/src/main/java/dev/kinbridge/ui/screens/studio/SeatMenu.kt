@@ -13,11 +13,9 @@ import dev.kinbridge.ui.word
 
 /**
  * What can be done with a helper in this task: talk to it, let it go further or less far, stop it, ask it to leave.
- *
- * @param isVeiled whether what is private is covered before it goes to a helper; null while that is not known.
  */
 internal fun seatMenu(
-    task: WorkTask, seat: Seat, now: Long, isVeiled: Boolean?, onTalk: () -> Unit, onTier: (Tier) -> Unit, onVeil: (Boolean) -> Unit, onHalt: () -> Unit, onLeave: () -> Unit,
+    task: WorkTask, seat: Seat, now: Long, onTalk: () -> Unit, onTier: (Tier) -> Unit, onHalt: () -> Unit, onLeave: () -> Unit,
 ): List<MenuItem> = buildList {
     val name = seat.helper.name
     val isMine = task.running && !task.confidential
@@ -26,7 +24,8 @@ internal fun seatMenu(
         Tier.entries.forEachIndexed { index, tier ->
             if (isMine) add(MenuItem(tier.word, detail = tier.note, isChosen = seat.tier == tier, opensGroup = index == 0) { onTier(tier) })
         }
-        if (isVeiled != null) add(MenuItem("先遮掉私密的内容", detail = "发给 Claude 之前", isChosen = isVeiled, opensGroup = true) { onVeil(!isVeiled) })
+        if (name.contains("Claude", ignoreCase = true) || seat.helper.ref.raw.startsWith("claude", true))
+            add(MenuItem("隐私保护 · 始终开启", isEnabled = false, opensGroup = true))
         seat.quota?.let { Words.leftLines(it, now) }?.forEachIndexed { index, line -> add(MenuItem(line, isEnabled = false, opensGroup = index == 0)) }
         if (seat.busy?.run != null) add(MenuItem("停下手上的事", GlassIcons.Pause, "别人接着做", opensGroup = true) { onHalt() })
         if (isMine && task.together) add(MenuItem(Words.beside("请", name, "退出"), GlassIcons.Close, isDanger = true, opensGroup = seat.busy?.run == null) { onLeave() })

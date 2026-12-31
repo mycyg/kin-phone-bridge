@@ -66,7 +66,7 @@ internal fun JsonObject.entry() = EntryUi(
             action = suggestion.str("action") ?: "update",
             suggestedText = suggestion.str("suggestedText", "text").orEmpty(),
             suggestedBucket = suggestion.str("suggestedBucket", "bucket").orEmpty(),
-            reason = suggestion.str("reason").orEmpty(),
+            reason = suggestion.impressionReason().orEmpty(),
             createdAt = suggestion.str("createdAt"),
         )
     }.distinct().toImmutableList(),
@@ -228,7 +228,7 @@ internal fun JsonObject.parseImpressionRefresh(personId: String? = null): Impres
         details.any { it.flag("hasMore") || it.flag("remainingDirty") }
     val batches = int("batchesRun") ?: details.mapNotNull { it.int("batchesRun") }.takeIf { it.isNotEmpty() }?.sum()
         ?: if (more && failure == null && failedDetail == null) 1 else 0
-    val result = ImpressionRefreshUi(hasMore = more, batchesRun = batches)
+    val result = ImpressionRefreshUi(hasMore = more, batchesRun = batches, summary = impressionSummary(details))
     return when {
         failure != null || failedDetail != null || str("ok") == "false" || field("error") != null -> {
             val reason = failure?.reason() ?: failure?.str("message")
@@ -342,6 +342,21 @@ internal fun JsonObject.parseNow(old: NowState, zone: ZoneId): NowState {
     val vitals = layers.obj("vitals")
     val rhythm = state.obj("rhythm")
     val moods = state.parseMoods()
+    val affect = overview + state.section("mood", "emotion") + layers
+    val details = buildList {
+        fun number(value: Double) = value.toString().removeSuffix(".0")
+        affect.num("valence")?.let { add("愉悦度 ${number(it)}") }
+        affect.num("arousal")?.let { add("唤醒度 ${number(it)}") }
+        affect.num("threshold")?.let { add("阈值 ${number(it)}") }
+        fun drive(key: String, name: String) {
+            val row = drives.obj(key)
+            val threshold = row.num("threshold") ?: return
+            val current = row.num("value")?.let { " ${number(it)}" }.orEmpty()
+            add("$name$current · 阈值 ${number(threshold)}")
+        }
+        drive("boredom", "无聊感")
+        drive("intimacy", "亲密感")
+    }
     fun layer(key: String) = overview.prose(zone, key) ?: layers.prose(zone, key)
     return old.copy(
         feeling = layer("feeling") ?: old.feeling,
@@ -349,6 +364,7 @@ internal fun JsonObject.parseNow(old: NowState, zone: ZoneId): NowState {
         pulse = if (vitals.isEmpty()) old.pulse else vitals.num("heartRateBpm")?.roundToInt()?.takeIf { it > 0 && vitals.str("status") != "rhythm-disabled" },
         phase = if (rhythm.isEmpty()) old.phase else rhythm.takeIf { it.str("status") != "disabled" }?.oneOf(Words.phaseWords, "phase"),
         thought = mind.prose(zone, "reason", "text")?.let { Thought(it, mind.time(zone, "at")) } ?: old.thought,
+        moodDetails = details.fixed(),
         moods = moods.ifEmpty { old.moods }.fixed(),
         moodGroups = if (moods.isEmpty()) old.moodGroups else state.parseMoodGroups(moods),
         nextThought = home.time(zone, "nextReview") ?: beats.time(zone, "nextReview") ?: old.nextThought,
@@ -702,9 +718,10 @@ internal fun JsonObject.parseNotes(zone: ZoneId): ImmutableList<WindowNote> = ro
 }.fixed()
 
 private val traitStates = mapOf("established" to TraitState.SETTLED, "candidate" to TraitState.FORMING, "needs_review" to TraitState.UNSURE)
-internal fun JsonObject.parseTraits(zone: ZoneId): ImmutableList<Trait> = rows("traits", "items").filter { it.str("status") != "revoked" }.mapNotNull { row ->
+internal fun JsonObject.parseTraits(zone: ZoneId): ImmutableList<Trait> = rows("traits", "items").mapNotNull { row ->
     val text = row.prose(zone, "text", "content") ?: return@mapNotNull null
-    Trait(row.ref("id") ?: Ref(text), text, row.oneOf(traitStates, "status"), row.time(zone, "updatedAt"), row.int("revision"))
+    Trait(row.ref("id") ?: Ref(text), text, row.oneOf(traitStates, "status"), row.time(zone, "updatedAt"), row.int("revision"),
+        row.str("status") in setOf("revoked", "retired"))
 }.fixed()
 internal fun JsonObject.parseHunches(zone: ZoneId): ImmutableList<Hunch> = rows("openPredictions").mapNotNull { row ->
     val text = row.prose(zone, "statement") ?: return@mapNotNull null
@@ -722,7 +739,7 @@ fun ShelfState.papers(): List<Paper> = (
     creations.map { Paper(it.ref, PageKind.CREATION, it.title, it.text, it.at) } + outings.map { Paper(it.ref, PageKind.OUTING, it.title, it.text, it.at) } +
         diary.map { Paper(it.ref, PageKind.DIARY, it.title, it.text, it.at) } + dreams.map { Paper(it.ref, PageKind.DREAM, null, it.text, it.at) } +
         letters.map { Paper(it.ref, PageKind.LETTER, null, it.text ?: it.hint, it.written) } + notes.map { Paper(it.ref, PageKind.NOTE, null, it.text, it.at) } +
-        stickers.map { Paper(it.ref, PageKind.STICKER, it.name, null, null) } + traits.map { Paper(it.ref, PageKind.TRAIT, null, it.text, null) }
+        stickers.map { Paper(it.ref, PageKind.STICKER, it.name, null, null) } + traits.filterNot { it.retired }.map { Paper(it.ref, PageKind.TRAIT, null, it.text, null) }
     ).ifEmpty { glimpse }.sortedByDescending { it.at ?: Long.MIN_VALUE }
 
 // 记忆
@@ -769,10 +786,25 @@ internal fun JsonObject.parseElsewhere(zone: ZoneId): ImmutableList<ElsewhereTur
 }.fixed()
 
 private val tidyReasons = mapOf("expired" to TidyReason.EXPIRED, "exact_duplicate" to TidyReason.SAME, "near_duplicate" to TidyReason.ALIKE)
+internal fun JsonObject.sleepSummary(): String? {
+    val run = obj("run").ifEmpty { this }
+    return listOfNotNull(run.int("examined")?.let { "上次看过 ${it} 条记忆" },
+        run.int("archived")?.let { "收起 ${it} 条" }, run.int("synthesized")?.let { "合成 ${it} 条" },
+        run.human("summary")).joinToString("，").ifBlank { null }
+}
+
+internal fun JsonObject.sleepArchive(zone: ZoneId) = rows("items").mapNotNull { row ->
+    val id = row.str("archiveId") ?: return@mapNotNull null
+    if (!row.flag("restorable")) return@mapNotNull null
+    TidyItem(Ref(row.str("originalId") ?: id), row.str("content") ?: return@mapNotNull null, null, Ref(id), row.time(zone, "archivedAt"))
+}
+
+internal fun JsonObject.restoredMemory() = str("ok") != "false" && field("restored") != null && str("restored") != "false"
+
 internal fun JsonObject.parseTidyUp(zone: ZoneId): TidyUp? {
     val looked = int("examined") ?: return null
     return TidyUp(looked, rows("archiveProposed").mapNotNull { row ->
-        row.prose(zone, "content", "text")?.let { TidyItem(row.ref("originalId", "id") ?: Ref(it), it, row.oneOf(tidyReasons, "reason"), row.ref("archiveId")) }
+        row.prose(zone, "content", "text")?.let { TidyItem(row.ref("originalId", "id") ?: Ref(it), it, row.oneOf(tidyReasons, "reason"), row.ref("archiveId"), row.time(zone, "archivedAt")) }
     }.fixed(), rows("synthesisProposed").mapNotNull { it.prose(zone, "content", "text") }.fixed(), ran = field("archived", "synthesized") != null)
 }
 
@@ -822,6 +854,23 @@ internal fun JsonObject.parsePeoplePage(old: PeopleState, zone: ZoneId): PeopleS
 }
 
 private val impressionGroups = mapOf("fact" to ImpressionGroup.KNOWN, "preference" to ImpressionGroup.LIKES, "dated_cue" to ImpressionGroup.DATES, "recent" to ImpressionGroup.LATELY)
+internal fun JsonObject.impressionSummary(details: List<JsonObject> = emptyList()): String? {
+    val report = section("stats", "summary", "result")
+    fun JsonObject.countOf(key: String) = int(key) ?: (get(key) as? JsonArray)?.size
+    fun count(key: String) = (report.countOf(key) ?: details.sumOf { it.countOf(key) ?: 0 }).takeIf { it > 0 }
+    return listOfNotNull(count("updatedOwnerEdited")?.let { "你改过的印象里，更新了 ${it} 条" },
+        count("retiredOwnerEdited")?.let { "收起了 ${it} 条你改过的印象" },
+        count("rejectedUpserts")?.let { "有 ${it} 条没记下" }).joinToString("，").ifBlank { null }
+}
+
+private fun JsonObject.impressionReason() = when (str("reason")) {
+    "inferred-conflict" -> "这次听到的，和她之前的猜测不太一样"
+    "owner-edited-conflict" -> "这和你改过的内容不太一样，想先问问你"
+    "owner-edited-retire-suggested" -> "这条是你改过的，收起来之前想先问问你"
+    "inferred-retire-suggested" -> "她觉得之前的猜测可能已经不合适了"
+    else -> human("reason")?.takeUnless { it.matches(Regex("[a-z]+(?:[-_][a-z]+)+")) }
+}
+
 internal fun JsonObject.parseImpressions(zone: ZoneId): ImmutableList<Impression> {
     val rows = rows("items", "impressions").ifEmpty {
         obj("buckets").flatMap { (name, _) -> obj("buckets").rows(name).map { it + buildJsonObject { put("bucket", name) } } }
@@ -831,7 +880,7 @@ internal fun JsonObject.parseImpressions(zone: ZoneId): ImmutableList<Impression
         Impression(row.ref("id") ?: Ref(text), row.oneOf(impressionGroups, "bucket", "kind") ?: ImpressionGroup.KNOWN, text, row.date("asOf"), row.date("expiresAt"),
             row.time(zone, "updatedAt"), (row.rows("pendingSuggestion") + row.rows("pendingSuggestions")).firstOrNull()?.let {
                 ImpressionChange(it.ref("suggestionId", "id"), it.str("action") == "retire", it.written("suggestedText", "text"),
-                    it.oneOf(impressionGroups, "suggestedBucket", "bucket"), it.human("reason"), it.time(zone, "createdAt"))
+                    it.oneOf(impressionGroups, "suggestedBucket", "bucket"), it.impressionReason(), it.time(zone, "createdAt"))
             })
     }.fixed()
 }

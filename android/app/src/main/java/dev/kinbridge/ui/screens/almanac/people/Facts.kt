@@ -125,6 +125,7 @@ internal fun Facts(one: Someone, card: ImpressionCard?, now: Long, room: PeopleR
     BackHandler(open != null) { writing = null }
     val groups = ImpressionGroup.entries.filter { group -> items.any { it.group == group } || open?.group == group || told?.group == group }
     Column(Modifier.padding(top = 4.dp)) {
+        card?.summary?.let { Words(it, style = type.label, color = glassColors.ink2) }
         for (group in groups) key(group) {
             val known = remember(items, group, today) { inOrder(group, items.filter { it.group == group }, today) }
             FactGroup(
@@ -195,7 +196,7 @@ private fun Wish(change: ImpressionChange?, group: ImpressionGroup, onAnswer: (B
     val colors = glassColors
     val kept = remember { arrayOfNulls<String>(1) }
     val says = change?.let { wanted ->
-        Words.suggestionSays(wanted)?.let { said -> said + wanted.group?.takeIf { it != group && !wanted.retires }?.let { "，放到「${it.word}」里" }.orEmpty() }
+        Words.suggestionSays(wanted)?.let { said -> said + wanted.group?.takeIf { it != group && !wanted.retires }?.let { "，放到「${it.word}」里" }.orEmpty() + wanted.because?.let { "\n$it" }.orEmpty() }
     }
     if (says != null) kept[0] = says
     val isReduced = LocalReducedMotion.current

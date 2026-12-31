@@ -30,6 +30,7 @@ import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.io.IOException
+import java.time.ZoneId
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
@@ -48,7 +49,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     val scenePlateManager = ScenePlateManager(
         RelayPlateFetcher(app, prefs, db.scenePlateCacheDao(), monitor, relay, viewModelScope), viewModelScope)
     val companionState = CompanionStateHolder.state
-    private val mutable = LayeredState(KinUiState(settings = readSettings(SettingsState())))
+    private val mutable = LayeredState(KinUiState(settings = readSettings(SettingsState()), error = prefs.keystoreError))
     val state = mutable.state
     private val current get() = mutable.value
     private val studio get() = current.studio
@@ -213,7 +214,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         updateViewing()
         roomPoll?.cancel()
         ticker?.cancel()
-        closeShutter()
+        leaveShutter()
         refs.clear()
         dialogue { copy(messages = persistentListOf(), streamingText = "", doing = null, provenanceSheet = null, recalled = null) }
     }
@@ -228,7 +229,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
 
     fun handleIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND) {
-            closeShutter()
+            leaveShutter()
             selectTab(KinTab.PRESENCE)
             talk(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
             val uri = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java)
@@ -237,7 +238,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val target = intent?.getStringExtra(EXTRA_OPEN_TAB)?.lowercase() ?: return
-        closeShutter()
+        leaveShutter()
         closeProvenance()
         dialogue { copy(detent = DialogueDetent.PEEK, voiceActive = false) }
         when (target) {
@@ -323,7 +324,8 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             KinTab.ALMANAC -> when (current.almanac.subTab) {
                 AlmanacTab.DAYS -> selectDate(current.almanac.selectedDate)
                 AlmanacTab.PAGES -> {
-                    load("creations", "memes", "diary", "letters", "dreams", "window-notes", "traits")
+                    load("creations", "memes", "letters", "dreams", "window-notes", "traits")
+                    load(ShelfRequests.diary(limit = 30))
                     runAction(Doing.READ) {
                         // The old list keeps whichever comes last, so the fuller answer follows the live one.
                         val live = networkResult { fetch(ShelfRequests.outing) }
@@ -394,12 +396,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     internal suspend fun sleepHistory(): Pair<String?, List<TidyItem>> {
         val last = payload(relay.getJson("memory/sleep/last"))
         val archive = payload(relay.getJson("memory/sleep/archive"))
-        val items = archive.rows("items").mapNotNull { row ->
-            val id = row.str("archive_id") ?: return@mapNotNull null
-            if (!row.flag("restorable")) return@mapNotNull null
-            TidyItem(Ref(row.str("original_id") ?: id), row.str("content") ?: return@mapNotNull null, null, Ref(id))
-        }
-        return last.int("examined")?.let { "上次看过 ${it} 条记忆" } to items
+        return last.sleepSummary() to archive.sleepArchive(ZoneId.systemDefault())
     }
 
     fun closeCreation() = pages { copy(activeCreation = null) }
@@ -477,7 +474,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         fun record(next: ImpressionRefreshUi) = pages {
             copy(impressionRefresh = (impressionRefresh + (personId to next)).toImmutableMap())
         }
-        record(status.copy(running = true, failedReason = null, message = null))
+        record(status.copy(running = true, failedReason = null, message = null, summary = null))
         viewModelScope.launch {
             val response = networkResult {
                 if (pending != null) return@networkResult relay.resumeOperation(pending.first, pending.second)
@@ -498,6 +495,12 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun correct(id: String, text: String) { current.memory.found.find { it.ref.raw == id }?.let { memories.correct(it, text) } ?: error(Words.changed) }
+    private var olderDiary: Job? = null
+    fun loadOlderDiary() {
+        val cursor = current.shelf.diaryCursor ?: return
+        if (olderDiary?.isActive != true) olderDiary = load(ShelfRequests.diary(limit = 30, cursor = cursor))
+    }
+
     fun replyDiary(id: String, text: String) { shelf.answerDiary(Ref(id), text) }
     fun openLetter(id: String) = shelf.open(Ref(id))
 
@@ -511,13 +514,13 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
     fun setDetent(detent: DialogueDetent) {
-        dialogue { copy(detent = detent) }
+        dialogue { atDetent(detent) }
         updateViewing()
     }
 
     /** Opens the conversation. [about] goes along with the first words; sent as it is, it is the message. */
     fun talk(about: String? = null) {
-        if (about != null) closeShutter()
+        if (about != null) leaveShutter()
         dialogue { copy(detent = if (detent == DialogueDetent.PEEK) DialogueDetent.HALF else detent, broughtUp = about) }
         updateViewing()
     }
@@ -652,11 +655,13 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun closeShutter() {
+    fun closeShutter() = leaveShutter(clear = true)
+
+    private fun leaveShutter(clear: Boolean = false) {
         shutter?.cancel()
         shutter = null
         if (current.dialogue.shutterActive) refs.clear()
-        dialogue { copy(includeMood = true, shutterActive = false, shutterSending = false, shutterMessages = persistentListOf(), shutterStreaming = "") }
+        dialogue { leaveWhisper(clear) }
     }
 
     fun showProvenance(seq: Long) { turn(seq)?.let(talk::recalled) }
@@ -672,7 +677,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     private fun turn(seq: Long) = current.dialogue.messages.find { it.sessionSeq == seq }
 
     fun setVoiceActive(active: Boolean) {
-        if (active) closeShutter()
+        if (active) leaveShutter()
         dialogue { copy(voiceActive = active) }
     }
 
@@ -699,10 +704,18 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Reads [text] out; [tone] tries another voice than the one she has. */
     fun speak(text: String, tone: VoiceTone? = null) = runAction {
-        if (current.dialogue.shutterActive) return@runAction
+        synthesize(text, tone)?.let(::playSpeech)
+    }
+
+    internal suspend fun synthesize(text: String, tone: VoiceTone? = null): FilePreviewUi? {
+        if (current.dialogue.shutterActive) return null
         val ask = TalkRequests.speak(text, tone?.let(HouseRequests::tone))
-        val audio = payload(relay.getPreview(ask.route, emptyMap(), ask.body.toString())).parsePreview("speech")
-        dialogue { copy(speech = audio) }
+        return networkResult { payload(relay.getPreview(ask.route, emptyMap(), ask.body.toString())).parsePreview("speech") }
+            .onFailure { error(Words.sayError(it, Doing.ACT)) }.getOrNull()
+    }
+
+    internal fun playSpeech(audio: FilePreviewUi) {
+        dialogue { if (shutterActive) this else copy(speech = audio) }
     }
 
     private fun loadRoomExtras(id: String) {
@@ -743,12 +756,18 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         if (!watching(id) || !prefs.isConfigured()) return
         roomPoll = viewModelScope.launch {
             while (isActive && watching(id)) {
+                val ask = current.work.roomRequest(id)
+                if (task(id)?.pollRoom() == false && "sinceSeq" in ask.query) break
                 if (monitor.state.value.isValidatedInternet) {
-                    networkResult { fetch(StudioRequests.room(id)) }.onFailure {
+                    networkResult {
+                        fetch(ask)
+                        if ("sinceSeq" in ask.query && current.work.roomRequest(id).query["sinceSeq"] == null && watching(id) && task(id)?.pollRoom() != false)
+                            fetch(StudioRequests.room(id))
+                    }.onFailure {
                         error(Words.sayError(it, Doing.READ))
                     }
                 }
-                if (task(id)?.state == TaskState.DONE) break
+                if (task(id)?.pollRoom() == false) break
                 delay(2_500)
             }
         }

@@ -73,6 +73,7 @@ internal fun PeopleTab(state: KinUiState, vm: KinViewModel, room: PeopleRoom) {
                     else -> "重新整理全部"
                 }, { vm.refreshImpressions("") }, enabled = progress?.running != true)
                 progress?.message?.let { Words(it, style = type.body) }
+                progress?.summary?.let { Words(it, style = type.body) }
             }
             if (people.people.isEmpty() && people.groups.isEmpty()) Unread(state.error, { vm.selectAlmanacTab(AlmanacTab.PEOPLE) }, Modifier.padding(10.dp))
             else PeopleList(people, seesPeople, rememberMinute(), room) { someoneLines(it, seesPeople, room, vm) }

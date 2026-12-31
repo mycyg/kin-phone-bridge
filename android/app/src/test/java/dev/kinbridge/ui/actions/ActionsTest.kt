@@ -62,6 +62,25 @@ class ActionsTest {
     }
     private fun with(vararg files: String, test: suspend TestScope.(Phone) -> Unit) = runTest(UnconfinedTestDispatcher()) { test(Phone(this, read(*files))) }
 
+    @Test fun restorationRequiresAnActualMemory() = with { phone ->
+        val one = TidyItem(Ref("m"), "雨天", null, Ref("a"))
+        val night = TidyUp(1, persistentListOf(one), persistentListOf(), true)
+        phone.change { it.copy(memory = MemoryState(tidyUp = night)) }
+        var removed = false
+        for (response in listOf("""{"restored":null}""", """{"ok":false,"restored":{}}""")) {
+            phone.answer = response
+            MemoryActions(phone).bringBack(one) { removed = true }!!.join()
+            assertFalse(removed)
+            assertEquals(one, phone.state.memory.tidyUp!!.letGo.single())
+            assertNotEquals("拿回来了", phone.said.last())
+        }
+        phone.answer = """{"restored":{"id":"m"}}"""
+        MemoryActions(phone).bringBack(one) { removed = true }!!.join()
+        assertTrue(removed)
+        assertTrue(phone.state.memory.tidyUp!!.letGo.isEmpty())
+        assertEquals("拿回来了", phone.said.last())
+    }
+
     @Test fun herTroublesAreReadWhenSomebodyLooks() = with("home") { phone ->
         NowActions(phone).readHealth()
         assertEquals(listOf(HouseRequests.health), phone.asked)

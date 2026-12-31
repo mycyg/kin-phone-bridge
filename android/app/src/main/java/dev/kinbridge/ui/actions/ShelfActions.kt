@@ -59,7 +59,7 @@ class ShelfActions internal constructor(private val desk: Desk) {
     /** She is not like that. [rather] is how it should read, [why] what gave it away. */
     fun takeBackTrait(one: Trait, rather: String? = null, why: String? = null) {
         desk.later(Deed("trait/${one.ref.raw}", ShelfRequests.takeBackTrait(one.ref, one.revision, rather?.ifBlank { null }, why?.ifBlank { null }), listOf(ShelfRequests.traits)) { state ->
-            shelf(state) { it.copy(traits = it.traits.filterNot { old -> old.ref == one.ref }.toImmutableList()) }
+            shelf(state) { it.copy(traits = it.traits.map { old -> if (old.ref == one.ref) old.copy(retired = true) else old }.toImmutableList()) }
         }, Words.takenAway)
     }
     /** Takes a while: [Slow.TIDY_TRAITS]. */

@@ -60,9 +60,17 @@ class EarTest {
         fun writes(text: String) = change { copy(streamingText = text) }
         fun answers(text: String) = change { copy(sending = false, streamingText = "", messages = (messages + ChatTurnUi("a${sent.size}", "assistant", text, "CONFIRMED")).toImmutableList()) }
         override fun abortChat() = change { copy(sending = false) }
-        override fun speak(text: String): Job = scope.launch {
-            spoken += text
-            change { copy(speech = FilePreviewUi("speech", "audio/mpeg", "")) }
+        val requested = mutableListOf<String>()
+        var delayed: String? = null
+        var cancelled = false
+        override suspend fun synthesize(text: String): FilePreviewUi {
+            requested += text
+            if (text == delayed) try { kotlinx.coroutines.awaitCancellation() } finally { cancelled = true }
+            return FilePreviewUi("speech", "audio/mpeg", text)
+        }
+        override fun play(audio: FilePreviewUi) {
+            spoken += audio.content
+            change { copy(speech = audio) }
         }
         override fun clearSpeech() = change { copy(speech = null) }
     }
@@ -147,6 +155,31 @@ class EarTest {
         assertFalse(phone.talk.sending)
         assertEquals(Aloud.LISTENS, ear.phase)
         assertEquals(2, phone.spoken.size)
+    }
+
+    @Test fun interruptCancelsOnlyOneSentenceAhead() = with { phone, ear, _ ->
+        phone.delayed = "第二句。"
+        ear.begin()
+        ear.tap()
+        phone.writes("第一句。第二句。第三句。")
+        assertEquals(listOf("第一句。", "第二句。"), phone.requested)
+        assertEquals(listOf("第一句。"), phone.spoken)
+        ear.tap()
+        assertTrue(phone.cancelled)
+        assertNull(phone.talk.speech)
+        assertEquals(1, phone.spoken.size)
+    }
+
+    @Test fun endingVoiceCancelsPrefetch() = with { phone, ear, _ ->
+        phone.delayed = "带把伞。"
+        ear.begin()
+        ear.tap()
+        phone.answers("下雨了。带把伞。")
+        assertEquals(2, phone.requested.size)
+        ear.end()
+        assertTrue(phone.cancelled)
+        assertNull(phone.talk.speech)
+        assertNull(ear.phase)
     }
 
     @Test fun lastPhraseMayArriveAfterTheSendJobEnds() = with { phone, ear, _ ->
