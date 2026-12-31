@@ -4,8 +4,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kin-phone-bridge-server"
-version = "0.1.0"
-description = "VPS relay & dual Streamable HTTP MCP server for Android phone telemetry and on-demand BLE toy control"
+version = "0.4.0"
+license = { text = "AGPL-3.0-only" }
+description = "Hardened bare-IP TLS VPS relay & dual Streamable HTTP MCP server for Kin Phone Bridge (Living Glass Android client, telemetry, location, and optional BLE companion)"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
