@@ -47,6 +47,11 @@ class HealthRationaleActivity : ComponentActivity() {
 
 internal class HealthConnectPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("kin_health_connect", Context.MODE_PRIVATE)
+    // Permission names only. A reduced set invalidates the previous server snapshot
+    // even when there are no remaining readings to replace it.
+    var readGrants: Set<String>
+        get() = prefs.getStringSet("read_grants", emptySet()).orEmpty()
+        set(value) = prefs.edit().putStringSet("read_grants", value).apply()
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", false)
         set(value) = prefs.edit().putBoolean("enabled", value).apply()
@@ -95,6 +100,8 @@ internal fun healthSnapshotJson(
     }.toString()
 }
 
+internal class DailySnapshot(val json: String, val stillPermitted: suspend () -> Boolean)
+
 internal object HealthConnectCollector {
     fun available(status: () -> Int): Boolean = try {
         status() == HealthConnectClient.SDK_AVAILABLE
@@ -117,11 +124,17 @@ internal object HealthConnectCollector {
         }
     }
 
-    suspend fun collectIfReady(context: Context): String? {
-        if (!HealthConnectPrefs(context).enabled) return null
-        val client = client(context) ?: return null
+    suspend fun collectIfReady(context: Context, onRevoked: suspend () -> Unit): DailySnapshot? {
+        val prefs = HealthConnectPrefs(context)
+        if (!prefs.enabled) return null
+        val client = client(context)
         return networkResult {
-            val granted = client.permissionController.getGrantedPermissions()
+            val granted = client?.permissionController?.getGrantedPermissions().orEmpty()
+            val reads = granted - HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+            val previous = prefs.readGrants
+            if (!reads.containsAll(previous)) onRevoked()
+            if (previous != reads) prefs.readGrants = reads
+            if (client == null || reads.isEmpty()) return@networkResult null
             val now = Instant.now()
             val zone = ZoneId.systemDefault()
             val today = now.atZone(zone).toLocalDate()
@@ -145,7 +158,11 @@ internal object HealthConnectCollector {
                 latest(HeartRateRecord::class)?.samples?.maxByOrNull { it.time }?.let { Reading(it.beatsPerMinute.toDouble(), it.time) },
                 latest(OxygenSaturationRecord::class)?.let { Reading(it.percentage.value, it.time) },
                 exercise?.let { HealthPeriod(it.startTime, it.endTime) },
-                exercise?.let { exerciseKind(it.exerciseType) })
+                exercise?.let { exerciseKind(it.exerciseType) })?.let { json ->
+                DailySnapshot(json) {
+                    client.permissionController.getGrantedPermissions().containsAll(granted)
+                }
+            }
         }.onFailure { android.util.Log.w("KinHealth", "暂时读不到日常健康记录", it) }.getOrNull()
     }
 

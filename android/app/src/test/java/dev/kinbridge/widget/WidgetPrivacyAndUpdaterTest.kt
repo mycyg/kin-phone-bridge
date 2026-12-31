@@ -1,6 +1,7 @@
 package dev.kinbridge.widget
 
 import dev.kinbridge.ui.Words
+import dev.kinbridge.ui.payload
 import dev.kinbridge.ui.theme.WeatherSlug
 import org.junit.Assert.*
 import org.junit.Test
@@ -195,5 +196,33 @@ class WidgetPrivacyAndUpdaterTest {
         assertEquals(2, multi.task?.activeSpecialistCount)
         assertEquals("2 件事在进行", studioCountsFooter(multi.task!!.copy(activeSpecialistCount = 0)))
         assertEquals("2 件事在进行 · 2 位帮手在忙", studioCountsFooter(multi.task!!))
+    }
+
+    @Test fun thinHostSnapshotsUseOnlySafeLiveMetadata() {
+        val end = at(-1000)
+        val hot = payload("""[{"id":"a","state":"done","generation":2,"label":"整理好了"}]""")
+        val live = payload("""{"work":[{"id":"a","generation":2,"state":"done","ended":"$end","result":"原始结果"}]}""")
+        val completed = widgetWork(hot, live)
+        assertFalse(completed.toString().contains("原始结果"))
+        assertEquals(true, snapshot(s = completed.toString()).task?.completed)
+        val active = widgetWork(payload("""[{"id":"b","state":"running","label":"整理中","generation":1}]"""),
+            payload("""{"work":[{"id":"b","state":"running","generation":1,"doing":[{"specialistId":"codex","progress":{"text":"原始结果"}}],"activeRuns":[{"specialistId":"codex"}]}]}"""))
+        assertEquals(1, snapshot(s = active.toString()).task?.activeSpecialistCount)
+        assertFalse(active.toString().contains("原始结果"))
+        val pages = widgetPages(payload("[]"), payload("""{"creations":[
+            {"title":"保密标题","finished_at":"$end","artifacts":[{"path":".kin-sensitive/p_0/a.html"}]},
+            {"title":"公开标题","finished_at":"$end"},{"title":"悄悄话","shutter":true,"finished_at":"$end"}]}"""))
+        assertFalse(pages.toString().contains("标题"))
+        assertEquals("有一件新手作", projectFreshNote(payload("{}"), pages.toString(), now, ZoneId.of("UTC")))
+    }
+
+    @Test fun closedLettersAndPrivateShelfBranchesStayOffTheLauncher() {
+        fun note(json: String) = buildWidgetSnapshot(null, null, null, null, "summer-1", now, null, null,
+            ZoneId.of("UTC"), pagesPreviewJson = json).freshNote
+        assertNull(note("""[{"kind":"letter","unread":false,"at":"${at(-1)}","title":"已读"}]"""))
+        assertNull(note("""[{"kind":"letter","opened_at":"${at(-1)}","at":"${at(-10)}","title":"已读"}]"""))
+        assertNull(note("""[{"kind":"creation","purpose":"cycle","fresh":true,"title":"隐私"}]"""))
+        assertNull(note("""[{"kind":"creation","fresh":true,"cycle":{"id":"c"},"title":"隐私"}]"""))
+        assertNull(note("""[{"kind":"creation","fresh":true,"title":"@kin-ref:private","shutter":true}]"""))
     }
 }

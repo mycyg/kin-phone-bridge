@@ -52,16 +52,27 @@ internal fun decodeQrFromLuminance(source: LuminanceSource): String? = try {
     null
 }
 
-private fun ImageProxy.readQr(): String? {
-    val plane = planes.first()
-    val buffer = plane.buffer.duplicate()
+// ZXing finds the QR orientation from its three finder patterns. Keep the sensor's Y plane unrotated.
+internal fun decodeQrPlane(source: java.nio.ByteBuffer, width: Int, height: Int, rowStride: Int, pixelStride: Int): String? {
+    if (width <= 0 || height <= 0 || pixelStride <= 0 || rowStride <= 0) return null
+    val rowBytes = (width - 1L) * pixelStride + 1
+    if (rowBytes > rowStride || (height - 1L) * rowStride + rowBytes > source.remaining()) return null
+    val buffer = source.duplicate()
     val pixels = ByteArray(width * height)
-    val start = buffer.position()
     for (row in 0 until height) {
-        buffer.position(start + row * plane.rowStride)
-        buffer.get(pixels, row * width, width)
+        val offset = source.position() + row * rowStride
+        if (pixelStride == 1) {
+            buffer.position(offset)
+            buffer.get(pixels, row * width, width)
+        } else {
+            for (x in 0 until width) pixels[row * width + x] = buffer.get(offset + x * pixelStride)
+        }
     }
     return decodeQrFromLuminance(PlanarYUVLuminanceSource(pixels, width, height, 0, 0, width, height, false))
+}
+
+private fun ImageProxy.readQr() = planes.firstOrNull()?.let {
+    decodeQrPlane(it.buffer, width, height, it.rowStride, it.pixelStride)
 }
 
 @Composable
@@ -126,6 +137,9 @@ internal fun QrScannerSheet(close: () -> Unit, paired: (String) -> Unit) {
                                 last = now
                                 image.readQr()?.let { main.execute { if (active) accept(it) } }
                             }
+                        } catch (e: RuntimeException) {
+                            android.util.Log.w("KinCamera", "扫码画面不可用", e)
+                            main.execute { unavailable() }
                         } finally { image.close() }
                     }
                     preview.controller = camera
@@ -135,10 +149,13 @@ internal fun QrScannerSheet(close: () -> Unit, paired: (String) -> Unit) {
                 } catch (_: Exception) { unavailable() }
                 onDispose {
                     active = false
-                    controller?.clearImageAnalysisAnalyzer()
-                    preview.controller = null
-                    controller?.unbind()
-                    worker.shutdown()
+                    try {
+                        controller?.clearImageAnalysisAnalyzer()
+                        preview.controller = null
+                        controller?.unbind()
+                    } catch (e: RuntimeException) {
+                        android.util.Log.w("KinCamera", "相机关闭异常", e)
+                    } finally { worker.shutdown() }
                 }
             }
         }

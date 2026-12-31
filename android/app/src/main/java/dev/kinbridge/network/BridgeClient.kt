@@ -193,7 +193,7 @@ internal fun pairRequest(url: String, code: String): Request {
 class BridgeClient(
     private val prefs: AppPrefs,
     private val clientProvider: PinnedHttpClientProvider = PinnedHttpClientProvider.shared,
-    private val healthEnabled: () -> Boolean = { true },
+    private val healthEnabled: () -> Boolean = { false },
 ) {
     @Volatile private var activePollCall: Call? = null
 
@@ -271,19 +271,22 @@ class BridgeClient(
     private val sharesLocation get() = prefs.telemetryEnabled && prefs.locationMode != LocationMode.OFF
     private val sharesHeartRate get() = prefs.telemetryEnabled && prefs.shareHeartRate && prefs.enableWatchLiveHr
 
-    private suspend fun share(block: () -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
-        sharingLock.withLock { networkResult(block) }
+    private suspend fun share(block: suspend () -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
+        sharingLock.withLock { networkResult { block() } }
     }
 
-    suspend fun revokeSharing(location: Boolean, health: Boolean): Result<Unit> = share {
+    suspend fun revokeSharing(location: Boolean, health: Boolean, daily: Boolean = false, permissionLost: Boolean = false): Result<Unit> = share {
         val fields = buildMap<String, JsonPrimitive> {
             if (location && !sharesLocation) put("location_mode", JsonPrimitive("off"))
-            if (health && !sharesHeartRate) put("health_shared", JsonPrimitive(false))
+            if (permissionLost || (health && !sharesHeartRate) || (daily && !healthEnabled())) put("health_shared", JsonPrimitive(false))
         }
         if (fields.isNotEmpty()) postJson("/api/v1/telemetry/revoke", JsonObject(fields).toString())
     }
 
-    suspend fun uploadHealthSnapshot(baseUrl: String, phoneToken: String, tlsPin: String, payloadJson: String): Result<Unit> = share {
+    suspend fun uploadHealthSnapshot(baseUrl: String, phoneToken: String, tlsPin: String, payloadJson: String,
+                                     stillPermitted: suspend () -> Boolean): Result<Unit> = share {
+        if (!prefs.telemetryEnabled || !healthEnabled() || !stillPermitted()) return@share
+        // Permission lookup can suspend while the user switches off sharing.
         if (!prefs.telemetryEnabled || !healthEnabled()) return@share
         if (baseUrl != requireBaseUrl() || phoneToken != requireToken() || tlsPin != prefs.tlsPinForConnection()) return@share
         val request = Request.Builder().url("${baseUrl.trimEnd('/')}/api/v1/telemetry/health")
@@ -307,6 +310,7 @@ class BridgeClient(
     }
 
     suspend fun uploadPhoneTelemetry(payload: PhoneTelemetryDto): Result<Unit> = share {
+        if (!prefs.telemetryEnabled) return@share
         val current = if (!sharesLocation && payload.location != null)
             payload.copy(location = null, locationStatus = "off", contextTag = null) else payload
         postJson("/api/v1/telemetry/phone", json.encodeToString(current))

@@ -63,7 +63,9 @@ class EarTest {
         val requested = mutableListOf<String>()
         var delayed: String? = null
         var cancelled = false
-        override suspend fun synthesize(text: String): FilePreviewUi {
+        var failed: String? = null
+        override suspend fun synthesize(text: String): FilePreviewUi? {
+            if (text == failed) return null
             requested += text
             if (text == delayed) try { kotlinx.coroutines.awaitCancellation() } finally { cancelled = true }
             return FilePreviewUi("speech", "audio/mpeg", text)
@@ -235,5 +237,15 @@ class EarTest {
         assertNull(ear.phase)
         assertFalse(phone.talk.voiceActive || phone.talk.voiceRecording)
         assertEquals(persistentListOf<VoicePendingEntity>(), phone.talk.voicePendingList)
+    }
+
+    @Test fun oneFailedSynthesisDoesNotDiscardFollowingSentences() = with { phone, ear, _ ->
+        phone.failed = "第二句。"
+        ear.begin()
+        ear.tap()
+        phone.answers("第一句。第二句。第三句。")
+        phone.clearSpeech()
+        assertEquals(listOf("第一句。", "第三句。"), phone.spoken)
+        ear.end()
     }
 }

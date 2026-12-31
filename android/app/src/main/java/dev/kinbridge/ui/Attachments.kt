@@ -43,6 +43,12 @@ internal class Attachments(
         private set
     private var job: Job? = null
     private var source: Uri? = null
+    private var capture: File? = null
+    private fun releaseSource() {
+        capture?.delete()
+        capture = null
+        source = null
+    }
     val blocked get() = uploading || problem != null
 
     fun cancel() {
@@ -50,15 +56,22 @@ internal class Attachments(
         progress = 0
         uploading = false
         problem = null
-        source = null
+        releaseSource()
     }
     fun clear() { cancel(); ready = emptyList() }
-    fun retry() { source?.let(::pick) }
+    fun retry() { source?.let(::upload) }
     fun remove(file: Receipt) { ready = ready - file }
 
-    fun pick(uri: Uri) {
+    fun pick(uri: Uri, photo: File? = null) {
         cancel()
         source = uri
+        capture = photo
+        upload(uri)
+    }
+
+    private fun upload(uri: Uri) {
+        problem = null
+        progress = 0
         uploading = true
         job = scope.launch {
             networkResult {
@@ -107,7 +120,7 @@ internal class Attachments(
                             if (response["image"] is JsonObject || mime.startsWith("image/") && response["file"] !is JsonObject) "image" else "file", name, sid)
                     } finally { tmp.delete() }
                 }
-            }.onSuccess { ready = ready + it; source = null }
+            }.onSuccess { ready = ready + it; releaseSource() }
                 .onFailure { problem = if (it is TooLarge) "文件超过了 4 MB" else "没传过去" }
             uploading = false
         }
@@ -124,7 +137,13 @@ internal fun attachmentMenu(files: Attachments): List<MenuItem> {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         pending?.let { path ->
             val file = File(path)
-            if (taken && file.length() > 0) files.pick(uri(file)) else file.delete()
+            try {
+                if (taken && file.length() > 0) files.pick(uri(file), file) else file.delete()
+            } catch (e: RuntimeException) {
+                file.delete()
+                android.util.Log.w("KinCamera", "没读到照片", e)
+                notice("没读到这张照片，请重新拍摄")
+            }
         }
         pending = null
     }
@@ -144,8 +163,8 @@ internal fun attachmentMenu(files: Attachments): List<MenuItem> {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) takePhoto() else notice("拍照需要允许 Kin 使用相机")
     }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(files::pick) }
-    val doc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(files::pick) }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> files.pick(uri) } }
+    val doc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { uri -> files.pick(uri) } }
     return listOf(
         MenuItem("拍一张") {
             val cameraPermission = android.Manifest.permission.CAMERA

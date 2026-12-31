@@ -21,6 +21,20 @@ class QrPairingTest {
         }
     }
 
+    @Test fun rotatedCameraFramesWithPaddingAndAnOffsetDecodeWithoutMovingTheBuffer() {
+        val qr = QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, 240, 240)
+        for (stride in listOf(1, 2)) {
+            val row = 240 * stride + 12
+            val buffer = java.nio.ByteBuffer.allocate(row * 240 + 4).apply { position(4) }
+            for (y in 0..239) for (x in 0..239)
+                buffer.put(4 + y * row + x * stride, if (qr[y, 239 - x]) 0 else -1)
+            assertEquals(code, decodeQrPlane(buffer, 240, 240, row, stride))
+            assertEquals(4, buffer.position())
+            buffer.limit(buffer.limit() - row)
+            assertNull(decodeQrPlane(buffer, 240, 240, row, stride))
+        }
+    }
+
     @Test fun acceptsRelayCodesAndRejectsUnrelatedImages() {
         assertEquals(code, extractPairingPayload(" $code "))
         assertNull(extractPairingPayload("https://example.org"))

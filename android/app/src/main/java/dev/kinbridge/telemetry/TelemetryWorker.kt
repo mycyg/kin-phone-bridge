@@ -53,8 +53,9 @@ class TelemetryWorker(
         val client = BridgeClient(prefs, healthEnabled = { daily.enabled })
         val location = inputData.getBoolean("revokeLocation", false)
         val health = inputData.getBoolean("revokeHealth", false)
-        if (location || health) {
-            return if (client.revokeSharing(location, health).isSuccess) Result.success() else Result.retry()
+        val revokeDaily = inputData.getBoolean("revokeDailyHealth", false)
+        if (location || health || revokeDaily) {
+            return if (client.revokeSharing(location, health, revokeDaily).isSuccess) Result.success() else Result.retry()
         }
         val since = prefs.lastAlertId
         client.fetchAlerts(since).onSuccess { response ->
@@ -75,8 +76,10 @@ class TelemetryWorker(
                 val base = prefs.baseUrl
                 val token = prefs.phoneToken
                 val pin = prefs.tlsPinForConnection()
-                HealthConnectCollector.collectIfReady(applicationContext)?.let {
-                    client.uploadHealthSnapshot(base, token, pin, it).getOrThrow()
+                HealthConnectCollector.collectIfReady(applicationContext) {
+                    client.revokeSharing(location = false, health = false, permissionLost = true).getOrThrow()
+                }?.let { snapshot ->
+                    client.uploadHealthSnapshot(base, token, pin, snapshot.json, snapshot.stillPermitted).getOrThrow()
                 }
             }.onFailure { android.util.Log.w("KinHealth", "日常健康没同步", it) }
         }
@@ -136,10 +139,10 @@ class TelemetryWorker(
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
         }
 
-        fun retryRevocation(context: Context, location: Boolean, health: Boolean) {
+        fun retryRevocation(context: Context, location: Boolean, health: Boolean, daily: Boolean = false) {
             val req = OneTimeWorkRequestBuilder<TelemetryWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setInputData(androidx.work.workDataOf("revokeLocation" to location, "revokeHealth" to health))
+                .setInputData(androidx.work.workDataOf("revokeLocation" to location, "revokeHealth" to health, "revokeDailyHealth" to daily))
                 .build()
             WorkManager.getInstance(context).enqueue(req)
         }

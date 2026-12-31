@@ -223,16 +223,21 @@ internal class Ear(private val vm: Voice, private val scope: CoroutineScope, pri
         val sentences = Sentences()
         val player = launch {
             fun next() = async {
-                val line = queue.receiveCatching().getOrNull() ?: return@async null
-                phase = Aloud.SPEAKS
-                vm.synthesize(line)
+                for (line in queue) {
+                    phase = Aloud.SPEAKS
+                    vm.synthesize(line)?.let { return@async it }
+                }
+                null
             }
             var pending = next()
             while (true) {
                 val audio = pending.await() ?: break
                 vm.play(audio)
                 pending = next()
-                until(600_000) { it.speech == null }
+                if (!until(600_000) { it.speech == null }) {
+                    pending.cancel()
+                    break
+                }
             }
         }
         val reader = launch {

@@ -54,7 +54,7 @@ private fun Map.Entry<String, JsonElement>.words(): String? = value.scalar()
     ?: (value as? JsonArray)?.map { it.scalar() }?.takeIf { it.isNotEmpty() && null !in it }?.joinToString("、")
     ?: value.toString().takeIf { key == "artifacts" }
 internal fun JsonObject.entry() = EntryUi(
-    str("id", "key", "path", "eventId", "impressionId", "personId", "requestId", "desireId", "questionId", "checkpointId", "memoryId", "sourceId", "letterId", "diaryId", "routineId").orEmpty(),
+    str("id", "key", "path", "eventId", "impressionId", "personId", "requestId", "desireId", "questionId", "askId", "checkpointId", "memoryId", "sourceId", "letterId", "diaryId", "routineId").orEmpty(),
     str("title", "name", "label", "summary", "subject").orEmpty(),
     str("text", "content", "body", "quote", "message", "description", "question", "note", "summary", "result", "output", "feeling").orEmpty(),
     str("at", "hour", "dueAt", "nextAt", "remindAt", "scheduledAt", "time", "date", "createdAt", "atMs"),

@@ -28,14 +28,20 @@ class SwarmNowWidget : KinWidget() {
         val task = picture.snapshot.task
         if (task == null) return Box(GlanceModifier.fillMaxSize().opens("studio"), Alignment.Center) { Spoken("工作室里很安静", look.ink2, 1) }
         val footer = studioCountsFooter(task)
+        val scale = androidx.glance.LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+        val statusHeight = maxOf(WidgetLayoutMetrics.STUDIO_STATUS_ROW_DP * scale, if (task.letter != null) 26f else 0f)
+        val showStatus = innerHeight.value >= statusHeight + 6f + WidgetLayoutMetrics.STUDIO_HEADLINE_LINE_DP * scale
+        // The letter and the actual 6/4/4 dp gaps take more space than plain text rows.
+        val extra = statusHeight - WidgetLayoutMetrics.STUDIO_STATUS_ROW_DP * scale + 4f +
+            (if (task.line != null) 2f else 0f) + (if (footer != null) 2f else 0f)
         val budget = planStudioLayout(
-            innerHeightDp = innerHeight.value,
-            fontScale = largerWords,
+            innerHeightDp = innerHeight.value - extra,
+            fontScale = scale,
             hasDetail = task.line != null,
             hasFooterCounts = footer != null,
         )
         Column(GlanceModifier.fillMaxSize().opens("studio", task.taskId).padding(horizontal = 16.dp, vertical = 12.dp), Alignment.CenterVertically) {
-            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (showStatus) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (task.letter != null) {
                     Letter(task.letter, look.ink)
                     Spacer(GlanceModifier.width(9.dp))
@@ -51,7 +57,7 @@ class SwarmNowWidget : KinWidget() {
                 }
                 Small(state, if (task.waits) look.warm else look.ink2)
             }
-            Spoken(task.text, look.ink, budget.headlineMaxLines, GlanceModifier.padding(top = 6.dp))
+            Spoken(task.text, look.ink, budget.headlineMaxLines, GlanceModifier.padding(top = if (showStatus) 6.dp else 0.dp))
             if (task.line != null && budget.detailMaxLines > 0) {
                 Small(task.line, look.ink2, GlanceModifier.padding(top = 4.dp), budget.detailMaxLines)
             }

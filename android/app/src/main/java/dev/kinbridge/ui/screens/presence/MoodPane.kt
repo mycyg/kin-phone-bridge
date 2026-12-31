@@ -83,11 +83,22 @@ internal fun List<MoodGroup>.withDrives(intimacy: Int?, energy: Int?, boredom: I
     return if (isEmpty() && near.size + stirs.size > 0) listOf(MoodGroup(Card.MOOD.title, (near + stirs).toImmutableList())) else groups
 }
 
+internal fun NowState.moodDetailsAt(story: DayStory?, hour: Float): List<String> {
+    val latest = story?.moods?.lastOrNull { it.hour <= hour } ?: return moodDetails
+    return buildList {
+        latest.lift?.let { add("愉悦度 ${it.toString().removeSuffix(".0")}") }
+        latest.stir?.let { add("唤醒度 ${it.toString().removeSuffix(".0")}") }
+        addAll(moodDetails.filterNot { line ->
+            latest.lift != null && line.startsWith("愉悦度 ") || latest.stir != null && line.startsWith("唤醒度 ")
+        })
+    }
+}
+
 /** Why she feels like this. What is too long for the title begins it. */
 @Composable
 internal fun MoodPane(state: NowState, groups: List<MoodGroup>, story: DayStory?, hour: Float, isHerWords: Boolean) {
     state.about(isHerWords)?.takeIf { it.length > LongestTitle }?.let { Words(it, style = type.voiceL) }
-    MoodDetails(state.moodDetails)
+    MoodDetails(state.moodDetailsAt(story, hour))
     state.undertone?.let { Words(it, style = type.voiceM) }
     if (isHerWords) state.moodSentence?.let { Hint(it) }
     val points = remember(story, hour) { story?.upsAndDowns(hour).orEmpty() }

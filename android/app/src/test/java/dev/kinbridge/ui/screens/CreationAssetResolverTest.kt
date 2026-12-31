@@ -15,6 +15,13 @@ class CreationAssetResolverTest {
         assertNull(resolveCreationAssetPath("note.html", "${root}2026-garden/style.css"))
     }
 
+    @Test fun siblingStepsWithinAPlanCannotReadEachOther() {
+        val entry = "plan/step1/index.html"
+        assertEquals("plan/step1/images/a.png", resolveCreationAssetPath(entry, root + "plan/step1/images/a.png"))
+        assertNull(resolveCreationAssetPath(entry, root + "plan/step2/private.png"))
+        assertNull(resolveCreationAssetPath(entry, root + "plan/step1/%2e%2E/step2/private.png"))
+    }
+
     @Test fun rejectsEscapesAndOtherOrigins() {
         for (path in listOf("../x", "a/../x", "%2e%2e/x", "%252e%252e/x", "%5cfoo", "a\\b", "x%00", "/x", "")) {
             assertNull(path, resolve("${root}2026-garden/$path"))

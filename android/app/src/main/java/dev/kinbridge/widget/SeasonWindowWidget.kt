@@ -28,18 +28,22 @@ class SeasonWindowWidget : KinWidget() {
         val context = LocalContext.current
         val words = snapshot.thought ?: snapshot.feeling
         val next = listOfNotNull(snapshot.nextWhen, snapshot.nextReminder).joinToString("  ").takeIf { snapshot.nextReminder != null }
+        val scale = context.resources.configuration.fontScale.coerceAtLeast(1f)
+        val height = innerHeight.value
+        val compact = height < WidgetLayoutMetrics.WINDOW_BUTTON_COMPACT_DP + WidgetLayoutMetrics.WINDOW_SPOKEN_LINE_DP * scale
         val budget = planWindowLayout(
-            innerHeightDp = innerHeight.value,
-            fontScale = largerWords,
+            innerHeightDp = height,
+            fontScale = scale,
             hasPlace = snapshot.place != null,
             hasNextReminder = next != null,
             hasFreshHighlight = snapshot.freshNote != null,
         )
         val keys = budget.buttonHeightDp.dp
-        Column(GlanceModifier.fillMaxSize().opens("presence").padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(GlanceModifier.fillMaxSize().opens("presence").padding(horizontal = 16.dp, vertical = if (compact) 2.dp else 12.dp)) {
             if (budget.showPlace && snapshot.place != null) Small(snapshot.place, look.ink2)
             Column(GlanceModifier.defaultWeight().fillMaxWidth(), Alignment.CenterVertically) {
-                if (words != null) Spoken(words, look.ink, budget.spokenMaxLines)
+                val spoken = words ?: snapshot.freshNote?.takeUnless { budget.showFreshHighlight }
+                if (spoken != null) Spoken(spoken, look.ink, budget.spokenMaxLines)
                 if (budget.showFreshHighlight && snapshot.freshNote != null) {
                     Small(snapshot.freshNote, look.warm, GlanceModifier.padding(top = 5.dp))
                 }

@@ -110,8 +110,14 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
     }
 
     val keystoreError: String?
-        get() = if (Secret.entries.any { prefs.contains(it.encrypted) && KeystoreSecretStore.read(prefs, it) == null })
-            "本机凭据已失效，请重新配对或重新填写访问密钥" else null
+        get() = when {
+            unreadable(Secret.TLS_PIN) -> "本机的证书指纹无法读取，请重新填写指纹或扫描带指纹的配对码"
+            unreadable(Secret.PHONE_TOKEN) -> "本机的访问密钥无法读取，请重新配对或重新填写访问密钥"
+            else -> null
+        }
+
+    private fun unreadable(secret: Secret) =
+        prefs.contains(secret.encrypted) && KeystoreSecretStore.read(prefs, secret) == null
 
     var companionFeatureEnabled: Boolean
         get() = prefs.getBoolean("companion_feature_enabled", DEFAULT_COMPANION_FEATURE_ENABLED)

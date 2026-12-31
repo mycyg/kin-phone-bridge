@@ -1,5 +1,10 @@
 package dev.kinbridge.telemetry
 
+import dev.kinbridge.data.AppPrefs
+import dev.kinbridge.network.BridgeClient
+import dev.kinbridge.network.httpFixture
+import dev.kinbridge.network.inMemoryPreferences
+import kotlinx.coroutines.test.runTest
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
@@ -27,6 +32,35 @@ class HealthConnectCollectorTest {
         assertNull(healthSnapshotJson(now, date))
         assertEquals("""{"captured_at":"$now","source":"health_connect","payload":{"steps":{"value":0,"sampledAt":"$now","date":"$date"}}}""",
             healthSnapshotJson(now, date, steps = 0))
+    }
+
+    @Test fun revokingDailyHealthWithWatchStillOnRemovesThePreviousSnapshot() = runTest {
+        val storage = inMemoryPreferences()
+        val token = "t".repeat(32)
+        storage.edit().putString("phone_token", token).apply()
+        val prefs = AppPrefs(storage).apply { baseUrl = "https://bridge.test"; shareHeartRate = true }
+        val requests = mutableListOf<okhttp3.Request>()
+        var enabled = true
+        val client = BridgeClient(prefs, httpFixture { requests += it; 200 to "{}" }) { enabled }
+        suspend fun upload(check: suspend () -> Boolean) =
+            client.uploadHealthSnapshot(prefs.baseUrl, token, "", healthSnapshotJson(now, date, 42)!!, check).getOrThrow()
+        upload { false }
+        prefs.telemetryEnabled = false
+        upload { true }
+        prefs.telemetryEnabled = true
+        upload { enabled = false; true }
+        upload { true }
+        assertTrue(requests.isEmpty())
+        client.revokeSharing(false, false, daily = true).getOrThrow()
+        assertEquals("/api/v1/telemetry/revoke", requests.single().url.encodedPath)
+        assertEquals("""{"health_shared":false}""", okio.Buffer().apply { requests.single().body!!.writeTo(this) }.readUtf8())
+        enabled = true
+        client.revokeSharing(false, false, daily = true).getOrThrow()
+        upload { true }
+        assertEquals(2, requests.size)
+        assertEquals("/api/v1/telemetry/health", requests.last().url.encodedPath)
+        client.revokeSharing(false, false, permissionLost = true).getOrThrow()
+        assertEquals("/api/v1/telemetry/revoke", requests.last().url.encodedPath)
     }
 
     @Test fun missingProviderDoesNotBreakTelemetry() {

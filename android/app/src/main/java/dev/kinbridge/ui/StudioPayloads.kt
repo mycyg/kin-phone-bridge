@@ -12,9 +12,11 @@ private fun JsonObject.risky() = flag("highRisk") || str("risk", "riskLevel") in
 
 internal fun JsonObject.approvals(taskId: String = "", parentTainted: Boolean = false,
                                   parentRisk: Boolean = false): ImmutableList<StudioApprovalUi> {
-    val rows = rows("pendingApprovals", "approvals", "asks", "pendingAsks", "ask", ".ask") +
+    val rows = rows("pendingApprovals", "approvals", "asks", "pendingAsks", "ask", ".ask").ifEmpty {
+        if (taskId.isNotEmpty()) rows("waiting") else emptyList()
+    } +
         rows("pending").filter { it.str("type", "kind") in setOf("ask", ".ask", "approval") }
-    return rows.filter { it.str("status") !in setOf("approved", "denied", "answered", "expired") }.map {
+    return rows.filter { it.str("kind") != "question" && it.str("status") !in setOf("approved", "denied", "answered", "expired") }.map {
         StudioApprovalUi(it.str("id", "approvalId", "askId", "requestId").orEmpty(),
             it.str("taskId", "roomId") ?: taskId, it.label("summary", "title", "description", "text", "action").orEmpty(),
             parentTainted || isTainted() || it.isTainted() || it.obj("action").isTainted(),
@@ -22,6 +24,11 @@ internal fun JsonObject.approvals(taskId: String = "", parentTainted: Boolean = 
             it.flag("canAlwaysAllow") && !scopeDenied() && !it.obj("action").scopeDenied())
     }.toImmutableList()
 }
+
+private fun JsonObject.questionRows() =
+    rows("asks").filter { it.str("kind") == "question" } + rows("pendingQuestions", "questions")
+
+private fun JsonObject.questionEntries() = questionRows().map { it.entry() }.distinctBy { it.id }.toImmutableList()
 
 internal fun JsonObject.parseTasks(): ImmutableList<StudioTaskUi> {
     val data = section("studioActive", "studio")
@@ -34,7 +41,7 @@ internal fun JsonObject.parseTasks(): ImmutableList<StudioTaskUi> {
         val id = t.str("id", "taskId", "roomId").orEmpty()
         val status = t.str("state", "status").orEmpty().lowercase()
         val approvals = t.approvals(id, isTainted() || data.isTainted(), risky() || data.risky())
-        val questions = t.entriesOf("pendingQuestions", "questions")
+        val questions = t.questionEntries()
         val group = when {
             t.flag("archived") || t.field("archivedAt") != null || status == "archived" -> StudioGroup.ARCHIVED
             status in setOf("done", "completed", "failed", "stopped", "interrupted", "cancelled") -> StudioGroup.DONE
@@ -124,9 +131,9 @@ internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): Stu
     val risky = risky() || room.risky() || task.risky() || meta?.highRisk == true
     val scopeAllowed = !scopeDenied() && !room.scopeDenied() && !task.scopeDenied() && meta?.taskScopeAllowed != false
     val pending = when {
-        task.field("pendingApprovals", "approvals", "asks", "pending", "pendingAsks", "ask", ".ask") != null ->
+        task.field("pendingApprovals", "approvals", "asks", "pending", "pendingAsks", "ask", ".ask", "waiting") != null ->
             task.approvals(taskId)
-        changed -> persistentListOf()
+        changed || task.field("pendingApprovalCount") != null -> persistentListOf()
         else -> old.pendingApprovals
     }
     val approvals = pending.filter { it.taskId == taskId }.map { incoming ->
@@ -135,8 +142,8 @@ internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): Stu
             highRisk = risky || incoming.highRisk || known?.highRisk == true,
             taskScopeAllowed = scopeAllowed && incoming.taskScopeAllowed && known?.taskScopeAllowed != false)
     }.toImmutableList()
-    val questions = if (changed || task.field("pendingQuestions", "questions") != null)
-        task.entriesOf("pendingQuestions", "questions") else old.pendingQuestions
+    val questions = if (changed || task.field("pendingQuestions", "questions", "asks", "pendingApprovalCount") != null)
+        task.questionEntries() else old.pendingQuestions
     val results = (task.entriesOf("results", "result") + task.entriesOf("changes", "diffs")).toImmutableList()
     val seatRev = task.int("seatRev", "seatRevision") ?: if (changed) null else old.seatRev ?: meta?.seatRev
     return old.copy(
@@ -289,7 +296,7 @@ private fun JsonObject.parseTask(quotas: Map<String, Quota>, zone: ZoneId, allCo
 
     val runs = runs()
     val asks = asked()
-    val questions = (rows("asks").filter { it.str("kind") == "question" } + rows("pendingQuestions", "questions")).mapNotNull { it.parseQuestion(ref, confidential) }.distinctBy { it.ref }
+    val questions = questionRows().mapNotNull { it.parseQuestion(ref, confidential) }.distinctBy { it.ref }
     val busy = if (running) runs.mapNotNull { it.parseBusy(asks.mapNotNull { ask -> ask.str("id") }.toSet(), confidential, zone) } else emptyList()
 
     val opened = openedBatches()
@@ -404,6 +411,15 @@ internal fun WorkState.roomRequest(id: String): Ask {
 
 internal fun WorkTask.pollRoom() = running && !away
 
+/** Finish the current read before deciding whether the task needs another poll. */
+internal fun WorkState.nextRoomPage(id: String, request: Ask, page: JsonObject): Ask? {
+    val since = request.query["sinceSeq"]?.toInt() ?: return null
+    if (tasks.find { it.ref.raw == id }?.confidential == true) return null
+    val next = roomRequest(id)
+    val cursor = next.query["sinceSeq"]?.toInt() ?: return next // new generation or unsealed answers
+    return next.takeIf { page.flag("hasMore") && cursor > since }
+}
+
 internal fun WorkState.readRoom(id: String, data: JsonObject, zone: ZoneId, incremental: Boolean): WorkState {
     val envelope = data.section("room")
     val row = envelope.obj("task")
@@ -415,11 +431,12 @@ internal fun WorkState.readRoom(id: String, data: JsonObject, zone: ZoneId, incr
     val live = if (row.isEmpty()) previous else {
         val fresh = (row + buildJsonObject { put("id", id); generation?.let { put("generation", it) } })
             .parseTask(quotas, zone, data.isTainted() || previous?.confidential == true)!!
-        if (previous == null || fresh.confidential) fresh else fresh.copy(
+        // workItemView always sends the count, even when the last ask, run or rule has disappeared.
+        if (previous == null || fresh.confidential || row.field("pendingApprovalCount") != null && row.field("id") != null) fresh else fresh.copy(
             title = if (row.field("label", "title", "name") == null) previous.title else fresh.title,
             state = if (row.field("state", "status", "ended") == null && !reset) previous.state else fresh.state,
             away = if (row.keys.none { it in setOf("archived", "archivedAt", "state", "status") }) previous.away else fresh.away,
-            busy = if (!reset && fresh.running && row.field("runs", "activeRuns", "workers") == null) previous.busy else fresh.busy,
+            busy = if (!reset && fresh.running && row.field("doing", "runs", "activeRuns", "workers") == null) previous.busy else fresh.busy,
             progress = if (!reset && fresh.running && "progress" !in row) previous.progress else fresh.progress,
             measure = if (!reset && fresh.running) fresh.measure ?: previous.measure else fresh.measure,
             together = if ("swarm" in row) fresh.together else previous.together,
@@ -428,8 +445,8 @@ internal fun WorkState.readRoom(id: String, data: JsonObject, zone: ZoneId, incr
             seats = if (!reset && row.field("seatStates", "seats") == null) previous.seats else
                 (previous.seats.filter { it.leads && !fresh.together && "swarm" !in row } + fresh.seats).toImmutableList(),
             helpers = fresh.helpers.ifEmpty { previous.helpers }.toImmutableList(),
-            approvals = if (!reset && row.field("pendingApprovals", "approvals", "asks", "waiting", "pendingApproval") == null) previous.approvals else fresh.approvals,
-            questions = if (!reset && row.field("pendingQuestions", "questions", "asks") == null) previous.questions else fresh.questions,
+            approvals = if (!reset && fresh.running && row.field("pendingApprovals", "approvals", "asks", "waiting", "pendingApproval", "pendingApprovalCount") == null) previous.approvals else fresh.approvals,
+            questions = if (!reset && fresh.running && row.field("pendingQuestions", "questions", "asks", "pendingApprovalCount") == null) previous.questions else fresh.questions,
             batches = if (!reset && "blindBatches" !in row) previous.batches else fresh.batches,
             files = if (!reset && "files" !in row) previous.files else fresh.files,
             rules = if (!reset && "allowRules" !in row) previous.rules else fresh.rules,
@@ -438,7 +455,9 @@ internal fun WorkState.readRoom(id: String, data: JsonObject, zone: ZoneId, incr
     val parsed = data.parseRoom(old, live, zone)
     // Count even filtered or retracted events. Cached tails and older pages never advance this cursor.
     val last = envelope.rows("events", "messages", "items", "tail").maxOfOrNull { it.section("payload").int("seq", "sessionSeq") ?: 0 }
-    val cursor = if (incremental && reset) null else maxOf(if (incremental) old.lastSeq ?: 0 else 0, last ?: envelope.int("lastSeq") ?: 0)
+    val revealed = old.sealed.any { it in parsed.opened }
+    val cursor = if (incremental && (reset || revealed)) null
+        else maxOf(if (incremental) old.lastSeq ?: 0 else 0, envelope.int("newestSeq", "lastSeq") ?: last ?: 0)
     val updated = if (live == null || live === previous) tasks else (tasks.filterNot { it.ref == ref } + live).sortedBy { it.group }.toImmutableList()
     return copy(tasks = updated, room = parsed.copy(lastSeq = cursor)).started().withRules()
 }

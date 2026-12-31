@@ -224,7 +224,7 @@ private fun DailyHealth() {
         enabled = it
         prefs.enabled = it
         if (it && hasData) TelemetryWorker.syncNow(context)
-        if (!it) TelemetryWorker.retryRevocation(context, location = false, health = true)
+        if (!it) TelemetryWorker.retryRevocation(context, location = false, health = false, daily = true)
     }, isEnabled = client != null || enabled, note = when {
         client == null -> "未安装 Health Connect，当前仅可同步手表心率"
         enabled && !hasData -> "选一选，哪些记录可以让她知道"
@@ -238,7 +238,10 @@ private fun DailyHealth() {
         }
         LivingGlassButton("选择允许的项目", {
             try { request.launch(requested) }
-            catch (_: android.content.ActivityNotFoundException) { client = null }
+            catch (e: RuntimeException) {
+                android.util.Log.w("KinHealth", "无法打开健康权限设置", e)
+                client = null
+            }
         })
     }
 }

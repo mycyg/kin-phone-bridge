@@ -21,7 +21,7 @@ class CompanionUpdatesTest {
         assertEquals(mapOf("id" to "w","sinceSeq" to "6","limit" to "50"), first.work.roomRequest("w").query)
         val next = first.poll("""{"task":{"state":"running","configVersion":4,"generation":1,
             "approvals":[{"id":"a","summary":"看看文件"}],"questions":[{"id":"q","specialistId":"claude","text":"可以吗"}],
-            "seats":[{"specialistId":"claude","mode":"auto"}]},"events":[{"seq":7,"text":"等你回复"}]}""")
+            "seats":[{"specialistId":"claude","mode":"auto","seatRev":3}]},"events":[{"seq":7,"text":"等你回复"}]}""")
         val live = next.work.tasks.single()
         assertEquals(listOf(5L,7L), next.work.room!!.events.map { it.seq })
         assertEquals(4, live.configVersion)
@@ -29,7 +29,7 @@ class CompanionUpdatesTest {
         assertEquals("a", live.approvals.single().ref.raw)
         assertEquals("a", next.studio.pendingApprovals.single().id)
         val ask = StudioRequests.reply(live.questions.single(), 1, "好", "r", live.seats.single() to Tier.ASK_KIN, live.configVersion)
-        assertEquals(payload("""{"specialistId":"claude","mode":"kin-approve","expectedConfigVersion":4}"""), ask.body!!.obj("seat"))
+        assertEquals(payload("""{"specialistId":"claude","mode":"kin-approve","expectedConfigVersion":4,"expectedSeatRev":3}"""), ask.body!!.obj("seat"))
         val empty = next.poll("""{"task":{"approvals":[],"questions":[]},"events":[]}""")
         assertTrue(empty.work.tasks.single().approvals.isEmpty())
         assertTrue(empty.work.tasks.single().questions.isEmpty())
@@ -96,6 +96,9 @@ class CompanionUpdatesTest {
         assertNull(AppPrefs(clean).keystoreError)
         clean.edit().putString("phone_token_enc", "!invalid").apply()
         assertTrue(AppPrefs(clean).keystoreError!!.contains("重新配对"))
+        clean.edit().putString("tls_pin_sha256_enc", "!invalid").apply()
+        assertTrue(AppPrefs(clean).keystoreError!!.contains("证书指纹"))
+        assertThrows(java.io.IOException::class.java) { AppPrefs(clean).tlsPinForConnection() }
     }
 
     @Test fun retiredTraitsStayReadableAndMoodNumbersAreOptional() {
@@ -103,5 +106,48 @@ class CompanionUpdatesTest {
         assertEquals(2, traits.count { it.retired })
         val mood = initial.withSection("home",payload("""{"state":{"valence":-0.4,"arousal":0.2},"drives":{"boredom":{"threshold":60}}}"""),0)
         assertEquals(listOf("愉悦度 -0.4","唤醒度 0.2","无聊感 · 阈值 60"), mood.now.moodDetails)
+    }
+
+    @Test fun hostOmitsAsksWhenTheLastQuestionIsAnswered() {
+        val waiting = initial.poll("""{"workId":"w","generation":1,"task":{"id":"w","state":"running",
+            "waiting":[],"pendingApprovalCount":1,"asks":[{"kind":"question","askId":"q","question":"继续吗"}]},"events":[]}""")
+        assertTrue(waiting.studio.pendingApprovals.isEmpty())
+        assertEquals("q", waiting.studio.pendingQuestions.single().id)
+        val answered = waiting.poll("""{"workId":"w","generation":1,"task":{"id":"w","state":"running",
+            "pendingApprovalCount":0,"waiting":[],"pendingApproval":null},"events":[]}""")
+        assertFalse(answered.work.tasks.single().needsYou)
+        assertTrue(answered.studio.pendingQuestions.isEmpty())
+        assertTrue(answered.studio.pendingApprovals.isEmpty())
+    }
+
+    @Test fun terminalPageDrainsBeforePollingStopsAndOldGenerationsCannotReplaceIt() {
+        val first = initial.poll("""{"workId":"w","generation":1,"events":[{"seq":1,"text":"开始"}]}""")
+        val ask = first.work.roomRequest("w")
+        val page = payload("""{"workId":"w","generation":1,"task":{"state":"done"},"events":[{"seq":2,"text":"整理"}],"newestSeq":2,"hasMore":true}""")
+        val middle = first.withSection("work/room", page, 0, ask.query)
+        assertFalse(middle.work.tasks.single().pollRoom())
+        val last = middle.work.nextRoomPage("w", ask, page)!!
+        assertEquals("2", last.query["sinceSeq"])
+        val end = payload("""{"workId":"w","generation":1,"events":[{"seq":3,"text":"完成"}],"newestSeq":3,"hasMore":false}""")
+        val done = middle.withSection("work/room", end, 0, last.query)
+        assertNull(done.work.nextRoomPage("w", last, end))
+        assertEquals(listOf(1L, 2L, 3L), done.work.room!!.events.map { it.seq })
+        val reset = payload("""{"workId":"w","generation":2,"task":{"state":"running"},"events":[]}""")
+        val new = done.withSection("work/room", reset, 0, last.query)
+        assertEquals(mapOf("id" to "w"), new.work.nextRoomPage("w", last, reset)!!.query)
+        assertEquals(new, new.withSection("work/room", end, 0, last.query))
+    }
+
+    @Test fun hostDiaryCursorIsAnOffsetNotAnEntryId() {
+        val first = initial.withSection("diary", payload("""{"entries":[{"source_id":"r1","text":"今天"}],"cursor":30}"""), 0)
+        assertEquals("30", first.shelf.diaryCursor)
+        val older = first.withSection("diary", payload("""{"entries":[{"source_id":"r2","text":"昨天"}],"cursor":null}"""), 0, mapOf("cursor" to "30"))
+        assertNull(older.shelf.diaryCursor)
+        assertEquals(listOf("r1","r2"), older.shelf.diary.map { it.ref.raw })
+    }
+
+    @Test fun newWhisperAlsoHonorsHostLimitAtAnEmojiBoundary() {
+        val text = "啊".repeat(3999)
+        assertEquals(text, TalkRequests.whisper(text + "🌸", emptyList()).body!!.str("text"))
     }
 }

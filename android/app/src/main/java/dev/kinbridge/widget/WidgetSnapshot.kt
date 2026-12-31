@@ -5,6 +5,7 @@ import dev.kinbridge.ui.TaskState
 import dev.kinbridge.ui.WorkTask
 import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.comingUp
+import dev.kinbridge.ui.field
 import dev.kinbridge.ui.flag
 import dev.kinbridge.ui.int
 import dev.kinbridge.ui.isTainted
@@ -21,6 +22,8 @@ import dev.kinbridge.ui.withSection
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
@@ -49,6 +52,7 @@ data class WidgetSnapshot(
     val nextWhen: String? = null, val nextReminder: String? = null,
     val task: WidgetTask? = null,
     val freshNote: String? = null,
+    val revision: Long = 0,
 )
 
 fun buildWidgetSnapshot(
@@ -93,7 +97,7 @@ internal fun oneFeeling(sentence: String): String? = sentence.split('，', '。'
 /** Nothing about a period leaves the calendar, whoever mentions it, and nothing private leaves the app. */
 private fun String?.said(): String? = WidgetPrivacyFilter.redactText(this, false, "").ifEmpty { null }?.let(Words::discreet)
 
-private fun projectStudioTask(state: KinUiState, nowMs: Long): WidgetTask? {
+internal fun projectStudioTask(state: KinUiState, nowMs: Long): WidgetTask? {
     val summary = projectStudioWidget(
         StudioWidgetInput(
             tasks = state.work.tasks.filterNot { it.away }.map(::toStudioInput),
@@ -150,7 +154,7 @@ private fun projectStudioTask(state: KinUiState, nowMs: Long): WidgetTask? {
         line = line,
         letter = primary.actorLetter,
         waits = waits,
-        taskId = primary.taskId?.takeUnless(WidgetPrivacyFilter::containsSensitiveRef),
+        taskId = primary.taskId?.takeUnless { WidgetPrivacyFilter.containsSensitiveRef(it) || Words.discreet(it) != it },
         completed = completed,
         activeTaskCount = summary.activeTaskCount,
         activeSpecialistCount = summary.activeSpecialistCount,
@@ -188,9 +192,43 @@ private fun toStudioInput(task: WorkTask): StudioTaskInput {
     )
 }
 
+// The hot screen omits completion times and active runs. Join only those fields, never
+// bring full task descriptions, tool arguments or results onto the launcher.
+internal fun widgetWork(hot: JsonObject, work: JsonObject): JsonObject {
+    val details = (WidgetPrivacyFilter.clean(work) as JsonObject).rows("work").associateBy { it.str("id") }
+    val tasks = (WidgetPrivacyFilter.clean(hot) as JsonObject).rows("studioActive", "items", "tasks", "work")
+    return buildJsonObject {
+        put("items", JsonArray(tasks.map { task ->
+            val id = task.str("id") ?: return@map task
+            val row = details[id] ?: return@map task
+            if (row.isTainted()) return@map row
+            if (task.isTainted() || row.int("generation") != task.int("generation") || row.str("state") != task.str("state"))
+                return@map task
+            val runs = (row.rows("doing") + row.rows("activeRuns")).filter { it.str("state") != "ended" }
+                .mapNotNull { it.str("specialistId") }.distinct()
+            JsonObject(task + buildJsonObject {
+                row.str("ended")?.let { put("ended", it) }
+                if (runs.isNotEmpty()) put("doing", JsonArray(runs.map { buildJsonObject { put("specialistId", it) } }))
+            })
+        }))
+    }
+}
+
+// The full creations list has no per-title privacy guarantee. Only the number is needed.
+internal fun widgetPages(hot: JsonObject, creations: JsonObject): JsonObject {
+    val pages = (WidgetPrivacyFilter.clean(hot) as JsonObject).rows("pagesPreview", "items")
+    if (pages.any { it.str("kind") == "creation" }) return hot
+    val fresh = (WidgetPrivacyFilter.clean(creations) as JsonObject).rows("creations").mapNotNull { row ->
+        val at = row.str("finishedAt") ?: return@mapNotNull null
+        if (row.isTainted() || row.rows("artifacts").any { it.str("path")?.startsWith(".kin-sensitive/") == true }) return@mapNotNull null
+        buildJsonObject { put("kind", "creation"); put("at", at) }
+    }
+    return buildJsonObject { put("items", JsonArray(pages + fresh)) }
+}
+
 private const val FRESH_WINDOW_MS = 24L * 60 * 60 * 1000
 
-private fun projectFreshNote(presence: JsonObject, pagesPreviewJson: String?, nowMs: Long, zoneId: ZoneId): String? {
+internal fun projectFreshNote(presence: JsonObject, pagesPreviewJson: String?, nowMs: Long, zoneId: ZoneId): String? {
     var unreadLetters = presence.obj("letters").int("unread", "fresh") ?: 0
     var freshCreations = presence.obj("creations").int("fresh") ?: 0
     var latestLetterTitle: String? = null
@@ -213,7 +251,11 @@ private fun projectFreshNote(presence: JsonObject, pagesPreviewJson: String?, no
             val recent = at != null && nowMs - at in 0..FRESH_WINDOW_MS
             when (kind) {
                 "letter" -> {
-                    val unread = item.flag("unread") || (!item.flag("opened") && recent)
+                    val unread = when {
+                        item.field("unread") != null -> item.flag("unread")
+                        item.flag("opened") || item.field("openedAt") != null || item.str("state") in setOf("opened", "sealed") -> false
+                        else -> recent
+                    }
                     if (unread) {
                         previewLetters++
                         if (item.isTainted()) confidentialLetter = true
@@ -221,7 +263,7 @@ private fun projectFreshNote(presence: JsonObject, pagesPreviewJson: String?, no
                     }
                 }
                 "creation" -> {
-                    if (item.flag("fresh") || recent) {
+                    if (item.flag("fresh") || item.field("fresh") == null && recent) {
                         previewCreations++
                         if (item.isTainted()) confidentialCreation = true
                         if (latestCreationTitle == null) latestCreationTitle = item.str("title")

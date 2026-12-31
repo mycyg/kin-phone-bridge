@@ -223,6 +223,8 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         ProcessLifecycleOwner.get().lifecycle.removeObserver(watch)
         onBackground()
         deeds.appLeft()
+        chatFiles.clear()
+        studioFiles.clear()
         scenePlateManager.clear()
         super.onCleared()
     }
@@ -234,7 +236,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             talk(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
             val uri = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java)
                 ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-            uri?.takeIf { it.scheme == "content" }?.let(chatFiles::pick)
+            uri?.takeIf { it.scheme == "content" }?.let { chatFiles.pick(it) }
             return
         }
         val target = intent?.getStringExtra(EXTRA_OPEN_TAB)?.lowercase() ?: return
@@ -634,8 +636,9 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     fun sendWhisper(text: String) {
         if (!current.dialogue.shutterActive || text.isBlank()) return
         if (!foreground.value || shutter?.isActive == true) return
-        val ask = TalkRequests.whisper(text, current.dialogue.shutterMessages, current.dialogue.includeMood)
-        dialogue { copy(shutterSending = true, shutterMessages = (shutterMessages + ShutterTurnUi("user", text)).toImmutableList()) }
+        val sent = TalkRequests.whisperText(text.trim())
+        val ask = TalkRequests.whisper(sent, current.dialogue.shutterMessages, current.dialogue.includeMood)
+        dialogue { copy(shutterSending = true, shutterMessages = (shutterMessages + ShutterTurnUi("user", sent)).toImmutableList()) }
         shutter = runAction(Doing.SEND) {
             val reply = ReplyStream()
             try {
@@ -756,13 +759,17 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         if (!watching(id) || !prefs.isConfigured()) return
         roomPoll = viewModelScope.launch {
             while (isActive && watching(id)) {
-                val ask = current.work.roomRequest(id)
-                if (task(id)?.pollRoom() == false && "sinceSeq" in ask.query) break
                 if (monitor.state.value.isValidatedInternet) {
                     networkResult {
-                        fetch(ask)
-                        if ("sinceSeq" in ask.query && current.work.roomRequest(id).query["sinceSeq"] == null && watching(id) && task(id)?.pollRoom() != false)
-                            fetch(StudioRequests.room(id))
+                        var ask = current.work.roomRequest(id)
+                        while (isActive && watching(id)) {
+                            val page = withContext(Dispatchers.Default) {
+                                val data = payload(relay.getJson(ask.route, ask.query))
+                                mutable.update(understood(ask.route, data, ask.told))
+                                data.section("room")
+                            }
+                            ask = current.work.nextRoomPage(id, ask, page) ?: break
+                        }
                     }.onFailure {
                         error(Words.sayError(it, Doing.READ))
                     }

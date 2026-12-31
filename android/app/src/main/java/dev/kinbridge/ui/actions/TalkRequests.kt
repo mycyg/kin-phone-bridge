@@ -41,14 +41,15 @@ internal object TalkRequests {
         more()
     }
     /** What is whispered stays between the two: it goes along each time, because nobody keeps it. */
+    fun whisperText(text: String) = text.take(4000).dropLastWhile { it.isHighSurrogate() }
     fun whisper(text: String, before: List<ShutterTurnUi>, includeMood: Boolean = true) = sends("chat/ephemeral") {
-        put("text", text)
+        put("text", whisperText(text))
         put("includeMood", includeMood)
         putJsonArray("history") {
             before.takeLast(20).forEach { turn ->
                 addJsonObject {
                     put("role", turn.role)
-                    put("text", turn.wire.take(4000).dropLastWhile { it.isHighSurrogate() })
+                    put("text", whisperText(turn.wire))
                 }
             }
         }

@@ -91,6 +91,7 @@ internal object StudioRequests {
             put("specialistId", seat.first.helper.ref.raw)
             put("mode", modes.getValue(seat.second))
             known("expectedConfigVersion", expectedConfigVersion)
+            put("expectedSeatRev", seat.first.rev)
         }
         put("requestId", request)
         put("text", text)

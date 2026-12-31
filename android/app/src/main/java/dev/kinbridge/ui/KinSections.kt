@@ -11,6 +11,14 @@ import java.time.ZoneId
 internal fun KinUiState.withSection(
     route: String, data: JsonObject, now: Long, query: Map<String, String> = emptyMap(), zone: ZoneId = ZoneId.systemDefault(),
 ): KinUiState {
+    if (route == "work/room") {
+        val envelope = data.section("room")
+        val id = query["id"] ?: studio.selectedTaskId
+        if (id != null && envelope.str("workId")?.let { it != id } == true) return this
+        val generation = envelope.obj("task").int("generation") ?: envelope.int("generation")
+        val known = work.tasks.find { it.ref.raw == id }?.generation
+        if (generation != null && known != null && generation < known) return this
+    }
     val next = withEntries(route, data, now, query).withModels(route, data, now, query, zone)
     if (route !in setOf("studioActive", "work", "work/room", "studioRoomTails")) return next
     val selected = next.studio.selectedTaskId
@@ -172,7 +180,7 @@ private fun KinUiState.withEntries(route: String, data: JsonObject, now: Long, q
             }
             work(room.parseRoom(studio, older = true))
         }
-        "work/room" -> work(data.parseRoom(studio))
+        "work/room" -> work(data.parseRoom(studio, older = "beforeSeq" in query))
         "steward/checkpoints" -> work(studio.copy(checkpoints = rows("checkpoints")))
         "skills/recipes" -> work(studio.copy(recipes = rows("recipes", "skills")))
         "orchestrator/quota" -> {
@@ -238,7 +246,8 @@ private fun KinUiState.withModels(
         "memes" -> shelf { copy(stickers = data.parseStickers()) }
         "diary" -> shelf {
             val incoming = data.parseDiary(zone)
-            val cursor = data.str("nextCursor") ?: incoming.lastOrNull()?.ref?.raw?.takeIf { data.flag("hasMore") }
+            val cursor = data.str("nextCursor") ?: data.str("cursor")?.toLongOrNull()?.takeIf { it > 0 }?.toString()
+                ?: incoming.lastOrNull()?.ref?.raw?.takeIf { data.flag("hasMore") }
             copy(diary = if ("cursor" in query) (diary + incoming).distinctBy { it.ref }.toImmutableList() else incoming,
                 diaryCursor = cursor?.takeUnless { it == query["cursor"] },
                 diaryTakesReplies = data.str("replies")?.let { it == "enabled" } ?: diaryTakesReplies)

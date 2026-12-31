@@ -23,9 +23,11 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.fillMaxSize
 import dev.kinbridge.KinBridgeApp
+import dev.kinbridge.network.networkResult
 import dev.kinbridge.ui.glass.computeRimAngleDeg
 import dev.kinbridge.ui.parseAmbient
 import dev.kinbridge.ui.payload
+import dev.kinbridge.ui.withSection
 import dev.kinbridge.ui.theme.weather35ToSlug
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,20 +46,20 @@ object WidgetUpdater {
         val dao = container.database.snapshotDao()
         refreshFrom({ dao.get(it)?.jsonPayload }, prefs.sceneId, prefs.followLocation, prefs.followWeather,
             prefs.manualWeatherSlug, System.currentTimeMillis(), ZoneId.systemDefault(),
-            readPages = { dao.get("pagesPreview")?.jsonPayload })
+            readPages = { dao.get("pagesPreview")?.jsonPayload }, revision = prefs.lastHotScreenRev)
     }
 
     internal suspend fun refreshFrom(
         readSection: suspend (String) -> String?, sceneId: String, followLocation: Boolean,
         followWeather: Boolean, manualWeatherSlug: String, nowMs: Long, zoneId: ZoneId,
-        readPages: (suspend () -> String?)? = null,
+        readPages: (suspend () -> String?)? = null, revision: Long = 0,
     ) = lock.withLock {
         val ambient = readSection("ambient")
         val place = (WidgetPrivacyFilter.clean(payload(ambient)) as kotlinx.serialization.json.JsonObject)
             .parseAmbient().takeIf { followLocation }
         val snapshot = buildWidgetSnapshot(readSection("presence"), ambient, readSection("calendar7d"),
             readSection("studioActive"), sceneId, nowMs, place?.lat, place?.lon, zoneId,
-            pagesPreviewJson = readPages?.invoke())
+            pagesPreviewJson = readPages?.invoke()).copy(revision = revision)
         // Held weather changes the look of the window; the words keep to what it is like outside.
         val summary = if (followWeather) snapshot else snapshot.copy(weatherSlug = weather35ToSlug(manualWeatherSlug))
         latest.value = summary
@@ -96,9 +98,37 @@ abstract class KinWidget(private val hasBead: Boolean = false) : GlanceAppWidget
         provideContent {
             val latest by WidgetUpdater.latest.collectAsState()
             var picture by remember { mutableStateOf(first) }
-            LaunchedEffect(latest) { latest?.takeIf { it != picture.snapshot }?.let { picture = painted(context, it) } }
+            LaunchedEffect(latest) {
+                val cached = latest ?: return@LaunchedEffect
+                if (cached != picture.snapshot) picture = painted(context, cached)
+                // Load only for an installed widget, after the cached view, outside chat synchronization.
+                val live = withContext(Dispatchers.IO) { supplement(context, cached) }
+                if (live != cached) picture = painted(context, live)
+            }
             Window(picture)
         }
+    }
+
+    private suspend fun supplement(context: Context, cached: WidgetSnapshot): WidgetSnapshot {
+        if (this !is SwarmNowWidget && this !is SeasonWindowWidget) return cached
+        val app = KinBridgeApp.from(context).container
+        if (!app.prefs.isConfigured() || !app.connectivityMonitor.state.value.isValidatedInternet) return cached
+        val dao = app.database.snapshotDao()
+        val zone = ZoneId.systemDefault()
+        val now = System.currentTimeMillis()
+        return networkResult {
+            if (this is SwarmNowWidget) {
+                val hot = payload(dao.get("studioActive")?.jsonPayload)
+                val work = payload(app.relayClient.getJson("work", mapOf("limit" to "40")))
+                val state = dev.kinbridge.ui.KinUiState().withSection("studioActive", widgetWork(hot, work), now, zone = zone)
+                cached.copy(task = projectStudioTask(state, now))
+            } else {
+                val hot = payload(dao.get("pagesPreview")?.jsonPayload)
+                val pages = widgetPages(hot, payload(app.relayClient.getJson("creations")))
+                val presence = WidgetPrivacyFilter.clean(payload(dao.get("presence")?.jsonPayload)) as kotlinx.serialization.json.JsonObject
+                cached.copy(freshNote = projectFreshNote(presence, pages.toString(), now, zone))
+            }
+        }.onFailure { Log.w("KinWidgets", "桌面组件暂时使用缓存", it) }.getOrDefault(cached)
     }
 
     /** Glance composes on the main thread: the bead is painted before, on another. */

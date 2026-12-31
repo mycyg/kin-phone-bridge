@@ -77,7 +77,7 @@ internal fun resolveCreationAssetPath(entryPath: String, requestUrl: String): St
     val uri = runCatching { URI(requestUrl) }.getOrNull() ?: return null
     if (uri.scheme != "https" || uri.rawAuthority != "kin.creation.local") return null
     val path = uri.path.removePrefix("/")
-    return path.takeIf { cleanPath(it) && it.startsWith(entry.substringBefore('/') + "/") }
+    return path.takeIf { cleanPath(it) && it.startsWith(entry.substringBeforeLast('/') + "/") }
 }
 
 /** A file on a pane of its own. */
@@ -194,9 +194,25 @@ private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
     val drawing = file.path.endsWith(".svg", ignoreCase = true) || file.mime.startsWith("image/svg")
     val entry = file.path.removePrefix("/")
     val creation = !drawing && loadAsset != null && cleanPath(entry)
-    val bytes = remember(file) { if (file.base64) decode(file.content) else file.content.toByteArray() }
     androidx.compose.runtime.key(file) {
-        AndroidView(
+        val page by produceState<String?>(null, file, creation) {
+            value = withContext(Dispatchers.Default) {
+                try {
+                    if (creation) {
+                        val policy = "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+                            "script-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self'; " +
+                            "connect-src 'self'; base-uri 'none'; form-action 'none'"
+                        val html = if (file.base64) decode(file.content).decodeToString() else file.content
+                        """<meta http-equiv="Content-Security-Policy" content="$policy">""" + html
+                    } else if (file.base64) file.content.substringAfter("base64,")
+                    else Base64.getEncoder().encodeToString(file.content.toByteArray())
+                } catch (_: IllegalArgumentException) { "" }
+            }
+        }
+        val content = page
+        if (content == null) Waiting(lines = 4)
+        else if (content.isEmpty()) Empty("这个文件打不开")
+        else AndroidView(
             factory = { context ->
                 WebView(context).apply {
                     settings.apply {
@@ -210,12 +226,8 @@ private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
                     webViewClient = CreationClient(entry, loadAsset.takeIf { creation })
                     if (creation) {
                         val base = Origin + URI(null, null, "/$entry", null).rawPath.drop(1)
-                        val policy = "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
-                            "script-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self'; " +
-                            "connect-src 'self'; base-uri 'none'; form-action 'none'"
-                        val html = """<meta http-equiv="Content-Security-Policy" content="$policy">""" + bytes.decodeToString()
-                        loadDataWithBaseURL(base, html, "text/html", "UTF-8", null)
-                    } else loadData(Base64.getEncoder().encodeToString(bytes),
+                        loadDataWithBaseURL(base, content, "text/html", "UTF-8", null)
+                    } else loadData(content,
                         if (drawing) "image/svg+xml" else "text/html", "base64")
                 }
             },

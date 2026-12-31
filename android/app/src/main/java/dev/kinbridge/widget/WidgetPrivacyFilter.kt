@@ -19,10 +19,11 @@ object WidgetPrivacyFilter {
     internal fun clean(node: JsonElement): JsonElement = when (node) {
         is JsonArray -> JsonArray(node.map(::clean))
         is JsonObject -> when {
-            node.isShutter() || node.str("purpose") == "period" || node.field("cycleId") != null -> emptyObject
-            node.isTainted() -> buildJsonObject {
+            node.isShutter() || node.str("purpose") in setOf("period", "cycle") ||
+                node.str("kind") in setOf("period", "cycle") || node.field("cycleId", "cycle", "cycleState") != null -> emptyObject
+            node.isTainted() || node.flag("sensitive") -> buildJsonObject {
                 put("tainted", true)
-                for (key in listOf("status", "state", "generation", "needsApproval", "needs_approval", "pendingApprovalCount", "pending_approval_count", "ended", "endedAt", "finishedAt")) {
+                for (key in listOf("status", "state", "generation", "needsApproval", "needs_approval", "pendingApprovalCount", "pending_approval_count", "ended", "endedAt", "finishedAt", "archivedAt", "archived")) {
                     (node[key] as? JsonPrimitive)?.let { put(key, it) }
                 }
                 // Keep join keys only until separately listed approvals have inherited the task flag.
