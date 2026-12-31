@@ -282,7 +282,7 @@ internal fun JsonObject.parseWork(quotas: Map<String, Quota>, zone: ZoneId): Imm
 private fun JsonObject.parseTask(quotas: Map<String, Quota>, zone: ZoneId, allConfidential: Boolean): WorkTask? {
     val ref = ref("id", "taskId") ?: return null
     val confidential = allConfidential || isTainted()
-    val ended = time(zone, "ended")
+    val ended = time(zone, "ended", "endedAt", "finishedAt")
     val state = oneOf(taskStates, "state", "status") ?: if (ended != null) TaskState.DONE else TaskState.RUNNING
     val running = state == TaskState.RUNNING
     val label = str("label", "title", "name")

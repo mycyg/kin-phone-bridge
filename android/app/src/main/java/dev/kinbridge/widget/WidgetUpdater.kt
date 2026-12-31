@@ -43,18 +43,21 @@ object WidgetUpdater {
         val prefs = container.prefs
         val dao = container.database.snapshotDao()
         refreshFrom({ dao.get(it)?.jsonPayload }, prefs.sceneId, prefs.followLocation, prefs.followWeather,
-            prefs.manualWeatherSlug, System.currentTimeMillis(), ZoneId.systemDefault())
+            prefs.manualWeatherSlug, System.currentTimeMillis(), ZoneId.systemDefault(),
+            readPages = { dao.get("pagesPreview")?.jsonPayload })
     }
 
     internal suspend fun refreshFrom(
         readSection: suspend (String) -> String?, sceneId: String, followLocation: Boolean,
         followWeather: Boolean, manualWeatherSlug: String, nowMs: Long, zoneId: ZoneId,
+        readPages: (suspend () -> String?)? = null,
     ) = lock.withLock {
         val ambient = readSection("ambient")
         val place = (WidgetPrivacyFilter.clean(payload(ambient)) as kotlinx.serialization.json.JsonObject)
             .parseAmbient().takeIf { followLocation }
         val snapshot = buildWidgetSnapshot(readSection("presence"), ambient, readSection("calendar7d"),
-            readSection("studioActive"), sceneId, nowMs, place?.lat, place?.lon, zoneId)
+            readSection("studioActive"), sceneId, nowMs, place?.lat, place?.lon, zoneId,
+            pagesPreviewJson = readPages?.invoke())
         // Held weather changes the look of the window; the words keep to what it is like outside.
         val summary = if (followWeather) snapshot else snapshot.copy(weatherSlug = weather35ToSlug(manualWeatherSlug))
         latest.value = summary

@@ -169,4 +169,31 @@ class WidgetPrivacyAndUpdaterTest {
         assertTrue(manual.solarAltitude > 0)
         assertEquals(manual, WidgetUpdater.latest.value)
     }
+
+    @Test fun recentlyCompletedTasksCountsAndFreshShelfItemsProjectSafely() {
+        val recentEnd = at(-60_000)
+        val completed = buildWidgetSnapshot(
+            null, null, null,
+            """[{"id":"done1","label":"温室修好了","state":"completed","ended":"$recentEnd"}]""",
+            "summer-1", now, null, null, ZoneId.of("UTC"),
+            pagesPreviewJson = """[{"kind":"letter","title":"春风来信","at":"$recentEnd","unread":true}]""",
+        )
+        assertEquals("温室修好了", completed.task?.text)
+        assertEquals(true, completed.task?.completed)
+        assertEquals("done1", completed.task?.taskId)
+        assertEquals("新信 · 春风来信", completed.freshNote)
+
+        val multi = buildWidgetSnapshot(
+            null, null, null,
+            """[
+                {"id":"a","label":"整理","state":"running","doing":[{"specialistId":"codex","state":"running","summary":"检查中"}]},
+                {"id":"b","label":"复核","state":"running","doing":[{"specialistId":"gemini","state":"running","summary":"比对中"}]}
+            ]""",
+            "summer-1", now, null, null, ZoneId.of("UTC"),
+        )
+        assertEquals(2, multi.task?.activeTaskCount)
+        assertEquals(2, multi.task?.activeSpecialistCount)
+        assertEquals("2 件事在进行", studioCountsFooter(multi.task!!.copy(activeSpecialistCount = 0)))
+        assertEquals("2 件事在进行 · 2 位帮手在忙", studioCountsFooter(multi.task!!))
+    }
 }

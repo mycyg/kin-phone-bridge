@@ -1,22 +1,41 @@
 package dev.kinbridge.widget
 
 import dev.kinbridge.ui.KinUiState
+import dev.kinbridge.ui.TaskState
 import dev.kinbridge.ui.WorkTask
 import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.comingUp
+import dev.kinbridge.ui.flag
+import dev.kinbridge.ui.int
+import dev.kinbridge.ui.isTainted
+import dev.kinbridge.ui.obj
 import dev.kinbridge.ui.payload
+import dev.kinbridge.ui.rows
 import dev.kinbridge.ui.scene.OfflineAstronomy
+import dev.kinbridge.ui.str
 import dev.kinbridge.ui.theme.WeatherSlug
 import dev.kinbridge.ui.theme.buildSkyAndMoon
 import dev.kinbridge.ui.theme.sceneFromSlug
+import dev.kinbridge.ui.time
 import dev.kinbridge.ui.withSection
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** The one thing of the studio that is worth a window. [letter] is who asks, or who is at it; [taskId] is missing for what is private. */
-data class WidgetTask(val text: String, val line: String?, val letter: String?, val waits: Boolean, val taskId: String?)
+data class WidgetTask(
+    val text: String,
+    val line: String?,
+    val letter: String?,
+    val waits: Boolean,
+    val taskId: String?,
+    val completed: Boolean = false,
+    val activeTaskCount: Int = 0,
+    val activeSpecialistCount: Int = 0,
+    val waitingCount: Int = 0,
+)
 
 /** What the three windows on the home screen may say, already in words. What has no content is null, and its line is not there. */
 data class WidgetSnapshot(
@@ -29,15 +48,23 @@ data class WidgetSnapshot(
     /** 今天 16:00, and what is then. */
     val nextWhen: String? = null, val nextReminder: String? = null,
     val task: WidgetTask? = null,
+    val freshNote: String? = null,
 )
 
 fun buildWidgetSnapshot(
     presenceJson: String?, ambientJson: String?, calendarJson: String?, studioJson: String?,
     sceneSlug: String, nowMs: Long, lat: Double?, lon: Double?, zoneId: ZoneId,
+    pagesPreviewJson: String? = null,
 ): WidgetSnapshot {
-    val answers = listOf("presence" to presenceJson, "ambient" to ambientJson, "calendar7d" to calendarJson, "studioActive" to studioJson)
-    val state = answers.fold(KinUiState()) { known, (route, raw) ->
-        known.withSection(route, WidgetPrivacyFilter.clean(payload(raw)) as JsonObject, nowMs, zone = zoneId)
+    val cleanPresence = WidgetPrivacyFilter.clean(payload(presenceJson)) as JsonObject
+    val answers = listOf(
+        "presence" to cleanPresence,
+        "ambient" to (WidgetPrivacyFilter.clean(payload(ambientJson)) as JsonObject),
+        "calendar7d" to (WidgetPrivacyFilter.clean(payload(calendarJson)) as JsonObject),
+        "studioActive" to (WidgetPrivacyFilter.clean(payload(studioJson)) as JsonObject),
+    )
+    val state = answers.fold(KinUiState()) { known, (route, clean) ->
+        known.withSection(route, clean, nowMs, zone = zoneId)
     }
     val time = Instant.ofEpochMilli(nowMs).atZone(zoneId)
     val astronomy = OfflineAstronomy.computeAstronomy(
@@ -49,13 +76,14 @@ fun buildWidgetSnapshot(
     val sky = state.now.sky
     // Here nobody knows which of the cycles is a period once it has a name of its own: none of them is shown.
     val next = state.days.copy(items = state.days.items.filter { it.cycle == null }.toImmutableList()).comingUp(nowMs, zoneId).next
+    val task = projectStudioTask(state, nowMs)
+    val freshNote = projectFreshNote(cleanPresence, pagesPreviewJson, nowMs, zoneId)
     return WidgetSnapshot(
         sceneFromSlug(sceneSlug).slug, time.hour, sky?.weather ?: WeatherSlug.CLEAR, sun.sunPos.x.toFloat(), sun.sunPos.y.toFloat(), sun.altDeg,
         feeling = state.now.feeling?.let(::oneFeeling).said(), thought = state.now.thought?.text.said(), place = sky?.let { listOfNotNull(Words.sayPlace(it), "有预警".takeIf { _ -> it.warnings.isNotEmpty() }).joinToString(" · ") }.said(),
         nextWhen = next?.start?.let { Words.sayWhen(it, nowMs, next.allDay, zoneId) }, nextReminder = next?.let { Words.itemDiscreet(it, time.toLocalDate()) }.said(),
-        task = if (state.studio.pendingApprovals.firstOrNull()?.tainted == true)
-            WidgetTask("工作室有件私密的事等你点头", null, null, true, null)
-        else state.work.foremost?.let(::windowOf),
+        task = task,
+        freshNote = freshNote,
     )
 }
 
@@ -65,18 +93,169 @@ internal fun oneFeeling(sentence: String): String? = sentence.split('，', '。'
 /** Nothing about a period leaves the calendar, whoever mentions it, and nothing private leaves the app. */
 private fun String?.said(): String? = WidgetPrivacyFilter.redactText(this, false, "").ifEmpty { null }?.let(Words::discreet)
 
-private fun windowOf(task: WorkTask): WidgetTask {
-    if (task.confidential) {
-        return WidgetTask(if (task.needsYou) "工作室有件私密的事等你点头" else "正在做一件私密的事", null, null, task.needsYou, null)
+private fun projectStudioTask(state: KinUiState, nowMs: Long): WidgetTask? {
+    val summary = projectStudioWidget(
+        StudioWidgetInput(
+            tasks = state.work.tasks.filterNot { it.away }.map(::toStudioInput),
+            nowMs = nowMs,
+        )
+    )
+    if (state.studio.pendingApprovals.firstOrNull()?.tainted == true) {
+        return WidgetTask(
+            text = "工作室有件私密的事等你点头",
+            line = null,
+            letter = null,
+            waits = true,
+            taskId = null,
+            completed = false,
+            activeTaskCount = summary.activeTaskCount.coerceAtLeast(1),
+            activeSpecialistCount = summary.activeSpecialistCount,
+            waitingCount = summary.waitingCount.coerceAtLeast(1),
+        )
     }
-    val title = task.title.said()
+    val primary = summary.primary ?: return null
+    val waits = primary.status == StudioWidgetStatus.WAITING
+    val completed = primary.status == StudioWidgetStatus.COMPLETED
+    if (primary.isConfidential) {
+        val text = when (primary.status) {
+            StudioWidgetStatus.WAITING -> "工作室有件私密的事等你点头"
+            StudioWidgetStatus.RUNNING -> "正在做一件私密的事"
+            StudioWidgetStatus.COMPLETED -> "工作室刚完成一件私密的事"
+        }
+        return WidgetTask(
+            text = text,
+            line = null,
+            letter = null,
+            waits = waits,
+            taskId = null,
+            completed = completed,
+            activeTaskCount = summary.activeTaskCount,
+            activeSpecialistCount = summary.activeSpecialistCount,
+            waitingCount = summary.waitingCount,
+        )
+    }
+    val headline = primary.headline.said()
+    val detail = primary.detail.said()
+    val says = when (primary.status) {
+        StudioWidgetStatus.WAITING -> detail ?: headline ?: "有件事等你点头"
+        StudioWidgetStatus.RUNNING -> headline ?: "工作室里有件事正在做"
+        StudioWidgetStatus.COMPLETED -> headline ?: "工作室刚完成一件事"
+    }
+    val line = when (primary.status) {
+        StudioWidgetStatus.WAITING -> headline
+        StudioWidgetStatus.RUNNING, StudioWidgetStatus.COMPLETED -> detail
+    }?.takeIf { it != says }
+    return WidgetTask(
+        text = says,
+        line = line,
+        letter = primary.actorLetter,
+        waits = waits,
+        taskId = primary.taskId?.takeUnless(WidgetPrivacyFilter::containsSensitiveRef),
+        completed = completed,
+        activeTaskCount = summary.activeTaskCount,
+        activeSpecialistCount = summary.activeSpecialistCount,
+        waitingCount = summary.waitingCount,
+    )
+}
+
+private fun toStudioInput(task: WorkTask): StudioTaskInput {
     val ask = task.approvals.firstOrNull()
     val question = task.questions.firstOrNull()
     val by = ask?.by ?: question?.by ?: task.busy.firstOrNull()?.helper
-    val says = when {
-        !task.needsYou -> title ?: "工作室里有件事正在做"
-        else -> (ask?.text ?: question?.text ?: task.line).said() ?: "有件事等你点头"
+    val state = when {
+        task.needsYou -> StudioTaskState.WAITING
+        task.state == TaskState.RUNNING -> StudioTaskState.RUNNING
+        task.state == TaskState.DONE -> StudioTaskState.COMPLETED
+        task.state == TaskState.FAILED -> StudioTaskState.FAILED
+        else -> StudioTaskState.STOPPED
     }
-    val line = if (task.needsYou) title else task.line.said()
-    return WidgetTask(says, line.takeIf { it != says }, by?.letter, task.needsYou, task.ref.raw.takeUnless(WidgetPrivacyFilter::containsSensitiveRef))
+    // Completed tasks without a completion timestamp stay quiet so old undated entries do not pop up.
+    val updatedAt = when (state) {
+        StudioTaskState.COMPLETED -> task.ended ?: Long.MIN_VALUE
+        else -> task.ended ?: task.since ?: 0L
+    }
+    return StudioTaskInput(
+        id = task.ref.raw,
+        title = task.title,
+        statusLine = task.line,
+        state = state,
+        needsUser = task.needsYou,
+        confidential = task.confidential,
+        actorLetter = by?.letter,
+        activeSpecialists = task.busy.size,
+        updatedAtMs = updatedAt,
+        pendingAskText = ask?.text ?: question?.text,
+    )
+}
+
+private const val FRESH_WINDOW_MS = 24L * 60 * 60 * 1000
+
+private fun projectFreshNote(presence: JsonObject, pagesPreviewJson: String?, nowMs: Long, zoneId: ZoneId): String? {
+    var unreadLetters = presence.obj("letters").int("unread", "fresh") ?: 0
+    var freshCreations = presence.obj("creations").int("fresh") ?: 0
+    var latestLetterTitle: String? = null
+    var latestCreationTitle: String? = null
+    var confidentialLetter = false
+    var confidentialCreation = false
+
+    if (!pagesPreviewJson.isNullOrBlank()) {
+        val raw = WidgetPrivacyFilter.clean(payload(pagesPreviewJson))
+        val items = when (raw) {
+            is JsonArray -> raw.mapNotNull { it as? JsonObject }
+            is JsonObject -> raw.rows("pagesPreview", "items")
+            else -> emptyList()
+        }
+        var previewLetters = 0
+        var previewCreations = 0
+        for (item in items) {
+            val kind = item.str("kind") ?: continue
+            val at = item.time(zoneId, "at", "finished_at", "written_at")
+            val recent = at != null && nowMs - at in 0..FRESH_WINDOW_MS
+            when (kind) {
+                "letter" -> {
+                    val unread = item.flag("unread") || (!item.flag("opened") && recent)
+                    if (unread) {
+                        previewLetters++
+                        if (item.isTainted()) confidentialLetter = true
+                        if (latestLetterTitle == null) latestLetterTitle = item.str("title")
+                    }
+                }
+                "creation" -> {
+                    if (item.flag("fresh") || recent) {
+                        previewCreations++
+                        if (item.isTainted()) confidentialCreation = true
+                        if (latestCreationTitle == null) latestCreationTitle = item.str("title")
+                    }
+                }
+            }
+        }
+        unreadLetters = maxOf(unreadLetters, previewLetters)
+        freshCreations = maxOf(freshCreations, previewCreations)
+    }
+
+    val highlight = projectFreshHighlight(
+        FreshShelfInput(
+            unreadLetters = unreadLetters,
+            freshCreations = freshCreations,
+            latestLetterTitle = latestLetterTitle.said(),
+            latestCreationTitle = latestCreationTitle.said(),
+            confidentialLetter = confidentialLetter,
+            confidentialCreation = confidentialCreation,
+        )
+    ) ?: return null
+
+    val title = highlight.previewTitle.said()?.takeUnless { it == "时光信" }
+    return when (highlight.kind) {
+        FreshKind.LETTER -> when {
+            highlight.secondaryCount > 0 -> "有新信，也有新手作"
+            highlight.totalFreshCount > 1 -> "有 ${highlight.totalFreshCount} 封新信"
+            title != null -> "新信 · $title"
+            else -> "有一封新信"
+        }
+        FreshKind.CREATION -> when {
+            highlight.totalFreshCount > 1 -> "有 ${highlight.totalFreshCount} 件新手作"
+            title != null -> "新手作 · $title"
+            else -> "有一件新手作"
+        }
+    }.said()
 }

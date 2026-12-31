@@ -22,7 +22,7 @@ object WidgetPrivacyFilter {
             node.isShutter() || node.str("purpose") == "period" || node.field("cycleId") != null -> emptyObject
             node.isTainted() -> buildJsonObject {
                 put("tainted", true)
-                for (key in listOf("status", "state", "generation", "needsApproval", "needs_approval", "pendingApprovalCount", "pending_approval_count")) {
+                for (key in listOf("status", "state", "generation", "needsApproval", "needs_approval", "pendingApprovalCount", "pending_approval_count", "ended", "endedAt", "finishedAt")) {
                     (node[key] as? JsonPrimitive)?.let { put(key, it) }
                 }
                 // Keep join keys only until separately listed approvals have inherited the task flag.
