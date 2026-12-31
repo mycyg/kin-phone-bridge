@@ -70,10 +70,13 @@ class TwoTierSyncManager(
     suspend fun reconcileChatSince(): Result<Int> = networkResult {
         syncing.withLock {
             val dao = database.chatMessageDao()
-            syncHistory(dao.activeSession(), dao::cursor, relayClient) { turns, state ->
+            syncHistory(dao.activeSession(), dao::cursor, relayClient) { turns, state, retracted ->
                 database.withTransaction {
                     val written = merge(turns, protectDrafts = false)
-                    if (state != null) dao.advance(state)
+                    if (state != null) {
+                        database.openHelper.writableDatabase.removeRetracted(state.sessionId, retracted)
+                        dao.advance(state)
+                    }
                     written
                 }
             }
@@ -82,8 +85,15 @@ class TwoTierSyncManager(
 
     private suspend fun history(query: Map<String, String>): Result<Int> = networkResult {
         val data = relayClient.getJson("app/chat/history", query)
-        val turns = parseTurns(Json.parseToJsonElement(data))
-        database.withTransaction { merge(turns, protectDrafts = false) }
+        val page = Json.parseToJsonElement(data)
+        val turns = parseTurns(page)
+        database.withTransaction {
+            val written = merge(turns, protectDrafts = false)
+            val session = (page as? JsonObject)?.field("sessionId") ?: turns.firstOrNull()?.sessionId
+                ?: database.chatMessageDao().activeSession()
+            if (session != null) database.openHelper.writableDatabase.removeRetracted(session, page.retractions())
+            written
+        }
     }
 
     private suspend fun merge(turns: List<ReconcileTurn>, protectDrafts: Boolean): Int =
@@ -97,17 +107,26 @@ class TwoTierSyncManager(
     }
 }
 
+internal fun androidx.sqlite.db.SupportSQLiteDatabase.removeRetracted(session: String, seqs: Set<Long>) {
+    for (seq in seqs) {
+        execSQL("DELETE FROM chat_messages WHERE sessionId = ? AND sessionSeq = ?", arrayOf(session, seq))
+    }
+}
+
 internal suspend fun syncHistory(
     active: String?,
     cursor: suspend (String) -> Long?,
     relay: KinRelayClient,
-    commit: suspend (List<ReconcileTurn>, ChatSyncState?) -> Int,
+    commit: suspend (List<ReconcileTurn>, ChatSyncState?, Set<Long>) -> Int,
 ): Int {
     var session = active
     var since = session?.let { cursor(it) } ?: 0L
     var count = 0
     while (true) {
-        val raw = relay.getJson("app/chat/history", mapOf("sinceSeq" to since.toString(), "limit" to "200"))
+        val initial = since <= 0
+        val query = if (initial) mapOf("latest" to "1", "limit" to "40")
+            else mapOf("sinceSeq" to since.toString(), "limit" to "200")
+        val raw = relay.getJson("app/chat/history", query)
         val page = Json.parseToJsonElement(raw)
         val meta = page as? JsonObject
         val turns = parseTurns(page)
@@ -121,13 +140,17 @@ internal suspend fun syncHistory(
             }
         }
         val next = meta?.field("newestSeq")?.toLongOrNull() ?: turns.mapNotNull { it.sessionSeq }.maxOrNull() ?: since
-        val more = meta?.field("hasMore") == "true"
+        val more = !initial && meta?.field("hasMore") == "true"
         if (more && next <= since) throw IOException("聊天记录没有翻到下一页")
-        count += commit(turns, current?.let { ChatSyncState(it, maxOf(next, since)) })
+        count += commit(turns, current?.let { ChatSyncState(it, maxOf(next, since)) }, page.retractions())
         if (!more) return count
         since = next
     }
 }
+
+private fun JsonElement.retractions(): Set<Long> =
+    ((this as? JsonObject)?.get("retractedSeqs") as? JsonArray).orEmpty()
+        .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toLongOrNull() }.toSet()
 
 private fun JsonObject.field(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

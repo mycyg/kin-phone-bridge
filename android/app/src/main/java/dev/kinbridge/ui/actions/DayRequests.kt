@@ -210,6 +210,7 @@ internal object DayRequests {
         fields(start.copy(whom = start.whom ?: you))
     }
     fun logCycle(id: Ref, day: LocalDate) = cycle("log", id) { put("date", day.toString()) }
+    fun unlogCycle(cycleId: String, date: LocalDate) = cycle("unlog", Ref(cycleId)) { put("date", date.toString()) }
     fun changeCycle(id: Ref, change: CycleChange) = cycle("update", id) { fields(change) }
     fun restCycle(id: Ref, resting: Boolean) = cycle("update", id) { put("paused", resting) }
     fun removeCycle(id: Ref) = cycle("delete", id)

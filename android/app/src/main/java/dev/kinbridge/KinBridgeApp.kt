@@ -23,9 +23,25 @@ class KinBridgeApp : Application(), DefaultLifecycleObserver {
         private set
     private var foregroundSync: Job? = null
 
+    // The phone settings page writes heart-rate sharing directly to AppPrefs.
+    private val sharingListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        val prefs = container.prefs
+        val location = key == "location_mode" && prefs.locationMode == dev.kinbridge.data.LocationMode.OFF
+        val health = key == "shareHeartRate" && !prefs.shareHeartRate
+        if ((location || health) && prefs.isConfigured()) {
+            container.scope.launch(Dispatchers.IO) {
+                container.bridgeClient.revokeSharing(location, health).onFailure {
+                    android.util.Log.w("KinBridge", "撤回共享失败，联网后重试", it)
+                    TelemetryWorker.retryRevocation(this@KinBridgeApp, location, health)
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
         super<Application>.onCreate()
         container = AppContainer(this)
+        getSharedPreferences("kin_bridge_prefs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(sharingListener)
         AlertNotifications.ensureChannels(this)
         container.connectivityMonitor.start()
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
@@ -42,18 +58,23 @@ class KinBridgeApp : Application(), DefaultLifecycleObserver {
             monitor.state.map { it.isValidatedInternet }.distinctUntilChanged().collectLatest { online ->
                 if (!online || !container.prefs.isConfigured()) return@collectLatest
                 var backoff = 2_000L
-                var first = true
+                var syncedRev: Long? = null
                 while (isActive) {
                     val status = container.bridgeClient.fetchAppStatus().getOrNull()
                     if (status == null) monitor.markVpsUnreachable() else monitor.updateFromAppStatus(status)
-                    if (first || status?.macOnline == true) container.twoTierSyncManager.syncHotScreen()
                     if (status?.macOnline == true) {
-                        container.twoTierSyncManager.reconcileChatSince()
-                        container.outboxProcessor.flushPending()
-                        break
+                        if (syncedRev != status.snapshotRev) {
+                            val sync = container.twoTierSyncManager
+                            val hot = sync.syncHotScreen()
+                            if (sync.reconcileChatSince().isSuccess && hot.isSuccess) syncedRev = status.snapshotRev
+                            container.outboxProcessor.flushPending()
+                        }
+                        backoff = 2_000L
+                        delay(5_000L)
+                        continue
                     }
-                    // The phone can stay on the same network while the computer wakes up.
-                    first = false
+                    if (backoff == 2_000L) container.twoTierSyncManager.syncHotScreen()
+                    syncedRev = null
                     delay(backoff)
                     backoff = (backoff * 2).coerceAtMost(60_000L)
                 }

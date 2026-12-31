@@ -16,6 +16,12 @@ import java.time.*
 
 /** The relay hands every request on unchanged, so the phone has to send what the web sends: web-asks.json, written by same-asks/record.mjs. */
 class SameAsksTest {
+    @Test fun unlogSendsCycleAndDate() {
+        val ask = DayRequests.unlogCycle("period", day(12, 28))
+        assertEquals("calendar", ask.route)
+        assertEquals(Json.parseToJsonElement("""{"kind":"cycle","action":"unlog","id":"period","date":"2026-12-28"}"""), ask.body)
+    }
+
     private val zone = ZoneId.of("Asia/Shanghai")
     private val today = LocalDate.of(2026, 12, 30)
     private val request = "request-1"

@@ -498,7 +498,7 @@ class OutboxProcessorTest {
             200 to """{"sessionId":"b","hasMore":${seq == 4},"newestSeq":$seq,
                 "turns":[{"sessionSeq":$seq,"role":"user","text":"第$seq 条"}]}"""
         }
-        val written = syncHistory("a", cursors::get, relay) { turns, state ->
+        val written = syncHistory("a", cursors::get, relay) { turns, state, _ ->
             requireNotNull(state)
             cursors[state.sessionId] = state.newestSeq
             reconcileChatTurns(store, turns, protectDrafts = false)
@@ -509,13 +509,35 @@ class OutboxProcessorTest {
         assertEquals(mapOf("a" to 99L, "b" to 5L), cursors)
     }
 
+    @Test fun initialPageUsesTailAndCarriesRetractionsEvenWithOlderHistory() = runTest {
+        var requests = 0
+        val relay = relayFixture { req ->
+            assertEquals(1, ++requests)
+            assertEquals("1", req.url.queryParameter("latest"))
+            assertEquals("40", req.url.queryParameter("limit"))
+            assertNull(req.url.queryParameter("sinceSeq"))
+            200 to """{"sessionId":"a","newestSeq":500,"hasMore":true,"retractedSeqs":[420,"430"]}"""
+        }
+        assertEquals(1, syncHistory(null, { null }, relay) { _, state, removed ->
+            assertEquals(500L, state?.newestSeq)
+            assertEquals(setOf(420L, 430L), removed)
+            1
+        })
+    }
+
+    @Test fun abortKeepsTheOriginalSendId() {
+        val item = OutboxItemEntity("abort-1", "COMMAND", "app/chat/abort", """{"clientRequestId":"send-1"}""",
+            null, null, 0, null, "QUEUED", 1, 0)
+        assertEquals("send-1", item.requestBody()["clientRequestId"]?.jsonPrimitive?.content)
+    }
+
     @Test fun stalledHistoryDoesNotCommitOrLoop() = runTest {
         var reads = 0
         val relay = relayFixture {
             if (++reads > 1) throw IOException("loop")
             200 to """{"sessionId":"a","hasMore":true,"newestSeq":7,"turns":[]}"""
         }
-        val result = runCatching { syncHistory("a", { 7L }, relay) { _, _ -> error("stalled page committed") } }
+        val result = runCatching { syncHistory("a", { 7L }, relay) { _, _, _ -> error("stalled page committed") } }
         assertTrue(result.exceptionOrNull() is IOException)
         assertEquals(1, reads)
     }
@@ -531,6 +553,21 @@ class OutboxProcessorTest {
         }
         assertEquals(6, store.messages.size)
         assertEquals(setOf("a", "b"), store.messages.values.map { it.sessionId }.toSet())
+    }
+
+    @Test fun resumeSendsFrameCursorAndRetriesOldHostWithoutIt() = runTest {
+        store.upsert(ChatMessageEntity("a", null, "request", "assistant", "前", "STREAMING_PARTIAL", 1, 1, lastFrameSeq = 7))
+        val bodies = mutableListOf<String>()
+        val relay = relayFixture { req ->
+            bodies += okio.Buffer().apply { requireNotNull(req.body).writeTo(this) }.readUtf8()
+            if (bodies.size == 1) 400 to "unknown afterSeq" else 200 to """{"type":"done","text":"完整"}"""
+        }
+        RelayOutboxTransport(relay, store).send(OutboxItemEntity("request", "CHAT_SEND", "app/chat/send",
+            """{"text":"你好"}""", null, null, 0, null, "QUEUED", 1, 0))
+        val sent = bodies.map { Json.parseToJsonElement(it).jsonObject }
+        assertEquals(Json.parseToJsonElement("7"), sent.first()["afterSeq"])
+        assertEquals(sent.first() - "afterSeq", sent[1])
+        assertEquals("request", sent[1]["clientRequestId"]?.jsonPrimitive?.content)
     }
 
     @Test fun resumeIgnoresReplayedFramesAndRetainsEarlierText() = runTest {

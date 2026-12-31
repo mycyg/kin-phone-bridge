@@ -1,13 +1,11 @@
 package dev.kinbridge.ui.screens.almanac.days
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import dev.kinbridge.ui.Cycle
 import dev.kinbridge.ui.CycleNote
 import dev.kinbridge.ui.DaysState
@@ -17,30 +15,24 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlinx.collections.immutable.toImmutableList
 
-/** Beginnings that were none. The host can write a day down but not forget it, so what was corrected here is kept on this phone. */
+/** Temporary display adjustment while correcting the start of the current period. */
 @Stable
-internal class Struck(context: Context) {
-    private val kept = context.getSharedPreferences("kin_cycle_struck", Context.MODE_PRIVATE)
-    var days: Set<String> by mutableStateOf(kept.getStringSet(PLACE, null).orEmpty().toSet())
+internal class Struck {
+    var days: Set<String> by mutableStateOf(emptySet())
         private set
 
     /** Says that nothing began on [day], or with [on] false that it did after all. */
     fun strike(cycle: Ref, day: LocalDate, on: Boolean = true) {
         days = if (on) days + nameOf(cycle, day) else days - nameOf(cycle, day)
-        kept.edit().putStringSet(PLACE, days).apply()
     }
 
     companion object {
-        private const val PLACE = "days"
         fun nameOf(cycle: Ref, day: LocalDate) = "${cycle.raw}|$day"
     }
 }
 
 @Composable
-internal fun rememberStruck(): Struck {
-    val context = LocalContext.current.applicationContext
-    return remember(context) { Struck(context) }
-}
+internal fun rememberStruck(): Struck = remember { Struck() }
 
 /** As it was meant: without the days that were struck out, and two beginnings close together are one that began with the first. */
 internal fun Cycle.asMeant(struck: Set<String>): Cycle {

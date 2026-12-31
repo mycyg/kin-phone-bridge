@@ -16,6 +16,8 @@ import dev.kinbridge.network.*
 import dev.kinbridge.service.*
 import dev.kinbridge.telemetry.TelemetryWorker
 import dev.kinbridge.ui.actions.*
+import dev.kinbridge.ui.screens.almanac.days.Struck
+import dev.kinbridge.ui.screens.almanac.days.asMeant
 import dev.kinbridge.ui.scene.*
 import dev.kinbridge.ui.Words.Doing
 import dev.kinbridge.ui.theme.*
@@ -96,6 +98,13 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     val now = NowActions(desk)
     val talk = TalkActions(desk)
     val days = DayActions(desk)
+    fun unlogCycle(cycle: Cycle, day: LocalDate) {
+        val months = listOf(current.almanac.selectedDate, day).map { YearMonth.from(it) }.distinct()
+        desk.later(Deed(cycle.about, DayRequests.unlogCycle(cycle.ref.raw, day),
+            months.map { DayRequests.month(it, desk.zone) }) { state ->
+            state.copy(days = state.days.asMeant(setOf(Struck.nameOf(cycle.ref, day))))
+        }, "去掉了")
+    }
     val shelf = ShelfActions(desk)
     val memories = MemoryActions(desk)
     val people = PeopleActions(desk)
@@ -973,9 +982,6 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             lockscreenRedactProactive = value.lockscreenRedactProactive
             blacklistedPackages = value.blacklist
             if (value.launcherSeason != current.settings.launcherSeason) LauncherIconManager.switchSeason(app, this, value.launcherSeason)
-            if (old.locationMode != LocationMode.OFF && locationMode == LocationMode.OFF && telemetryEnabled && isConfigured()) {
-                TelemetryWorker.syncNow(app)
-            }
             if (relayChanged || value.telemetryEnabled != old.telemetryEnabled || value.telemetryIntervalMin != old.telemetryIntervalMin) {
                 if (isConfigured()) TelemetryWorker.schedule(app, telemetryIntervalMin) else TelemetryWorker.cancel(app)
             }

@@ -1,6 +1,7 @@
 package dev.kinbridge.data.local
 
 import androidx.sqlite.db.SupportSQLiteDatabase
+import dev.kinbridge.network.removeRetracted
 import java.lang.reflect.Proxy
 import java.sql.DriverManager
 import org.junit.After
@@ -52,6 +53,22 @@ class RoomMigrationTest {
             sql.execute("UPDATE chat_messages SET messageId='m',sessionId='a',tools='search'")
             MIGRATION_3_4.migrate(db)
         }
+    }
+
+    @Test fun retractionsRemoveContentOnlyInTheNamedSession() {
+        migrate()
+        sql.execute("UPDATE chat_messages SET attachmentsJson='private', blocksJson='private'")
+        sql.execute("INSERT INTO chat_messages(localId,sessionId,sessionSeq,role,text,status,createdAtMs,updatedAtMs) VALUES('other','b',42,'user','keep','CONFIRMED',1,2)")
+        val db = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SupportSQLiteDatabase::class.java)) { _, method, args ->
+            check(method.name == "execSQL")
+            connection.prepareStatement(args[0] as String).use { statement ->
+                (args[1] as Array<*>).forEachIndexed { i, value -> statement.setObject(i + 1, value) }
+                statement.executeUpdate()
+            }
+            null
+        } as SupportSQLiteDatabase
+        db.removeRetracted("a", setOf(42L))
+        assertEquals(listOf(listOf("b", "keep", null, null)), rows("SELECT sessionId,text,attachmentsJson,blocksJson FROM chat_messages"))
     }
 
     @Test fun upgradesPreserveMessagesDraftsRevisionsAndIndependentCursors() {
