@@ -329,11 +329,14 @@ async def _run_status_tool(
             return "手机还没有上报过状态快照（App 尚未同步）。", False
         dev = row["data"]["device"]
         if fmt == "json":
+            tag = row["data"].get("context_tag")
+            if coarse and tag in ("home", "office", "commute"):
+                tag = None
             payload = {
                 "ok": True,
                 **_telemetry_times(row, now),
                 "status": {"device": dev},
-                **({"context_tag": row["data"]["context_tag"]} if row["data"].get("context_tag") else {}),
+                **({"context_tag": tag} if tag else {}),
                 **({} if hide_hr else {"live_hr": snap.get("live_hr")}),
             }
             return json.dumps(payload, ensure_ascii=False), False

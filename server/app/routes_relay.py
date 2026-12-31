@@ -203,6 +203,8 @@ async def revoke_sharing(payload: dict, request: Request) -> dict:
         raise HTTPException(422, "Expected an explicit revocation")
     state = request.app.state
     await state.store.revoke_sharing(location=location, health=health, now=state.hub._now())
+    if health:
+        state.hub.clear_live_hr()
     return {"ok": True}
 
 
@@ -263,10 +265,8 @@ async def relay_request(request: Request, subpath: str) -> Response:
     except RelayOfflineError:
         return _offline(hub)
     except RelayResponseError as exc:
-        body: dict[str, object] = {"error": str(exc) or "relay_error"}
-        if exc.code:
-            body["code"] = exc.code
-        return JSONResponse(body, exc.status)
+        return JSONResponse({"code": exc.code or "relay_error", "error": str(exc) or "relay_error",
+                             "retryable": exc.retryable}, exc.status)
     except TimeoutError:
         reason = "first_byte_timeout"
         return _relay_error("relay_timeout", 504)

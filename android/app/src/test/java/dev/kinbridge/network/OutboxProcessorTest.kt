@@ -590,6 +590,27 @@ class OutboxProcessorTest {
         assertEquals("search", answer.tools)
     }
 
+    @Test fun withdrawnHostReplyAlsoRemovesItsUnnumberedStreamCopy() = runTest {
+        store.confirm(ReconcileTurn(null, "request", "assistant", "旧内容", attachmentsJson = "[1]"), partial = true)
+        val turns = parseTurns(Json.parseToJsonElement("""{"sessionId":"app","turns":[
+            {"sessionSeq":42,"sendKey":"rrequest","kind":"user","role":"user","text":"在吗"},
+            {"sessionSeq":43,"sendKey":"e43","kind":"assistant","role":"assistant","withdrawn":true,
+             "hidden":true,"text":"（内容已撤回）","attachments":[],"blocks":[]}
+        ]}"""))
+        reconcileChatTurns(store, turns, protectDrafts = true)
+        assertEquals(listOf("在吗"), store.messages.values.map { it.text })
+    }
+
+    @Test fun invalidAttachmentDoesNotReplayTheSendWithoutItsCursor() = runTest {
+        store.upsert(ChatMessageEntity("a", null, "request", "assistant", "前", "STREAMING_PARTIAL", 1, 1, lastFrameSeq = 7))
+        var calls = 0
+        val relay = relayFixture { calls++; 400 to """{"code":"bad_request","error":"请检查消息和附件","retryable":false}""" }
+        val failure = runCatching { RelayOutboxTransport(relay, store).send(OutboxItemEntity("request", "CHAT_SEND",
+            "app/chat/send", draft, null, null, 0, null, "QUEUED", 1, 0)) }.exceptionOrNull()
+        assertTrue(failure is RelayException.HttpError)
+        assertEquals(1, calls)
+    }
+
     @Test fun proactiveMessagesCannotConsumeThePendingAnswer() = runTest {
         store.confirm(ReconcileTurn(null, "request", "assistant", "半句"), partial = true)
         reconcileChatTurns(store, listOf(

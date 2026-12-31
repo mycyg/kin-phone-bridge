@@ -406,3 +406,24 @@ async def test_coarse_and_explicit_revocation(phone, flags):
     assert (await _status(client, "phone_location"))["ok"] is False
     assert (await client.post("/api/v1/telemetry/health", headers=PHONE, json=sample)).is_success
     assert json.loads(await _status(client, "phone_health", format="json"))["payload"]["steps"] == 42
+
+
+async def test_coarse_hides_saved_place(phone):
+    client, _ = phone
+    body = {**SNAPSHOT, "location": LOCATION, "context_tag": "home"}
+    assert (await client.post(TELEMETRY, headers=PHONE, json=body)).is_success
+    assert json.loads(await _status(client, format="json"))["context_tag"] == "home"
+    assert "context_tag" not in json.loads(await _status(client, format="json", coarse=True))
+
+
+async def test_revoked_live_sample_does_not_return_when_health_resumes(phone):
+    client, _ = phone
+    assert (await client.get("/api/v1/toy/poll?live_hr=78", headers=PHONE)).json()["live_hr"]["bpm"] == 78
+    assert (await client.post("/api/v1/telemetry/revoke", headers=PHONE, json={"health_shared": False})).is_success
+    assert (await client.get("/api/v1/toy/poll", headers=PHONE)).json()["live_hr"] is None
+    assert (await client.get("/api/v1/toy/poll?live_hr=78", headers=PHONE)).json()["live_hr"] is None
+    assert (await client.post("/api/v1/toy/state", headers=PHONE, json={"live_hr_bpm": 78})).json()["live_hr"] is None
+    sample = {"captured_at": SNAPSHOT["captured_at"], "payload": {"steps": 42}}
+    assert (await client.post("/api/v1/telemetry/health", headers=PHONE, json=sample)).is_success
+    assert not json.loads(await _status(client, format="json")).get("live_hr")
+    assert (await client.get("/api/v1/toy/poll?live_hr=80", headers=PHONE)).json()["live_hr"]["bpm"] == 80

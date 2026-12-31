@@ -240,7 +240,7 @@ def test_ws_timeout_and_error(make_app):
             head, _ = _request(ws)
             ws.send_json({"type": "res_err", "id": head["id"]})
             error = req.result(2)
-            assert error.status_code == 502 and error.json() == {"error": "relay_error"}
+            assert error.status_code == 502 and error.json() == {"error": "relay_error", "code": "relay_error", "retryable": True}
 
 
 def test_long_poll_fallback(client):
@@ -626,14 +626,14 @@ def test_res_err_preserves_status_and_host_detail(client):
         ws.send_json({"type": "res_err", "id": head["id"], "status": 409, "code": "generation_conflict", "error": "任务已进入新一轮"})
         res = req.result(2)
         assert res.status_code == 409
-        assert res.json() == {"error": "任务已进入新一轮", "code": "generation_conflict"}
+        assert res.json() == {"error": "任务已进入新一轮", "code": "generation_conflict", "retryable": False}
 
         req = pool.submit(client.post, PROXY + "work/reply", json={})
         head, _ = _request(ws)
         ws.send_json({"type": "res_err", "id": head["id"], "ok": False, "code": "413", "detail": "上传内容过大"})
         res = req.result(2)
         assert res.status_code == 413
-        assert res.json() == {"error": "上传内容过大", "code": "413"}
+        assert res.json() == {"error": "上传内容过大", "code": "413", "retryable": False}
 
 
 def test_ephemeral_path_alone_forces_private_response(client):
@@ -836,6 +836,28 @@ def test_attachment_ceiling_and_operation_passthrough(client):
             assert request.result(2).is_success
 
 
+def test_websocket_pong_and_other_stream_pass_a_full_queue(make_app):
+    app = make_app(relay_max_queue_chunks=1, relay_ping_interval_sec=0.05, relay_pong_timeout_sec=0.25)
+    with TestClient(app, headers=PHONE) as client, client.websocket_connect(MAC, headers=KIN) as ws:
+        slow = client.portal.call(app.state.relay_hub.open_request)
+        fast = client.portal.call(app.state.relay_hub.open_request)
+        _head(ws, slow.req_id)
+        ws.send_json({"type": "res_chunk", "id": slow.req_id, "text": "first"})
+        _finish(ws, slow.req_id, "second")
+        _head(ws, fast.req_id)
+        _finish(ws, fast.req_id)
+        for _ in range(2):
+            assert ws.receive_json()["type"] == "ping"
+            ws.send_json({"type": "pong"})
+        assert fast.done.is_set() and not slow.done.is_set()
+
+        async def read(stream):
+            return [part async for part in stream.read()]
+
+        assert client.portal.call(read, fast) == [b"ok"]
+        assert client.portal.call(read, slow) == [b"first", b"second"]
+
+
 async def test_slow_consumer_only_cancels_its_stream(make_app, monkeypatch):
     hub = make_app(relay_max_queue_chunks=1).state.relay_hub
     await hub.poll_mac_frames(0)
@@ -852,7 +874,8 @@ async def test_slow_consumer_only_cancels_its_stream(make_app, monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(asyncio, "wait_for", short_wait)
-        await wait_for(hub.handle_mac_frame(chunk), timeout=1)
+        await hub.handle_mac_frame(chunk)
+        await wait_for(slow.done.wait(), timeout=1)
     assert slow.done.is_set() and not fast.done.is_set()
     await hub.handle_mac_frame({"type": "pong"})
     await hub.handle_mac_frame({"type": "res_chunk", "id": fast.req_id, "text": "ok"})

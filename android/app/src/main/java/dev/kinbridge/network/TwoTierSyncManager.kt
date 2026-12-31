@@ -173,6 +173,8 @@ internal fun parseTurns(value: JsonElement?, fallbackSession: String? = null): L
             ?: item.field("sendKey")?.let { if (it.startsWith("r") && it.length > 1) it.drop(1) else it }
         if (seq == null && id.isNullOrBlank()) return@mapNotNull null
         val at = item.field("createdAtMs") ?: item.field("at") ?: item.field("createdAt")
+        val retracted = item.field("withdrawn") == "true" || item.field("retracted") == "true" ||
+            item.field("erased") == "true" || item.field("status") in setOf("withdrawn", "erased")
         ReconcileTurn(
             seq, id,
             item.field("role") ?: return@mapNotNull null,
@@ -181,8 +183,10 @@ internal fun parseTurns(value: JsonElement?, fallbackSession: String? = null): L
             at?.toLongOrNull() ?: at?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() },
             item.field("messageId")?.takeIf { it.isNotBlank() }, item.field("sessionId") ?: session,
             tools = (item["tools"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.field("name") },
-            kind = if (listOf("withdrawn", "interrupted", "erased").any { item.field(it) == "true" } ||
-                item.field("status") in setOf("interrupted", "withdrawn", "erased")) "unavailable" else item.field("kind"), blocksJson = (item["blocks"] as? JsonArray)?.toString(),
+            retracted = retracted,
+            kind = if (!retracted && (item.field("interrupted") == "true" || item.field("status") == "interrupted"))
+                "unavailable" else item.field("kind"),
+            blocksJson = (item["blocks"] as? JsonArray)?.toString(),
             attachmentsJson = (item["attachments"] as? JsonArray)?.toString(),
         )
     }

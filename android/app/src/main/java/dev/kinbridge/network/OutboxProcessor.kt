@@ -34,6 +34,7 @@ data class ReconcileTurn(
     val blocksJson: String? = null,
     val attachmentsJson: String? = null,
     val lastFrameSeq: Long? = null,
+    val retracted: Boolean = false,
 )
 
 interface ChatMergeStore {
@@ -179,7 +180,8 @@ class RelayOutboxTransport(
             relay.streamNdjson(item.endpoint, payload.toString(), id).receiveChatReply(id, store, streaming, previous)
         } catch (e: RelayException.HttpError) {
             // The previous Host rejects afterSeq before starting a turn. Its replay starts at frame zero.
-            if (previous == null || e.code != 400) throw e
+            val legacyValidation = "请检查消息和附件" in e.body && "retryable" !in e.body
+            if (previous == null || e.code != 400 || ("afterSeq" !in e.body && !legacyValidation)) throw e
             relay.streamNdjson(item.endpoint, item.requestBody().toString(), id).receiveChatReply(id, store, streaming)
         }
     }
@@ -352,6 +354,14 @@ internal suspend fun reconcileChatTurns(
             store.matching(turn.role, null, asked).filter { it.sessionSeq == null && compatible(it) }
         else emptyList()
         val matches = streamed + direct
+        // Hot tails carry withdrawn rows without retractedSeqs. A live copy may still have only the send ID.
+        if (turn.retracted) {
+            for (row in matches) {
+                store.delete(row)
+                row.clientRequestId?.let { store.deleteChatOutbox(it) }
+            }
+            continue
+        }
         if (protectDrafts && turn.role == "user" && matches.any { it.status in setOf("PENDING", "FAILED") }) continue
         if (partial && matches.any { it.status == "CONFIRMED" }) continue
         val local = matches.firstOrNull { it.status != "CONFIRMED" } ?: matches.firstOrNull()

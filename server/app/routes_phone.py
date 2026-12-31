@@ -150,6 +150,8 @@ async def toy_poll(
     live_hr: int | None = Query(default=None, ge=25, le=240),
 ) -> dict:
     hub = request.app.state.hub
+    if live_hr is not None and await request.app.state.store.health_revoked():
+        live_hr = None
     return await hub.poll(
         since_rev=since,
         wait_sec=wait,
@@ -163,6 +165,8 @@ async def toy_poll(
 @router.post("/api/v1/toy/state", dependencies=[Depends(require_phone_auth)])
 async def toy_phone_state_delta(payload: ToyManualStateIn, request: Request) -> dict:
     hub = request.app.state.hub
+    if payload.live_hr_bpm is not None and await request.app.state.store.health_revoked():
+        payload.live_hr_bpm = None
     snap = await hub.apply_phone_delta(payload)
     return {"ok": True, **snap}
 

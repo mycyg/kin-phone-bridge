@@ -10,6 +10,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KinSectionsTest {
+    @Test fun hotRoomRetractionAlsoRemovesTheEventUsedForPaging() {
+        val old = KinUiState(studio = StudioState(selectedTaskId = "t"))
+            .withSection("work/room", payload("""{"events":[{"seq":1,"text":"旧消息"},{"seq":2,"text":"保留"}]}"""), 0, mapOf("id" to "t"))
+        assertEquals(2, old.studio.roomEvents.size)
+        assertEquals(2, old.openRoom()!!.events.size)
+        val fresh = old.withSection("studioRoomTails", payload("""{"t":[{"seq":1,"kind":"status","retracted":true}]}"""), 0)
+        assertEquals(listOf(2L), fresh.openRoom()!!.events.map { it.seq })
+        assertEquals(listOf(2L), fresh.studio.roomEvents.map { it.seq })
+    }
+
     @Test fun retractedRoomEventDisappearsFromCachedTail() {
         val zone = java.time.ZoneOffset.UTC
         val old = payload("""{"events":[{"seq":1,"text":"旧消息"}]}""").parseRoom(Room(Ref("t")), null, zone)

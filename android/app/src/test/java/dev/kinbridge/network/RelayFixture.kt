@@ -41,12 +41,15 @@ internal fun relayFixture(
     val prefs = AppPrefs(storage)
     prefs.baseUrl = "https://bridge.test"
     storage.edit().putString("phone_token", "t".repeat(32)).apply()
-    return KinRelayClient(prefs, PinnedHttpClientProvider {
+    return KinRelayClient(prefs, httpFixture(reply))
+}
+
+internal fun httpFixture(reply: (Request) -> Pair<Int, String>) =
+    PinnedHttpClientProvider {
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val (status, body) = reply(request)
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                 .code(status).message("fixture").body(body.toResponseBody()).build()
         }
-    })
-}
+    }

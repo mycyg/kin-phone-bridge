@@ -267,20 +267,23 @@ class BridgeClient(
         }
     }
 
+    private val sharesLocation get() = prefs.telemetryEnabled && prefs.locationMode != LocationMode.OFF
+    private val sharesHeartRate get() = prefs.telemetryEnabled && prefs.shareHeartRate && prefs.enableWatchLiveHr
+
     private suspend fun share(block: () -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
         sharingLock.withLock { networkResult(block) }
     }
 
     suspend fun revokeSharing(location: Boolean, health: Boolean): Result<Unit> = share {
         val fields = buildMap<String, JsonPrimitive> {
-            if (location && prefs.locationMode == LocationMode.OFF) put("location_mode", JsonPrimitive("off"))
-            if (health && !prefs.shareHeartRate) put("health_shared", JsonPrimitive(false))
+            if (location && !sharesLocation) put("location_mode", JsonPrimitive("off"))
+            if (health && !sharesHeartRate) put("health_shared", JsonPrimitive(false))
         }
         if (fields.isNotEmpty()) postJson("/api/v1/telemetry/revoke", JsonObject(fields).toString())
     }
 
     suspend fun uploadHealthIfAvailable(): Result<Unit> = share {
-        if (!prefs.shareHeartRate || !prefs.enableWatchLiveHr) return@share
+        if (!sharesHeartRate) return@share
         val sample = dev.kinbridge.ble.HeartRateBroadcastClient.latest ?: return@share
         val (bpm, at) = sample
         val time = JsonPrimitive(at.toString())
@@ -292,7 +295,7 @@ class BridgeClient(
     }
 
     suspend fun uploadPhoneTelemetry(payload: PhoneTelemetryDto): Result<Unit> = share {
-        val current = if (prefs.locationMode == LocationMode.OFF && payload.location != null)
+        val current = if (!sharesLocation && payload.location != null)
             payload.copy(location = null, locationStatus = "off", contextTag = null) else payload
         postJson("/api/v1/telemetry/phone", json.encodeToString(current))
     }
@@ -342,7 +345,7 @@ class BridgeClient(
             if (!bleName.isNullOrBlank()) {
                 append("&ble_name=").append(java.net.URLEncoder.encode(bleName, "UTF-8"))
             }
-            if (liveHrBpm != null && liveHrBpm in 25..240) {
+            if (liveHrBpm != null && liveHrBpm in 25..240 && sharesHeartRate) {
                 append("&live_hr=").append(liveHrBpm)
             }
         }

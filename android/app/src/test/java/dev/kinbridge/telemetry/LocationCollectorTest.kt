@@ -1,6 +1,10 @@
 package dev.kinbridge.telemetry
 
+import dev.kinbridge.data.AppPrefs
 import dev.kinbridge.data.LocationMode
+import dev.kinbridge.network.httpFixture
+import dev.kinbridge.network.inMemoryPreferences
+import kotlinx.coroutines.test.runTest
 import dev.kinbridge.network.BridgeClient
 import dev.kinbridge.network.DeviceStateDto
 import dev.kinbridge.network.LocationStateDto
@@ -24,6 +28,31 @@ class LocationCollectorTest {
 
     private fun shape(fine: Boolean, provider: String? = "network", time: Long = now) =
         LocationCollector.shapeLocationDto(12.345678, -23.456789, provider, 20, time, now, fine, fields, "UTC")
+
+    @Test fun switchingOffTelemetryRevokesBothAndStopsLiveHrEvenWhenIndividualSettingsStayOn() = runTest {
+        val storage = inMemoryPreferences()
+        storage.edit().putString("phone_token", "t".repeat(32)).apply()
+        val prefs = AppPrefs(storage).apply {
+            baseUrl = "https://bridge.test"
+            locationMode = LocationMode.FINE
+            shareHeartRate = true
+            telemetryEnabled = false
+        }
+        val requests = mutableListOf<okhttp3.Request>()
+        val client = BridgeClient(prefs, httpFixture { requests += it; 200 to "{}" })
+        client.revokeSharing(location = true, health = true).getOrThrow()
+        client.pollToy(null, bleConnected = true, bleName = null, liveHrBpm = 78)
+        assertNull(requests.last().url.queryParameter("live_hr"))
+        val revoke = requests.first()
+        assertEquals("/api/v1/telemetry/revoke", revoke.url.encodedPath)
+        val body = okio.Buffer().apply { requireNotNull(revoke.body).writeTo(this) }.readUtf8()
+        assertEquals(Json.parseToJsonElement("""{"location_mode":"off","health_shared":false}"""), Json.parseToJsonElement(body))
+        prefs.telemetryEnabled = true
+        client.revokeSharing(location = true, health = true).getOrThrow()
+        assertEquals(2, requests.size)
+        client.pollToy(null, bleConnected = true, bleName = null, liveHrBpm = 78)
+        assertEquals("78", requests.last().url.queryParameter("live_hr"))
+    }
 
     @Test fun contextUsesLocalPlacesAndSendsOnlyTheTagAlongsideThePermittedSnapshot() {
         val device = DeviceStateDto(80, false, "none", true, false, "normal", false, "wifi", false)

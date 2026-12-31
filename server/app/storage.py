@@ -387,13 +387,16 @@ class ToySessionHub:
             self._cond.notify_all()
             return self._snapshot_locked(now)
 
+    def clear_live_hr(self) -> None:
+        self.live_hr_bpm = None
+        self.live_hr_at = None
+
     async def stop_session(self, reason: str = "user_stop") -> dict[str, Any]:
         async with self._cond:
             now = self._now()
             self.session_active = False
             self.ble_connected = False
-            self.live_hr_bpm = None
-            self.live_hr_at = None
+            self.clear_live_hr()
             self._zero_state_locked(now, actor="phone", bump=True)
             self.add_diag("session_stop", reason, now)
             self._cond.notify_all()

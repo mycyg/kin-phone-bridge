@@ -73,6 +73,11 @@ internal fun JsonObject.parseSeats(quotas: Entries): ImmutableList<StudioSeatUi>
         q.num("limit", "quotaLimit", "total") ?: quota?.fields?.get("limit")?.toDoubleOrNull(), it.flag("claudeCnDesensitize"))
 }.toImmutableList()
 
+private fun List<JsonObject>.retractedSeqs() = mapNotNull {
+    val row = it.section("payload")
+    if (row.flag("retracted")) row.str("seq", "sessionSeq")?.toLongOrNull() else null
+}.toSet()
+
 internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): StudioState {
     val room = section("room")
     val task = room.section("task")
@@ -83,7 +88,9 @@ internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): Stu
     if (older && changed) return old
     val unsealed = ((if (changed) emptySet() else old.unsealedBatches) +
         room.strings("unsealedBatches", "unsealed")).toImmutableSet()
-    val events = room.rows("events", "items", "messages", "tail").map { row ->
+    val rows = room.rows("events", "messages", "items", "tail")
+    val retracted = rows.retractedSeqs()
+    val events = rows.map { row ->
         val e = row.section("payload")
         val seq = e.str("seq", "sessionSeq")?.toLongOrNull()
         val batch = e.str("batchId", "blindBatchId") ?: e.obj("blind").str("batchId", "id")
@@ -107,6 +114,7 @@ internal fun JsonObject.parseRoom(old: StudioState, older: Boolean = false): Stu
         older -> old.roomEvents + events
         else -> events + old.roomEvents
     })
+        .filterNot { it.seq in retracted }
         .distinctBy { it.id }.sortedBy { it.seq ?: Long.MAX_VALUE }
         .map { if (it.blind && it.batchId in unsealed) it.copy(blind = false) else it }.toImmutableList()
     if (older) return old.copy(roomEvents = merged, unsealedBatches = unsealed)
@@ -389,10 +397,7 @@ internal fun JsonObject.parseRoom(old: Room, task: WorkTask?, zone: ZoneId, olde
     val opened = base.opened + room.openedBatches().map(::Ref) + task?.batches.orEmpty().filterNot { it.sealed }.map { it.ref }
     val sealed = (task?.batches.orEmpty().filter { it.sealed }.map { it.ref } + base.sealed).toSet() - opened.toSet()
     val rows = room.rows("events", "messages", "items", "tail")
-    val retractedSeqs = rows.mapNotNull {
-        val row = it.section("payload")
-        if (row.flag("retracted")) row.str("seq", "sessionSeq")?.toLongOrNull() else null
-    }.toSet()
+    val retractedSeqs = rows.retractedSeqs()
     val kept = base.events.filterNot { it.seq in retractedSeqs }
     val told = rows.mapNotNull { it.parseEvent(sealed, zone) }.filterNot { it.seq in retractedSeqs }
     val events = (if (older) kept + told else told + kept).distinctBy { it.seq }.sortedBy { it.seq }

@@ -26,8 +26,10 @@ class KinBridgeApp : Application(), DefaultLifecycleObserver {
     // The phone settings page writes heart-rate sharing directly to AppPrefs.
     private val sharingListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         val prefs = container.prefs
-        val location = key == "location_mode" && prefs.locationMode == dev.kinbridge.data.LocationMode.OFF
-        val health = key == "shareHeartRate" && !prefs.shareHeartRate
+        val disabled = key == "telemetry_enabled" && !prefs.telemetryEnabled
+        val location = disabled || (key == "location_mode" && prefs.locationMode == dev.kinbridge.data.LocationMode.OFF)
+        val health = disabled || (key == "shareHeartRate" && !prefs.shareHeartRate) ||
+            (key == "enable_watch_live_hr" && !prefs.enableWatchLiveHr)
         if ((location || health) && prefs.isConfigured()) {
             container.scope.launch(Dispatchers.IO) {
                 container.bridgeClient.revokeSharing(location, health).onFailure {

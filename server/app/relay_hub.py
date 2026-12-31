@@ -5,7 +5,7 @@ import base64
 from collections import deque
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import secrets
@@ -48,10 +48,12 @@ class RelayBusyError(RuntimeError):
 
 
 class RelayResponseError(RuntimeError):
-    def __init__(self, message: str = "relay_error", *, status: int = 502, code: str | None = None):
+    def __init__(self, message: str = "relay_error", *, status: int = 502, code: str | None = None,
+                 retryable: bool | None = None):
         super().__init__(message)
         self.status = status if 400 <= status <= 599 else 502
         self.code = code
+        self.retryable = retryable if isinstance(retryable, bool) else self.status == 429 or self.status >= 500
 
 
 @dataclass
@@ -61,8 +63,13 @@ class RelayStream:
     chunks: asyncio.Queue
     done: asyncio.Event
     ephemeral: bool
+    pending: deque[bytes | None] = field(default_factory=deque)
+    writer: asyncio.Task | None = None
 
     def finish(self, error: Exception | None = None) -> None:
+        if self.writer and self.writer is not asyncio.current_task():
+            self.writer.cancel()
+        self.pending.clear()
         if not self.head_future.done():
             self.head_future.set_exception(error or RelayResponseError("Missing response head"))
         self.done.set()
@@ -301,6 +308,20 @@ class RelayHub:
         if self.is_mac_online():
             await self._send({"type": "cancel", "id": req_id, "reason": reason})
 
+    async def _drain_stream(self, stream: RelayStream) -> None:
+        try:
+            while stream.pending:
+                data = stream.pending.popleft()
+                if data is None:
+                    self._streams.pop(stream.req_id)
+                    stream.finish()
+                    return
+                await asyncio.wait_for(stream.chunks.put(data), timeout=15.0)
+        except TimeoutError:
+            await self.cancel_request(stream.req_id, "slow_consumer")
+        finally:
+            stream.writer = None
+
     async def handle_mac_frame(self, frame: dict | bytes) -> None:
         self.mac_last_seen_at = self._now()
         if self._poll_expiry:
@@ -353,10 +374,16 @@ class RelayHub:
                     data = base64.b64decode(data, validate=True) if frame.get("encoding") == "base64" else data.encode()
             if not isinstance(data, bytes):
                 raise ValueError("Invalid response chunk")
-            try:
-                await asyncio.wait_for(stream.chunks.put(data), timeout=15.0)
-            except TimeoutError:
-                await self.cancel_request(stream.req_id, "slow_consumer")
+            # The socket reader must still receive pong and responses for other requests.
+            if stream.writer is None and not stream.chunks.full():
+                stream.chunks.put_nowait(data)
+            else:
+                stream.pending.append(data)
+                if stream.writer is None:
+                    stream.writer = asyncio.create_task(self._drain_stream(stream))
+        elif stream.writer is not None:
+            # Headers are already sent. Finish only after the last queued chunk.
+            stream.pending.append(None)
         else:
             self._streams.pop(stream.req_id)
             if kind == "res_err":
@@ -368,7 +395,8 @@ class RelayHub:
                     err_status = int(err_code) if err_code and len(err_code) == 3 and err_code.isdecimal() else 502
                 raw_err = frame.get("error") or frame.get("detail")
                 err_msg = raw_err if isinstance(raw_err, str) and raw_err.strip() else (err_code or "relay_error")
-                stream.finish(RelayResponseError(err_msg, status=err_status, code=err_code))
+                stream.finish(RelayResponseError(err_msg, status=err_status, code=err_code,
+                                                 retryable=frame.get("retryable")))
             else:
                 stream.finish(None)
 
