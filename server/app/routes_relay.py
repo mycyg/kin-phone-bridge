@@ -39,7 +39,7 @@ _RESPONSE_HEADERS = {
 
 
 def is_kin_subpath_allowed(method: str, subpath: str) -> bool:
-    if method.upper() not in ("GET", "POST", "PUT", "DELETE"):
+    if method.upper() not in ("GET", "POST"):
         return False
     # ASGI already decoded the path. Reject residual escapes before a second URL parser sees them.
     if not subpath or subpath.startswith("/") or ".." in subpath or "//" in subpath:
@@ -193,8 +193,25 @@ async def alerts(request: Request, since: str | None = None, wait: float = Query
     return {"alerts": items, "latest_alert_id": hub.app_status()["latest_alert_id"]}
 
 
+@router.post("/api/v1/telemetry/revoke", dependencies=[Depends(require_phone_auth)])
+@router.post("/api/v1/health/snapshot", dependencies=[Depends(require_phone_auth)])
+async def revoke_sharing(payload: dict, request: Request) -> dict:
+    location = any(payload.get(key) == "off" for key in ("location_mode", "location_status", "status"))
+    health = (payload.get("revoked") is True or payload.get("health_shared") is False
+              or payload.get("share_heart_rate") is False)
+    if not location and not health:
+        raise HTTPException(422, "Expected an explicit revocation")
+    state = request.app.state
+    await state.store.revoke_sharing(location=location, health=health, now=state.hub._now())
+    return {"ok": True}
+
+
+def _relay_error(code: str, status: int, **extra) -> JSONResponse:
+    return JSONResponse({"code": code, "error": code, "detail": code, "retryable": True, **extra}, status)
+
+
 def _offline(hub: RelayHub) -> JSONResponse:
-    return JSONResponse({"error": "mac_offline", "mac_last_seen_sec": hub.app_status()["mac_last_seen_sec"]}, 503)
+    return _relay_error("mac_offline", 503, mac_last_seen_sec=hub.app_status()["mac_last_seen_sec"])
 
 
 class _RelayResponse(StreamingResponse):
@@ -218,7 +235,7 @@ class _RelayResponse(StreamingResponse):
                 await self.hub.cancel_request(self.stream.req_id, reason)
 
 
-@phone.api_route("/kin/{subpath:path}", methods=["GET", "POST", "PUT", "DELETE"])
+@phone.api_route("/kin/{subpath:path}", methods=["GET", "POST"])
 async def relay_request(request: Request, subpath: str) -> Response:
     if not is_kin_subpath_allowed(request.method, subpath):
         raise HTTPException(403, "Relay route not allowed")
@@ -230,7 +247,7 @@ async def relay_request(request: Request, subpath: str) -> Response:
     except RelayOfflineError:
         return _offline(hub)
     except RelayBusyError:
-        return JSONResponse({"error": "relay_busy"}, 503)
+        return _relay_error("relay_busy", 503)
 
     deadline = asyncio.get_running_loop().time() + hub.settings.relay_max_stream_sec
     reason = "client_disconnect"
@@ -252,7 +269,7 @@ async def relay_request(request: Request, subpath: str) -> Response:
         return JSONResponse(body, exc.status)
     except TimeoutError:
         reason = "first_byte_timeout"
-        return JSONResponse({"error": "relay_timeout"}, 504)
+        return _relay_error("relay_timeout", 504)
     finally:
         if reason:
             await hub.cancel_request(stream.req_id, reason)

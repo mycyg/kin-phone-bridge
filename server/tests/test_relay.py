@@ -119,6 +119,9 @@ def test_websocket_auth_shares_cidr_and_lockout(make_app, clock):
 
 
 def test_offline_status_and_route_allowlist(client):
+    for method in ("PUT", "DELETE"):
+        assert not is_kin_subpath_allowed(method, "calendar")
+        assert client.request(method, PROXY + "calendar").status_code == 405
     assert client.get(APP + "/status").json() == {
         "vps_ok": True, "mac_online": False, "mac_last_seen_sec": None,
         "snapshot_rev": 0, "latest_alert_id": None,
@@ -134,7 +137,7 @@ def test_offline_status_and_route_allowlist(client):
     for path in ("home", "weather", "app/chat/send", "wechat-archive/event/1", "steward/checkpoints/1"):
         response = client.get(PROXY + path)
         assert response.status_code == 503
-        assert response.json() == {"error": "mac_offline", "mac_last_seen_sec": None}
+        assert response.json() == {"error": "mac_offline", "code": "mac_offline", "detail": "mac_offline", "retryable": True, "mac_last_seen_sec": None}
 
 
 def test_websocket_multiplex_ndjson_and_binary(client):
@@ -207,18 +210,18 @@ def test_ws_replacement_disconnect_and_busy(make_app, clock):
             req = pool.submit(client.get, PROXY + "home")
             _request(old)
             busy = client.get(PROXY + "home")
-            assert busy.status_code == 503 and busy.json() == {"error": "relay_busy"}
+            assert busy.status_code == 503 and busy.json() == {"error": "relay_busy", "code": "relay_busy", "detail": "relay_busy", "retryable": True}
             with client.websocket_connect(MAC, headers=KIN) as new:
                 assert old.receive()["type"] == "websocket.close"
                 replaced = req.result(2)
                 assert replaced.status_code == 503
-                assert replaced.json() == {"error": "mac_offline", "mac_last_seen_sec": 0}
+                assert replaced.json() == {"error": "mac_offline", "code": "mac_offline", "detail": "mac_offline", "retryable": True, "mac_last_seen_sec": 0}
                 old.close()
                 pending = pool.submit(client.get, PROXY + "weather")
                 _request(new)
             disconnected = pending.result(2)
             assert disconnected.status_code == 503
-            assert disconnected.json() == {"error": "mac_offline", "mac_last_seen_sec": 0}
+            assert disconnected.json() == {"error": "mac_offline", "code": "mac_offline", "detail": "mac_offline", "retryable": True, "mac_last_seen_sec": 0}
         clock.now += 9
         status = client.get(APP + "/status").json()
         assert not status["mac_online"] and status["mac_last_seen_sec"] == 9
@@ -231,7 +234,7 @@ def test_ws_timeout_and_error(make_app):
             req = pool.submit(client.get, PROXY + "home")
             head, _ = _request(ws)
             timeout = req.result(2)
-            assert timeout.status_code == 504 and timeout.json() == {"error": "relay_timeout"}
+            assert timeout.status_code == 504 and timeout.json() == {"error": "relay_timeout", "code": "relay_timeout", "detail": "relay_timeout", "retryable": True}
             assert ws.receive_json() == {"type": "cancel", "reason": "first_byte_timeout", "id": head["id"]}
             req = pool.submit(client.get, PROXY + "home")
             head, _ = _request(ws)
@@ -574,7 +577,7 @@ def test_poll_disconnect_and_expiry(client, clock):
     assert status["mac_online"] is False and status["mac_last_seen_sec"] == 31
     offline = client.get(PROXY + "home")
     assert offline.status_code == 503
-    assert offline.json() == {"error": "mac_offline", "mac_last_seen_sec": 31}
+    assert offline.json() == {"error": "mac_offline", "code": "mac_offline", "detail": "mac_offline", "retryable": True, "mac_last_seen_sec": 31}
 
 
 def test_tainted_studio_active_preserves_only_safe_status(client):
@@ -831,3 +834,28 @@ def test_attachment_ceiling_and_operation_passthrough(client):
             _head(ws, head["id"])
             _finish(ws, head["id"])
             assert request.result(2).is_success
+
+
+async def test_slow_consumer_only_cancels_its_stream(make_app, monkeypatch):
+    hub = make_app(relay_max_queue_chunks=1).state.relay_hub
+    await hub.poll_mac_frames(0)
+    slow, fast = hub.open_request(), hub.open_request()
+    for stream in (slow, fast):
+        await hub.handle_mac_frame({"type": "res_head", "id": stream.req_id})
+    chunk = {"type": "res_chunk", "id": slow.req_id, "text": "full"}
+    await hub.handle_mac_frame(chunk)
+    wait_for = asyncio.wait_for
+
+    async def short_wait(awaitable, timeout):
+        assert timeout == 15.0
+        return await wait_for(awaitable, timeout=0.01)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio, "wait_for", short_wait)
+        await wait_for(hub.handle_mac_frame(chunk), timeout=1)
+    assert slow.done.is_set() and not fast.done.is_set()
+    await hub.handle_mac_frame({"type": "pong"})
+    await hub.handle_mac_frame({"type": "res_chunk", "id": fast.req_id, "text": "ok"})
+    await hub.handle_mac_frame({"type": "res_end", "id": fast.req_id})
+    assert [part async for part in fast.read()] == [b"ok"]
+    await hub.close()

@@ -6,6 +6,9 @@ import dev.kinbridge.ble.ToyType
 import dev.kinbridge.ble.ViotecStateDto
 import dev.kinbridge.data.AppPrefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import dev.kinbridge.data.LocationMode
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -264,9 +267,21 @@ class BridgeClient(
         }
     }
 
-    suspend fun uploadHealthIfAvailable(): Result<Unit> = networkResult {
-        if (!prefs.shareHeartRate || !prefs.enableWatchLiveHr) return@networkResult
-        val sample = dev.kinbridge.ble.HeartRateBroadcastClient.latest ?: return@networkResult
+    private suspend fun share(block: () -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
+        sharingLock.withLock { networkResult(block) }
+    }
+
+    suspend fun revokeSharing(location: Boolean, health: Boolean): Result<Unit> = share {
+        val fields = buildMap<String, JsonPrimitive> {
+            if (location && prefs.locationMode == LocationMode.OFF) put("location_mode", JsonPrimitive("off"))
+            if (health && !prefs.shareHeartRate) put("health_shared", JsonPrimitive(false))
+        }
+        if (fields.isNotEmpty()) postJson("/api/v1/telemetry/revoke", JsonObject(fields).toString())
+    }
+
+    suspend fun uploadHealthIfAvailable(): Result<Unit> = share {
+        if (!prefs.shareHeartRate || !prefs.enableWatchLiveHr) return@share
+        val sample = dev.kinbridge.ble.HeartRateBroadcastClient.latest ?: return@share
         val (bpm, at) = sample
         val time = JsonPrimitive(at.toString())
         val heart = JsonObject(mapOf("value" to JsonPrimitive(bpm), "sampledAt" to time))
@@ -276,11 +291,10 @@ class BridgeClient(
         if (dev.kinbridge.ble.HeartRateBroadcastClient.latest === sample) dev.kinbridge.ble.HeartRateBroadcastClient.latest = null
     }
 
-    suspend fun uploadPhoneTelemetry(payload: PhoneTelemetryDto): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            postJson("/api/v1/telemetry/phone", json.encodeToString(payload))
-            Unit
-        }
+    suspend fun uploadPhoneTelemetry(payload: PhoneTelemetryDto): Result<Unit> = share {
+        val current = if (prefs.locationMode == LocationMode.OFF && payload.location != null)
+            payload.copy(location = null, locationStatus = "off", contextTag = null) else payload
+        postJson("/api/v1/telemetry/phone", json.encodeToString(current))
     }
 
     suspend fun startToySession(payload: ToySessionStartDto): Result<ToyPollResponseDto> = withContext(Dispatchers.IO) {
@@ -370,6 +384,8 @@ class BridgeClient(
     }
 
     companion object {
+        // The worker and the settings page use separate clients. Finish in-flight uploads before revoking.
+        private val sharingLock = Mutex()
         // Pattern high is required even at its default. Null map entries clear individual patterns.
         internal val json = Json {
             ignoreUnknownKeys = true

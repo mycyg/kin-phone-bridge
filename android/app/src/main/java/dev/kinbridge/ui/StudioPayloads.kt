@@ -388,8 +388,14 @@ internal fun JsonObject.parseRoom(old: Room, task: WorkTask?, zone: ZoneId, olde
     val base = if (changed) Room(old.task) else old
     val opened = base.opened + room.openedBatches().map(::Ref) + task?.batches.orEmpty().filterNot { it.sealed }.map { it.ref }
     val sealed = (task?.batches.orEmpty().filter { it.sealed }.map { it.ref } + base.sealed).toSet() - opened.toSet()
-    val told = room.rows("events", "messages", "items", "tail").mapNotNull { it.parseEvent(sealed, zone) }
-    val events = (if (older) base.events + told else told + base.events).distinctBy { it.seq }.sortedBy { it.seq }
+    val rows = room.rows("events", "messages", "items", "tail")
+    val retractedSeqs = rows.mapNotNull {
+        val row = it.section("payload")
+        if (row.flag("retracted")) row.str("seq", "sessionSeq")?.toLongOrNull() else null
+    }.toSet()
+    val kept = base.events.filterNot { it.seq in retractedSeqs }
+    val told = rows.mapNotNull { it.parseEvent(sealed, zone) }.filterNot { it.seq in retractedSeqs }
+    val events = (if (older) kept + told else told + kept).distinctBy { it.seq }.sortedBy { it.seq }
     return base.copy(generation = generation, events = events.toImmutableList(), opened = opened.toImmutableSet(), sealed = sealed.toImmutableSet(),
         hasOlder = if (room.field("hasMore") != null && (older || base.events.isEmpty())) room.flag("hasMore") else base.hasOlder)
 }

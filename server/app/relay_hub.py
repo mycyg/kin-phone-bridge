@@ -353,7 +353,10 @@ class RelayHub:
                     data = base64.b64decode(data, validate=True) if frame.get("encoding") == "base64" else data.encode()
             if not isinstance(data, bytes):
                 raise ValueError("Invalid response chunk")
-            await stream.chunks.put(data)
+            try:
+                await asyncio.wait_for(stream.chunks.put(data), timeout=15.0)
+            except TimeoutError:
+                await self.cancel_request(stream.req_id, "slow_consumer")
         else:
             self._streams.pop(stream.req_id)
             if kind == "res_err":

@@ -186,6 +186,30 @@ class TelemetryStore:
             return None
         return {"received_at": row[0], "captured_at": row[1], "location": loc, "fix_age_sec": fix_age}
 
+    async def revoke_sharing(self, *, location: bool, health: bool, now: float) -> None:
+        conn = self._require_conn()
+        if location:
+            # Keep the device snapshot and its original timestamp.
+            await conn.execute("""
+                UPDATE phone_telemetry SET payload_json = json_set(
+                    json_remove(payload_json, '$.location', '$.context_tag'), '$.location_status', 'off')
+                WHERE id = (SELECT MAX(id) FROM phone_telemetry)
+            """)
+        if health:
+            # A subsequent real sample supersedes this marker even within the same second.
+            await conn.execute(
+                "INSERT INTO health_snapshots (received_at, captured_at, source, payload_json) VALUES (?, ?, ?, ?)",
+                (now, datetime.fromtimestamp(now, timezone.utc).isoformat(), "phone", '{"revoked":true}'),
+            )
+        await conn.commit()
+
+    async def health_revoked(self) -> bool:
+        async with self._require_conn().execute(
+            "SELECT json_extract(payload_json, '$.revoked') FROM health_snapshots ORDER BY id DESC LIMIT 1"
+        ) as cur:
+            row = await cur.fetchone()
+        return bool(row and row[0])
+
     async def save_health_snapshot(
         self, data: HealthSnapshotIn, now: float | None = None
     ) -> dict[str, Any]:
@@ -208,11 +232,14 @@ class TelemetryStore:
             row = await cur.fetchone()
         if not row:
             return None
+        payload = json.loads(row[3])
+        if payload.get("revoked"):
+            return None
         return {
             "received_at": row[0],
             "captured_at": row[1],
             "source": row[2],
-            "payload": json.loads(row[3]),
+            "payload": payload,
         }
 
 

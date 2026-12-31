@@ -10,6 +10,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KinSectionsTest {
+    @Test fun retractedRoomEventDisappearsFromCachedTail() {
+        val zone = java.time.ZoneOffset.UTC
+        val old = payload("""{"events":[{"seq":1,"text":"旧消息"}]}""").parseRoom(Room(Ref("t")), null, zone)
+        assertEquals(1, old.events.size)
+        val page = payload("""{"events":[{"payload":{"seq":1,"retracted":true}}]}""")
+        assertTrue(page.parseRoom(old, null, zone).events.isEmpty())
+    }
+
     @Test fun sheetClearsGesturesWithoutAddingThemOnTopOfTheKeyboard() {
         val gestures = WindowInsets(bottom = 52)
         val density = Density(1f)

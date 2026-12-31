@@ -50,6 +50,11 @@ class TelemetryWorker(
         val prefs = AppPrefs(applicationContext)
         if (!prefs.isConfigured()) return Result.success()
         val client = BridgeClient(prefs)
+        val location = inputData.getBoolean("revokeLocation", false)
+        val health = inputData.getBoolean("revokeHealth", false)
+        if (location || health) {
+            return if (client.revokeSharing(location, health).isSuccess) Result.success() else Result.retry()
+        }
         val since = prefs.lastAlertId
         client.fetchAlerts(since).onSuccess { response ->
             AlertNotifications.deliver(applicationContext, prefs, since, response.alerts)
@@ -118,6 +123,14 @@ class TelemetryWorker(
 
         fun cancel(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+        }
+
+        fun retryRevocation(context: Context, location: Boolean, health: Boolean) {
+            val req = OneTimeWorkRequestBuilder<TelemetryWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setInputData(androidx.work.workDataOf("revokeLocation" to location, "revokeHealth" to health))
+                .build()
+            WorkManager.getInstance(context).enqueue(req)
         }
 
         fun syncNow(context: Context) {

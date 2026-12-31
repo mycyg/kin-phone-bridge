@@ -287,8 +287,7 @@ internal class DayHand(
         instead.remove(offer.about)?.let { (ref, day) -> struck.strike(ref, day, on = false) }
     }
     override fun strike(cycle: Cycle, day: LocalDate) {
-        struck.strike(cycle.ref, day)
-        notices.offer("去掉了") { struck.strike(cycle.ref, day, on = false) }
+        vm.unlogCycle(cycle, day)
     }
     override fun change(cycle: Cycle, change: CycleChange) { vm.days.changeCycle(cycle, change) }
     override fun rest(cycle: Cycle, resting: Boolean) { vm.days.restCycle(cycle, resting) }

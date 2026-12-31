@@ -384,3 +384,25 @@ async def test_health_missing_metrics_and_explicit_zero(phone):
     assert json.loads(await _status(client, "phone_health", format="json"))["stale"]
     body["payload"] = {"oxygenSaturation": {"value": 110, "sampledAt": stamp}}
     assert (await client.post(url, headers=PHONE, json=body)).status_code == 422
+
+
+@pytest.mark.parametrize("flags", [{"revoked": True}, {"share_heart_rate": False}, {"health_shared": False}])
+async def test_coarse_and_explicit_revocation(phone, flags):
+    client, _ = phone
+    await _upload(client, {**LOCATION, "precision_mode": "fine"})
+    sample = {"captured_at": SNAPSHOT["captured_at"], "payload": {"steps": 42}}
+    assert (await client.post("/api/v1/telemetry/health", headers=PHONE, json=sample)).is_success
+    await client.get("/api/v1/toy/poll?live_hr=78", headers=PHONE)
+    assert "78 bpm" in await _status(client)
+    coarse = await _status(client, coarse=True)
+    assert "示例市" in coarse and "示例路" not in coarse and "示例园区" not in coarse and "心率" not in coarse
+    assert "live_hr" not in json.loads(await _status(client, format="json", coarse=True))
+    assert (await client.post("/api/v1/health/snapshot", headers=PHONE, json=flags)).is_success
+    assert "还没同步" in await _status(client, "phone_health")
+    assert "live_hr" not in json.loads(await _status(client, format="json"))
+    assert "示例路" in await _status(client)
+    assert (await client.post("/api/v1/telemetry/revoke", headers=PHONE, json={"location_mode": "off"})).is_success
+    assert "位置" not in await _status(client)
+    assert (await _status(client, "phone_location"))["ok"] is False
+    assert (await client.post("/api/v1/telemetry/health", headers=PHONE, json=sample)).is_success
+    assert json.loads(await _status(client, "phone_health", format="json"))["payload"]["steps"] == 42

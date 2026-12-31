@@ -122,7 +122,8 @@ class RoomOutboxStore(
 
 internal fun OutboxItemEntity.requestBody(): JsonObject = buildJsonObject {
     val path = endpoint.removePrefix("/api/v1/app/kin/").trimStart('/')
-    Json.parseToJsonElement(payloadJson).jsonObject.forEach { (key, value) ->
+    val body = Json.parseToJsonElement(payloadJson).jsonObject
+    body.forEach { (key, value) ->
         if (key != "clientRequestId") put(key, value)
     }
     expectedGeneration?.let { put("expectedGeneration", it) }
@@ -131,6 +132,7 @@ internal fun OutboxItemEntity.requestBody(): JsonObject = buildJsonObject {
     when (path) {
         "work/tell", "work/reply", "work/seat" -> put("requestId", clientRequestId)
         "app/chat/send" -> put("clientRequestId", clientRequestId)
+        "app/chat/abort" -> put("clientRequestId", body.str("clientRequestId") ?: clientRequestId)
     }
 }
 
@@ -177,7 +179,7 @@ class RelayOutboxTransport(
             relay.streamNdjson(item.endpoint, payload.toString(), id).receiveChatReply(id, store, streaming, previous)
         } catch (e: RelayException.HttpError) {
             // The previous Host rejects afterSeq before starting a turn. Its replay starts at frame zero.
-            if (previous == null || e.code != 400 || "请检查消息和附件" !in e.body) throw e
+            if (previous == null || e.code != 400) throw e
             relay.streamNdjson(item.endpoint, item.requestBody().toString(), id).receiveChatReply(id, store, streaming)
         }
     }

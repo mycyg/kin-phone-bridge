@@ -119,6 +119,7 @@ STATUS_TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "coarse": {"type": "boolean", "default": False, "description": "隐藏街道、地点和实时心率"},
                 "format": {
                     "type": "string",
                     "enum": ["text", "json"],
@@ -238,7 +239,8 @@ CONTROL_TOOLS: list[dict[str, Any]] = [
 
 def _valid_status_args(arguments: dict[str, Any]) -> bool:
     fmt = arguments.get("format", "text")
-    return arguments.keys() <= {"format"} and fmt in ("text", "json")
+    return (arguments.keys() <= {"format", "coarse"} and fmt in ("text", "json")
+            and isinstance(arguments.get("coarse", False), bool))
 
 
 def _valid_usage_args(arguments: dict[str, Any]) -> bool:
@@ -316,7 +318,9 @@ async def _run_status_tool(
     if name == "phone_status":
         fmt = arguments.get("format", "text")
         row = await store.get_latest_phone_telemetry()
-        snap = await hub.status()
+        coarse = arguments.get("coarse", False)
+        hide_hr = coarse or await store.health_revoked()
+        snap = {} if hide_hr else await hub.status()
         if not row:
             if fmt == "json":
                 if snap.get("live_hr"):
@@ -330,7 +334,7 @@ async def _run_status_tool(
                 **_telemetry_times(row, now),
                 "status": {"device": dev},
                 **({"context_tag": row["data"]["context_tag"]} if row["data"].get("context_tag") else {}),
-                "live_hr": snap.get("live_hr"),
+                **({} if hide_hr else {"live_hr": snap.get("live_hr")}),
             }
             return json.dumps(payload, ensure_ascii=False), False
         age = _format_age(row["received_at"], now)
@@ -369,7 +373,7 @@ async def _run_status_tool(
             fix_age = loc_rec["fix_age_sec"]
             stale_note = "，位置较旧" if fix_age > settings.location_stale_sec else ""
             place = "".join(p for p in (loc.get("city"), loc.get("district")) if p)
-            fine = loc.get("precision_mode") == "fine"
+            fine = not coarse and loc.get("precision_mode") == "fine"
             if not place:
                 mode = "精确定位" if fine else "粗定位"
                 lines.append(f"位置：已同步（{mode}，{loc_age}同步，暂无地名解析{stale_note}）")
