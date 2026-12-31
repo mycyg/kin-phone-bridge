@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -60,7 +60,7 @@ internal fun Topics(topics: List<Topic>, now: Long, gone: String?, pick: (Topic,
     val words = remember(topics, now) { recentTopics(topics, now) }
     var expanded by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
-    val inset = Modifier.heightIn(min = 38.dp).padding(horizontal = 12.dp, vertical = 8.dp)
+    val inset = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp)
     val style = type.label.copy(fontSize = 14.sp, lineHeight = 19.sp)
     Column(Modifier.padding(14.dp, 14.dp, 14.dp, 18.dp)) {
         Words("她常想起", style = quiet, color = colors.ink2)

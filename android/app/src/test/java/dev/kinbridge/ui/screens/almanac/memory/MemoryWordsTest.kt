@@ -3,6 +3,7 @@ package dev.kinbridge.ui.screens.almanac.memory
 import dev.kinbridge.ui.Fixtures
 import dev.kinbridge.ui.Fixtures.now
 import dev.kinbridge.ui.parseTopics
+import dev.kinbridge.ui.parseFound
 import java.time.ZoneOffset
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -23,10 +24,18 @@ import org.junit.Test
 class MemoryWordsTest {
     @Test fun recentPillsKeepLongTitlesAndSkipAttachments() {
         val rows = Json.parseToJsonElement("""{"topics":[{"title":"[图片]"},{"title":"[文件] /tmp/sample"},
-            {"title":"旧话题","count":99},{"title":"温室里的植物在雨季怎样补光","count":1}]}""").jsonObject.parseTopics(ZoneOffset.UTC)
+            {"title":"/synthetic/sample"}, {"title":"旧话题","count":99,"updated_at":"2025-01-01T00:00:00Z"},
+            {"title":"温室里的植物在雨季怎样补光","count":1,"updated_at":"2025-01-02T00:00:00Z"}]}""").jsonObject.parseTopics(ZoneOffset.UTC)
         assertEquals(2, rows.size)
-        val words = recentTopics(listOf(rows.first().copy(at = now - 1), rows.last().copy(at = now)), now)
+        val words = recentTopics(rows, now)
         assertEquals(listOf("温室里的植物在雨季怎样补光", "旧话题"), words.map { it.topic.title })
+    }
+
+    @Test fun recentMemoriesKeepServerOrderAndOnlyHideQuietRowsOutsideSearch() {
+        val rows = Json.parseToJsonElement("""{"memories":[{"text":"纸鹤","at":10},{"text":"树叶","at":30,"quiet":true},
+            {"text":"花盆","at":20}]}""").jsonObject.parseFound(ZoneOffset.UTC)
+        assertEquals(listOf("纸鹤", "花盆"), recentMemories(rows).map { it.text })
+        assertEquals(listOf("纸鹤", "树叶", "花盆"), rows.map { it.text })
     }
 
     private fun lit(text: String, query: String) = litRanges(text, query).map { text.substring(it) }

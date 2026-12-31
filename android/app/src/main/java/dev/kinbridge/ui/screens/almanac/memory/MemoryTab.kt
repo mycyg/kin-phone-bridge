@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -81,6 +82,8 @@ private const val HalfWrittenMs = 1_000L
 
 /** So many of the last ones stand below the topics. */
 private const val Lately = 8
+
+internal fun recentMemories(found: List<Memory>) = found.filterNot { it.quiet }.take(Lately).toImmutableList()
 
 /** 记忆: one field, three places to look in, and below them the long stories and what the night does with it all. */
 @Composable
@@ -180,7 +183,7 @@ private fun Kept(
     val shown = if (isLooking) last.second else found
     val query = if (isLooking) last.first else asked
     val excuse = link.excuse("重新搜索")
-    val lately = remember(found, asked) { if (asked.isEmpty()) found.filterNot { it.quiet }.take(Lately).toImmutableList() else persistentListOf() }
+    val lately = remember(found, asked) { if (asked.isEmpty()) recentMemories(found) else persistentListOf() }
     when {
         asked.isEmpty() || (isLooking && shown.isEmpty() && flight.word != null) -> Column {
             if (topics.isNotEmpty()) Topics(topics, now, flight.word?.text, pick)
@@ -237,7 +240,7 @@ private fun rememberRecall(asked: String, vm: KinViewModel, refresh: Int): Recal
 }
 
 /** A word on its way up into the field. */
-internal class Carried(val text: String, val size: TextUnit, val from: Offset, val to: Offset)
+internal class Carried(val text: String, val size: TextUnit, val from: Offset, val to: Offset, val width: Int)
 
 @Stable
 internal class Flight(private val launch: (suspend () -> Unit) -> Unit) {
@@ -252,7 +255,7 @@ internal class Flight(private val launch: (suspend () -> Unit) -> Unit) {
         val page = page?.takeIf { it.isAttached } ?: return
         val field = field?.takeIf { it.isAttached } ?: return
         if (isReduced || from == null || !from.isAttached) return
-        word = Carried(text, size, page.localPositionOf(from, Offset.Zero), page.localPositionOf(field, Offset.Zero))
+        word = Carried(text, size, page.localPositionOf(from, Offset.Zero), page.localPositionOf(field, Offset.Zero), from.size.width)
         launch {
             share.snapTo(0f)
             share.animateTo(1f, LivingMotion.springOf(260f, 30f))
@@ -276,7 +279,13 @@ private fun FlyingWord(word: Carried, flight: Flight) {
     val end = with(LocalDensity.current) { FlightEnd.toPx() / word.size.toPx() }
     Words(
         word.text,
-        Modifier.clearAndSetSemantics { }.graphicsLayer {
+        Modifier.clearAndSetSemantics { }.layout { measurable, constraints ->
+            // The clear button appears after selection, narrowing the destination.
+            val target = flight.field?.takeIf { it.isAttached }?.size?.width ?: word.width
+            val width = lerp(word.width.toFloat(), target / end, flight.share.value.coerceIn(0f, 1f))
+            val label = measurable.measure(constraints.copy(maxWidth = width.toInt().coerceIn(constraints.minWidth, constraints.maxWidth)))
+            layout(label.width, label.height) { label.place(0, 0) }
+        }.graphicsLayer {
             val share = flight.share.value
             transformOrigin = TransformOrigin(0f, 0f)
             scaleX = lerp(1f, end, share)
@@ -285,6 +294,6 @@ private fun FlyingWord(word: Carried, flight: Flight) {
             translationY = lerp(word.from.y, word.to.y, share)
             alpha = 1f - 0.1f * share
         },
-        type.title2.copy(fontSize = word.size, lineHeight = word.size * 1.3f), lines = 1,
+        type.label.copy(fontSize = word.size, lineHeight = 19.sp), lines = 1,
     )
 }

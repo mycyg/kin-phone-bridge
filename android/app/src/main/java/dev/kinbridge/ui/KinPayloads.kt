@@ -759,11 +759,11 @@ internal fun JsonObject.parseFound(zone: ZoneId): ImmutableList<Memory> = rows("
     if (text.startsWith("Fetched http", true) || text.contains("External web content follows", true)) null else it.parseMemory(zone)
 }.fixed()
 
-private val invalidTopic = Regex("""/(?:Users|home|var|tmp|private|opt|etc)/|[A-Za-z]:[\\/]|^\s*(?:[^：:]{1,12}[：:])?\s*\[(?:图片|文件|语音|视频)]\s*(?:/|$)""")
+private val invalidTopic = Regex("""^(?:~|\.{1,2})?[/\\]|(?:^|[\s：:])[A-Za-z]:[\\/]\S+$|\[(?:图片|文件|语音|视频)]\s*(?:[/\\]|$)""")
 
 internal fun JsonObject.parseTopics(zone: ZoneId): ImmutableList<Topic> = rows("topics", "items").mapNotNull { row ->
     if (invalidTopic.containsMatchIn(row.str("title", "name").orEmpty())) return@mapNotNull null
-    val title = row.human("title", "name") ?: return@mapNotNull null
+    val title = row.written("title", "name") ?: return@mapNotNull null
     if (title.trim().lowercase() in setOf("topic", "message", "bash")) return@mapNotNull null
     Topic(row.ref("id") ?: Ref(title), title, row.int("count"), row.time(zone, "updatedAt"))
 }.fixed()

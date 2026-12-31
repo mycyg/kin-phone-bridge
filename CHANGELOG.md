@@ -1,7 +1,7 @@
 ## 0.4.2
 
 - Keep the server’s recent memory order and hide attachment and local path titles.
-- Show eight recent topics in single-line glass pills. Expand the list for more topics or tap a phrase to search.
+- Show eight recent topics in single-line glass pills. Expand the list for more topics or tap a phrase to search. Give each pill a 48 dp touch target and keep long labels within the search field during motion.
 
 ## 0.4.1
 
