@@ -15,6 +15,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import dev.kinbridge.ui.art.Glow
 import dev.kinbridge.ui.art.MovableLight
 import dev.kinbridge.ui.art.drawGlow
+import dev.kinbridge.ui.art.drawKinBirdMark
 import dev.kinbridge.ui.art.inDp
 import dev.kinbridge.ui.art.mix
 import dev.kinbridge.ui.scene.GlassBody
@@ -105,13 +108,26 @@ fun SmallBead(onTap: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifi
     )
 }
 
-/** Her bead as a sign: beside a name, or at the head of a line she says. It shows the same place. */
 @Composable
 fun KinSign(modifier: Modifier = Modifier, size: Dp = 28.dp) {
     val colors = LivingGlassTheme.colors
-    val picture = LocalGlassScene.current?.portrait
-    val painter = remember(colors) { SmallBeadPainter(colors) }
-    Box(modifier.size(size).drawBehind { inDp { width, _ -> painter.bead(this, width / 2f, width / 2f, width / 2f - 0.5f, picture) } })
+    Box(modifier.size(size).drawBehind {
+        val hair = 0.8.dp.toPx()
+        val radius = (this.size.minDimension - hair) / 2f
+        val glass = Brush.radialGradient(
+            listOf(mix(colors.depth, colors.lum, 0.38f), colors.depth, mix(colors.depth, colors.void, 0.72f)),
+            center + Offset(0.24f, 0.76f) * radius, radius * 1.84f,
+        )
+        drawCircle(glass, radius)
+        val glint = Brush.radialGradient(
+            listOf(colors.spec.copy(alpha = 0.52f), Color.Transparent),
+            center - Offset(0.38f, 0.84f) * radius, radius * 0.68f,
+        )
+        drawCircle(glint, radius)
+        val rim = Brush.linearGradient(listOf(colors.spec, colors.spec.copy(alpha = 0.14f), colors.lum))
+        drawCircle(rim, radius, style = Stroke(hair))
+        drawKinBirdMark(center.x, center.y, radius * 1.46f, mix(Color.White, colors.spec, 0.12f))
+    })
 }
 
 internal class SmallBeadPainter(private val colors: LivingGlassColors) {

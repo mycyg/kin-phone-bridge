@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -164,6 +165,7 @@ private fun paintIcon(icon: Drawable, pixels: Int): ImageBitmap {
     val canvas = Canvas(sheet)
     val layers = if (icon is AdaptiveIconDrawable) listOfNotNull(icon.background, icon.foreground) else listOf(icon)
     for (layer in layers) {
+        if (layer is BitmapDrawable) layer.isFilterBitmap = true
         layer.setBounds(-spare, -spare, pixels + spare, pixels + spare)
         layer.draw(canvas)
     }

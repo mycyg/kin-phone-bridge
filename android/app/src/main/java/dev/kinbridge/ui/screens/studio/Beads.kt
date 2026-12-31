@@ -46,6 +46,7 @@ import dev.kinbridge.ui.Quota
 import dev.kinbridge.ui.Ref
 import dev.kinbridge.ui.art.Glow
 import dev.kinbridge.ui.art.HelperSign
+import dev.kinbridge.ui.art.KinWordmark
 import dev.kinbridge.ui.art.Orb
 import dev.kinbridge.ui.art.drawMist
 import dev.kinbridge.ui.art.inDp
@@ -56,7 +57,6 @@ import dev.kinbridge.ui.glass.KinSign
 import dev.kinbridge.ui.glass.MenuItem
 import dev.kinbridge.ui.glass.glassClickable
 import dev.kinbridge.ui.glass.holdsMenu
-import dev.kinbridge.ui.kinHelper
 import dev.kinbridge.ui.screens.Words
 import dev.kinbridge.ui.screens.glassColors
 import dev.kinbridge.ui.screens.type
@@ -158,7 +158,7 @@ private fun RowScope.Kin(size: Dp) {
         Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally,
     ) {
         Box(Modifier.padding(bottom = 6.dp)) { KinSign(size = size) }
-        Name(kinHelper.name)
+        KinWordmark(height = 16.dp, ink = glassColors.ink, contentDescription = null)
         Under("总指挥", glassColors.ink3)
     }
 }

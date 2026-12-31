@@ -43,6 +43,7 @@ import dev.kinbridge.ui.Busy
 import dev.kinbridge.ui.FileKind
 import dev.kinbridge.ui.Helper
 import dev.kinbridge.ui.RoomEvent
+import dev.kinbridge.ui.art.KinWordmark
 import dev.kinbridge.ui.screens.ToolDetail
 import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.WorkFile
@@ -91,7 +92,8 @@ internal fun SpokenLine(
         if (part.goesOn) Spacer(Modifier.width(24.dp)) else FaceOf(by, left = left)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             if (!part.goesOn) Row(Modifier.heightIn(min = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Words(by.name, style = type.label, lines = 1)
+                if (by.isKin) KinWordmark(height = 18.dp, ink = colors.ink, contentDescription = by.name)
+                else Words(by.name, style = type.label, lines = 1)
                 event.to?.let { Words(Words.beside("给", it.name), style = type.small, color = colors.ink3, lines = 1) }
                 event.at?.let { Words(Words.sayTime(it), style = type.small.withNumerals(), color = colors.ink3, lines = 1) }
             }
@@ -247,7 +249,9 @@ internal fun OutcomeLine(text: String?, files: List<WorkFile>, onOpen: (WorkFile
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
         FaceOf(kinHelper)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Box(Modifier.heightIn(min = 24.dp), Alignment.CenterStart) { Words(kinHelper.name, style = type.label, lines = 1) }
+            Box(Modifier.heightIn(min = 24.dp), Alignment.CenterStart) {
+                KinWordmark(height = 18.dp, ink = glassColors.ink, contentDescription = kinHelper.name)
+            }
             if (text != null) Prose(text, type.voiceM)
             files.forEach { file -> FileTile(file, { onOpen(file) }, Modifier.padding(top = 7.dp)) }
         }

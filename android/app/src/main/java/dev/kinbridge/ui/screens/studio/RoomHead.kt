@@ -31,6 +31,7 @@ import dev.kinbridge.ui.Seat
 import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.WorkTask
 import dev.kinbridge.ui.art.Glow
+import dev.kinbridge.ui.art.KinWordmark
 import dev.kinbridge.ui.art.MovableLight
 import dev.kinbridge.ui.art.drawGlow
 import dev.kinbridge.ui.art.inDp
@@ -125,7 +126,8 @@ private fun SeatKey(seat: Seat, now: Long, menu: () -> List<MenuItem>) {
     ) {
         FaceOf(seat.helper, size = 30.dp, left = seat.quota?.left, isBusy = seat.busy != null)
         Column {
-            Words(seat.helper.name, style = type.label, lines = 1)
+            if (seat.helper.isKin) KinWordmark(height = 16.dp, ink = glassColors.ink, contentDescription = seat.helper.name)
+            else Words(seat.helper.name, style = type.label, lines = 1)
             if (under != null) Words(under, style = type.small.copy(fontSize = 11.5.sp, lineHeight = 15.sp).withNumerals(), color = glassColors.ink2, lines = 1)
         }
     }

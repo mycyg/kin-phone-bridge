@@ -34,13 +34,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.kinbridge.ui.DialogueDetent
+import dev.kinbridge.ui.art.KinWordmark
 import dev.kinbridge.ui.art.smooth
 import dev.kinbridge.ui.glass.GlassIcon
 import dev.kinbridge.ui.glass.GlassIcons
@@ -80,7 +79,7 @@ internal fun TalkHead(
                     },
             ) { KinSign(size = 34.dp) }
             Row(Modifier.weight(1f), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                BasicText("Kin", Modifier.semantics { heading() }, type.title3.copy(color = colors.ink, fontSize = 22.sp, lineHeight = 30.sp))
+                KinWordmark(height = 28.dp, ink = colors.ink, isHeading = true, contentDescription = "Kin")
                 Crossfade(says, Modifier.weight(1f, fill = false), tween(220), label = "says") { words ->
                     if (words != null) BasicText(
                         words, Modifier.offset(y = 2.dp).semantics { liveRegion = LiveRegionMode.Polite },

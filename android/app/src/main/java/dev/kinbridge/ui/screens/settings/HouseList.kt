@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.kinbridge.ui.HousePage
+import dev.kinbridge.ui.art.KinWordmark
 import dev.kinbridge.ui.glass.*
 import dev.kinbridge.ui.screens.Words
 import dev.kinbridge.ui.screens.glassColors
@@ -64,7 +65,7 @@ internal fun HouseList(
             SearchField(asked, "搜索设置", { asked = it }, Modifier.arrives(1))
             if (asked.isBlank()) {
                 HouseGroup.entries.forEachIndexed { index, group ->
-                    Group(group.label, Modifier.arrives(index + 2)) {
+                    Group(group.label, Modifier.arrives(index + 2), isKin = group == HouseGroup.KIN) {
                         group.pages.forEachIndexed { at, page ->
                             if (at > 0) Hair(Modifier.padding(horizontal = 8.dp))
                             HouseDoor(page.label, standings[page]) { open(page) }
@@ -85,9 +86,16 @@ internal fun HouseList(
 }
 
 @Composable
-private fun Group(name: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun Group(name: String, modifier: Modifier = Modifier, isKin: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth()) {
-        GroupName(name, Modifier.padding(start = 8.dp, top = 24.dp, bottom = 4.dp))
+        if (isKin) {
+            KinWordmark(
+                modifier = Modifier.padding(start = 8.dp, top = 24.dp, bottom = 6.dp),
+                height = 22.dp, ink = glassColors.ink, isHeading = true, contentDescription = name,
+            )
+        } else {
+            GroupName(name, Modifier.padding(start = 8.dp, top = 24.dp, bottom = 4.dp))
+        }
         content()
     }
 }
