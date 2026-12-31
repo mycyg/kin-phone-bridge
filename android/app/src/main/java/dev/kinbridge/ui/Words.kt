@@ -605,7 +605,7 @@ object Words {
         "审批已失效" to "这一步已经过去了",
         "无法确认消息|尚未送达" to "还不知道送到没有，过一会儿再看",
         "请求已达上限" to "今天查得够多了，明天再试",
-        "^手机目前未开启" to "手机没连上，过一会儿再试",
+        "^手机目前未开启" to "手机未连接，请稍后重试",
         "^证书指纹" to "证书指纹没填对，再核对一遍",
         "经纬度" to "经纬度没填对，再看一眼",
         "域名无效" to "服务地址没填对，再看一眼",
@@ -893,7 +893,7 @@ object Words {
     fun cycleSays(cycle: Cycle, today: LocalDate): String? {
         val comes = if (cycle.isPeriod) "来" else ""
         val spread = cycle.spread?.let { "，前后差${howMany(it, "天")}" }.orEmpty()
-        if (cycle.resting) return "先不推算了。"
+        if (cycle.resting) return "已暂停推算。"
         if (cycle.last == null) return "告诉我上次是哪天${if (cycle.isPeriod) "来的" else ""}，就能推算下一次。"
         if (cycle.hereDay(today) != null) return staysSays(cycle, today)
         val ahead = cycle.daysUntil(today) ?: return null
@@ -1385,7 +1385,7 @@ object Words {
         "work_recall_memory" to "翻以前的记忆", "work_read_wechat_context" to "翻 微信里的话", "work_search_files" to "找文件", "work_exec_command" to "跑一条命令",
         "work_call_specialist" to "叫帮手", "work_room_relay" to "传话", "work_room_post" to "说进展", "work_room_status" to "看大家的进展", "work_run_gate" to "检查做得对不对",
         "work_each" to "请大家各答各的", "work_read_run" to "看大家的回答", "work_board" to "看做到哪儿了", "write" to "写文件", "write_file" to "写文件", "read_image" to "看图片", "view_image" to "看图片",
-        "update_plan" to "理一理要做的几步", "todo_write" to "理一理要做的几步", "task" to "叫帮手", "agent" to "叫帮手")
+        "update_plan" to "整理任务步骤", "todo_write" to "整理任务步骤", "task" to "叫帮手", "agent" to "叫帮手")
     /** What a tool the host has a name of its own for does. */
     internal fun helpersDo(name: String): String? = helpersDo[name]
     /** 跑一条命令, 改文件: what a tool of the helpers does, read after 正在 or 可以; null for one nobody knows. */

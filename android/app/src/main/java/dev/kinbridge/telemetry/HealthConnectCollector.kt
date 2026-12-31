@@ -18,6 +18,7 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import dev.kinbridge.network.networkResult
+import dev.kinbridge.ui.HousePage
 import dev.kinbridge.ui.glass.LivingGlassButton
 import dev.kinbridge.ui.screens.Words
 import dev.kinbridge.ui.screens.type
@@ -36,8 +37,8 @@ class HealthRationaleActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(LivingGlassTheme.colors.canvas).systemBarsPadding()
                     .verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp)) {
                     Words("同步日常健康", style = type.title2)
-                    Words("开启后，Kin 会通过你设置的中转，把今天的步数和最近一天的睡眠、静息心率、心率、血氧和运动记录带给家里的电脑。", style = type.body)
-                    Words("你可以只允许其中几项。允许后台读取后，手机在后台也能同步。随时可以在「手机上的健康」里关闭，或在 Health Connect 里收回权限。", style = type.body)
+                    Words("Kin 会通过中继将今天的步数，以及近 24 小时的睡眠、静息心率、心率、血氧和运动记录同步到电脑。", style = type.body)
+                    Words("你可以选择授权项目。后台同步需要允许后台读取。你可以在「${HousePage.PHONE.label}」中关闭同步，或在 Health Connect 中撤销权限。", style = type.body)
                     LivingGlassButton("知道了", { finish() })
                 }
             }

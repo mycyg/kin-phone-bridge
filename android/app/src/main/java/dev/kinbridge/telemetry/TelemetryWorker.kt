@@ -86,7 +86,7 @@ class TelemetryWorker(
         return upload.fold(
             onSuccess = {
                 prefs.lastTelemetrySyncMs = System.currentTimeMillis()
-                prefs.lastTelemetryResult = "同步好了，电量 ${snapshot.device.batteryPct}%"
+                prefs.lastTelemetryResult = "已同步，电量 ${snapshot.device.batteryPct}%"
                 Result.success()
             },
             onFailure = { err ->

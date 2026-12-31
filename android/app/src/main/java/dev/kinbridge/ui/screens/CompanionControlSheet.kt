@@ -88,7 +88,7 @@ internal fun CompanionControlSheet(vm: KinViewModel, close: () -> Unit) {
                 selection = ToyType.entries[it]
                 prefs.toyType = selection
             }, enabled = !ui.running)
-            if (ui.running) Note("正在用${if (toy == ToyType.VIOTEC_V217) " " else ""}${toy.called}，结束陪伴以后才能换。")
+            if (ui.running) Note("正在使用 ${toy.called}，结束陪伴后可更换设备")
         }
         Hair()
         StatusLine("设备", bleSays(ui.ble), ui.ble.connected, ui.running)
@@ -139,7 +139,7 @@ internal fun CompanionControlSheet(vm: KinViewModel, close: () -> Unit) {
             }
         }
         Hair()
-        SwitchLine("同步手表心率", state.settings.watchLiveHr, { vm.saveSettings(state.settings.copy(watchLiveHr = it)) },
+        SwitchLine("陪伴时读取手表心率", state.settings.watchLiveHr, { vm.saveSettings(state.settings.copy(watchLiveHr = it)) },
             note = if (ui.running) "下次开始陪伴时生效" else "请开启 Xiaomi Watch S5 心率广播")
         if (ui.liveHrBpm != null) Amount("当前心率", ui.liveHrBpm ?: 0, "次/分钟")
         else if (ui.running && state.settings.watchLiveHr) Note("未收到心率，请检查手表的心率广播", Modifier.padding(bottom = 12.dp))

@@ -278,7 +278,7 @@ internal fun Tick(isDone: Boolean, about: String, onTick: () -> Unit) {
                 haptics.click()
                 onTick()
             }
-            .semantics { contentDescription = "做完了，$about" },
+            .semantics { contentDescription = about },
         Alignment.Center,
     ) {
         Spacer(

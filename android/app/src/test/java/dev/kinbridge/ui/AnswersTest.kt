@@ -190,7 +190,7 @@ class AnswersTest {
         val check = cycle.copy(name = "定期复查", isPeriod = false)
         assertEquals(0, check.stays)
         assertEquals("就是今天" to "大约 5 天后，前后差两天。", Words.cycleAct(check) to Words.cycleSays(check, today))
-        assertEquals(listOf(null, null, "先不推算了。"), cycle.copy(resting = true).let { listOf(it.day(today), it.expected, Words.cycleSays(it, today)) })
+        assertEquals(listOf(null, null, "已暂停推算。"), cycle.copy(resting = true).let { listOf(it.day(today), it.expected, Words.cycleSays(it, today)) })
     }
 
     @Test fun aCycleReminderIsKnownEvenWithoutItsId() {

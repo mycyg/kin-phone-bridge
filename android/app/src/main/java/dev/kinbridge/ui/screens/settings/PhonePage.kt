@@ -152,7 +152,7 @@ internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, b
             val scope = rememberCoroutineScope()
             val menus = LocalMenus.current
             GroupName("常用地点")
-            listOf("home" to "家", "office" to "工作地点").forEach { (tag, label) ->
+            listOf("home" to "住宅", "office" to "工作地点").forEach { (tag, label) ->
                 var saved by remember(tag) { mutableStateOf(prefs.place(tag)) }
                 DoorLine(label, {
                     menus.open("将当前位置设为$label", listOf(200, 500, 1000).map { radius ->
@@ -234,7 +234,7 @@ private fun DailyHealth() {
         client == null -> "未安装 Health Connect，当前仅可同步手表心率"
         enabled && !hasData -> "请选择允许同步的健康数据"
         enabled && background !in granted -> "仅在使用 Kin 时读取已授权的数据"
-        else -> "从 Health Connect 读取你允许的步数、睡眠、心率、血氧和运动"
+        else -> "从 Health Connect 读取已授权的步数、睡眠、静息心率、心率、血氧和运动记录"
     })
     if (enabled && client != null && !granted.containsAll(requested)) {
         val request = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {

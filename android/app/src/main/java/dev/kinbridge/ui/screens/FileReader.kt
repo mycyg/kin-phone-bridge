@@ -184,7 +184,7 @@ private fun Rows(table: Table) {
                 }
             }
         }
-        if (table.left > 0) Hint("后面还有 ${table.left} 行，到电脑前再看")
+        if (table.left > 0) Hint("还有 ${table.left} 行，请在电脑端查看")
     }
 }
 

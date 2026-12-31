@@ -81,10 +81,10 @@ internal fun PrivacyPage(s: SettingsState, vm: KinViewModel, back: () -> Unit) {
         DoorLine("查看上报内容", { isLooking = true }, Modifier.foundAs(Find.SENT))
         Part {
             GroupName("本机隐私")
-            SwitchLine("锁屏隐藏消息内容", s.lockscreenRedactProactive, { save { copy(lockscreenRedactProactive = it) } }, Modifier.foundAs(Find.LOCKED), note = "锁屏时仅提示有新消息")
+            SwitchLine("锁屏隐藏消息内容", s.lockscreenRedactProactive, { save { copy(lockscreenRedactProactive = it) } }, Modifier.foundAs(Find.LOCKED))
             if (s.companionFeatureEnabled) {
                 Hair()
-                SwitchLine("陪伴模式手表心率", s.watchLiveHr, { save { copy(watchLiveHr = it) } }, note = "SOSEXY 啵啵贝 Pro 和 VIOTEC V217 洛蒂 可配合 Xiaomi Watch S5，下次开始陪伴时生效")
+                SwitchLine("陪伴时读取手表心率", s.watchLiveHr, { save { copy(watchLiveHr = it) } }, note = "需开启 Xiaomi Watch S5 心率广播，下次开始陪伴时生效")
             }
         }
     }

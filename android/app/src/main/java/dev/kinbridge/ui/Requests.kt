@@ -390,7 +390,7 @@ private object Commands {
             }
             "add" -> Act(ActKind.READ, "备好要提交的改动")
             "commit" -> Act(ActKind.SAVE, if (said.has("amend")) "改写上一次提交" else "提交这次的改动")
-            "reset" -> if (!said.has("hard", "merge", "keep")) Act(ActKind.SAVE, "撤回一次提交，改动留着") else if (first.isEmpty() || first == "HEAD") undone(emptyList()) else Act(ActKind.DROP, "退回另一个版本，丢掉现在的改动", true)
+            "reset" -> if (!said.has("hard", "merge", "keep")) Act(ActKind.SAVE, "重置 Git 状态，保留工作区改动") else if (first.isEmpty() || first == "HEAD") undone(emptyList()) else Act(ActKind.DROP, "退回另一个版本，丢掉现在的改动", true)
             "clean" -> if (said.has("n", "dry-run")) looksBack else Act(ActKind.DROP, "删掉没提交过的新文件", true)
             "checkout", "switch" -> {
                 val made = said.valueOf("b", "B", "c", "C")
@@ -403,9 +403,9 @@ private object Commands {
             "restore" -> if (said.has("staged", "S") && !said.has("worktree", "W")) Act(ActKind.SAVE, "撤回备好要提交的改动") else undone(names)
             "stash" -> when (first) {
                 "list", "show" -> looksBack
-                "drop", "clear" -> Act(ActKind.DROP, "丢掉先前收起来的改动", true)
-                "pop", "apply" -> Act(ActKind.SAVE, "把先前收起来的改动放回来")
-                else -> Act(ActKind.SAVE, "把还没提交的改动先收起来")
+                "drop", "clear" -> Act(ActKind.DROP, "删除贮藏的改动", true)
+                "pop", "apply" -> Act(ActKind.SAVE, "恢复贮藏的改动")
+                else -> Act(ActKind.SAVE, "贮藏未提交的改动")
             }
             "branch", "tag" -> {
                 val what = if (verb == "tag") "版本标签" else "分支"
@@ -1109,11 +1109,11 @@ internal object Progress {
     private val verbs by lazy { listOf(
         English("read|view|open|inspect|look(?:ing|ed)? at|load", "看", "看材料", "看过了"), English("brows|visit|navigat|fetch", "看", "看网页", "看过了"),
         English("search|grep|find|found|look(?:ing|ed)? for|locat|scan|list", "找", "找东西", "找过了"), English("analy[sz]|review|examin|explor|investigat|study", "分析", "分析", "分析过了"),
-        English("edit|updat|modif|chang|patch|refactor|rewrit|improv|adjust", "改", "改文件", "改好了"), English("writ|wrote|creat|add|draft|generat|implement", "写", "写文件", "写好了"),
+        English("edit|updat|modif|chang|patch|refactor|rewrit|improv|adjust", "改", "修改文件", "已修改"), English("writ|wrote|creat|add|draft|generat|implement", "写", "写文件", "写好了"),
         English("delet|remov|clean", "删", "清理", "删掉了"), English("run|ran|execut|launch", "跑", "做", "跑完了"), English("install", "装", "装要用的东西", "装好了"),
         English("download|pull|clon", "下载", "下载", "下载好了"), English("upload|push|publish", "上传", "上传", "上传好了"), English("(?:re)?(?:build|built|compil|bundl)", "构建", "构建", "构建好了"),
         English("lint|(?:type|double)?-?check|verif|validat|confirm", "检查", "检查", "检查过了"), English("test", "测试", "测试", "测试过了"), English("debug", "找", "找毛病", "找过毛病了"), English("fix|resolv|repair", "修", "修毛病", "修好了"),
-        English("format", "整理", "整理格式", "整理好了"), English("commit", "提交", "提交改动", "提交好了"), English("deploy", "部署", "部署", "部署好了"), English("translat", "翻译", "翻译", "翻译好了"),
+        English("format", "整理", "整理格式", "已整理"), English("commit", "提交", "提交改动", "提交好了"), English("deploy", "部署", "部署", "部署好了"), English("translat", "翻译", "翻译", "翻译好了"),
         English("summari", "总结", "总结", "总结好了"), English("compar", "比较", "比较", "比较过了"), English("calculat|comput|count", "计算", "计算", "算好了"), English("draw|plot|render", "画", "画图", "画好了"),
         English("restart|reload", "重启", "重启", "重启好了"),
     ) }

@@ -107,8 +107,7 @@ internal fun PlacePage(s: SettingsState, sky: SkyNow?, vm: KinViewModel, back: (
         Where(s, sky, now, vm)
         SixPlaces(s.sceneId, Modifier.foundAs(Find.PLACES).padding(top = 14.dp), ::wear) { vm.saveSettings(s.copy(sceneId = it)) }
         SwitchLine(
-            "节省移动流量", s.meterSaveMode, { vm.saveSettings(s.copy(meterSaveMode = it)) }, Modifier.padding(top = 8.dp, bottom = 6.dp).foundAs(Find.TRAFFIC),
-            note = "仅通过 Wi-Fi 下载新场景",
+            "仅在非计费网络下载场景", s.meterSaveMode, { vm.saveSettings(s.copy(meterSaveMode = it)) }, Modifier.padding(top = 8.dp, bottom = 6.dp).foundAs(Find.TRAFFIC),
         )
         BelowTheFold {
             Part(Modifier.foundAs(Find.HOUR)) { Hour(s, sky, astronomy, now, vm) }

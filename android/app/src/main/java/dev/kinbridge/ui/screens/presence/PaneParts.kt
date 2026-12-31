@@ -127,7 +127,7 @@ private fun Tick(name: String, onTick: () -> Unit) {
                 if (!isDone) haptics.click()
                 isDone = true
             }
-            .semantics { contentDescription = "$name，做完了" }
+            .semantics { contentDescription = if (isDone) "$name，已完成" else "标记完成，$name" }
             .drawBehind {
                 val r = 7.5.dp.toPx()
                 drawCircle(colors.void, r, alpha = 0.22f)

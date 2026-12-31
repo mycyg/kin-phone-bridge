@@ -2,13 +2,13 @@
 <resources>
     <string name="widget_bead_says">她在的地方、现在的时间，和她此刻的样子。点一下和她说话。</string>
     <string name="widget_window_says">她在想的事，那边的天气，还有说一句和语音。</string>
-    <string name="widget_studio_says">工作室里等你点头的那件事，或者正在做的事。</string>
+    <string name="widget_studio_says">查看工作室的待审批事项和任务进度。</string>
 
     <string name="widget_say">说一句</string>
     <string name="widget_voice">语音</string>
     <string name="widget_preview_feeling">安静而清醒</string>
     <string name="widget_preview_thought">等会儿有空，想接着写那份春天的植物笔记。</string>
-    <string name="widget_preview_waits">等你点头</string>
+    <string name="widget_preview_waits">待审批</string>
     <string name="widget_preview_ask">可以重启温室的采样吗</string>
 
     <style name="WidgetPreviewSpoken">

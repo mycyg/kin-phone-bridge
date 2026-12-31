@@ -158,7 +158,7 @@ fun LivingGlassDock(
                 DockSign(
                     item, isHere = if (lens.isPushed) lens.over == index else index == selectedIndex, isPressed = pressed == index,
                     Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics {
-                        contentDescription = if (item.waiting > 0) "${item.label}，${item.waiting} 件等你点头" else item.label
+                        contentDescription = if (item.waiting > 0) "${item.label}，${item.waiting} 项待查看" else item.label
                         role = Role.Tab
                         selected = index == selectedIndex
                         onClick { choose(index); true }

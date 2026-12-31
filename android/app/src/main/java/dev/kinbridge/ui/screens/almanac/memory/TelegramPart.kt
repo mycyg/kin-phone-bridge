@@ -143,7 +143,7 @@ private fun EventRow(event: WeChatEvent, all: List<WeChatEvent>, isOpen: Boolean
         bead = { Bead(chats.ifEmpty { event.ref.raw }, chats.ifEmpty { event.title }, isGroup = true) },
         question = into?.let { other ->
             {
-                Question("把它并进「${other.title}」，以后只剩一件，分不开了。", "合并", {
+                Question("确认合并到「${other.title}」？合并后无法拆分。", "合并", {
                     isJoining = true
                     scope.launch { vm.memories.joinWeChat(other, listOf(event))?.join(); isJoining = false; into = null }
                 }, { into = null }, isBusy = isJoining)

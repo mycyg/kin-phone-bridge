@@ -90,7 +90,7 @@ private fun Story(thread: EventThread, all: ImmutableList<EventThread>, isOpen: 
         isOpen, toggle, ::menu, isNaming, { next -> isNaming = false; next?.let { vm.memories.correctThread(thread, title = it) } },
         question = into?.let { other ->
             {
-                Question("把它并进「${other.title}」，以后只剩一件，分不开了。", "合并", {
+                Question("确认合并到「${other.title}」？合并后无法拆分。", "合并", {
                     isJoining = true
                     scope.launch { vm.memories.joinThreads(thread, other).join(); isJoining = false; into = null }
                 }, { into = null }, isBusy = isJoining)
