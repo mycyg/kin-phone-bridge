@@ -4,6 +4,8 @@ import dev.kinbridge.data.AppPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlin.random.Random
@@ -96,16 +98,21 @@ internal fun attachmentQuery(name: String, mime: String, session: String) =
 internal class RelayGate {
     private val slots = Semaphore(4)
 
-    suspend fun <T> run(request: Request, send: suspend () -> T): T {
-        val safe = request.method == "GET" ||
-            (request.method == "POST" && request.url.encodedPath.endsWith("/kin/recall")) ||
-            !request.header("X-Client-Request-Id").isNullOrBlank()
+    suspend fun <T> run(request: Request, operation: Boolean = false, send: suspend () -> T): T {
+        val route = request.url.encodedPath.substringAfter("/kin/", "")
+        // Only these asynchronous operations also send the id in the body for host deduplication.
+        val safe = request.method == "GET" || request.method == "POST" &&
+            (route == "recall" || operation && route in longRoutes && !request.header("X-Client-Request-Id").isNullOrBlank())
         var attempt = 0
         while (true) {
             try {
-                return slots.withPermit { send() }
+                return slots.withPermit { currentCoroutineContext().ensureActive(); send() }
             } catch (error: RelayException.HttpError) {
-                if (!safe || attempt >= 2 || error.code != 503 || "relay_busy" !in error.body || "mac_offline" in error.body) throw error
+                if (!safe || attempt >= 2 || error.code != 503) throw error
+                val body = error.body.trim()
+                val response = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+                val code = ((response?.get("detail") as? JsonObject ?: response)?.get("error") as? JsonPrimitive)?.content
+                if (body != "relay_busy" && code != "relay_busy") throw error
                 delay((if (attempt++ == 0) 250L else 650L) + Random.nextLong(100))
             }
         }
@@ -153,8 +160,8 @@ class KinRelayClient(
         throw when (code) {
             409 -> RelayException.Conflict(text)
             403 -> RelayException.Forbidden((detail as? JsonPrimitive)?.contentOrNull ?: text)
-            503 -> if (data?.get("error")?.jsonPrimitive?.contentOrNull == "mac_offline") {
-                RelayException.MacOffline(data["mac_last_seen_sec"]?.jsonPrimitive?.doubleOrNull)
+            503 -> if ((data?.get("error") as? JsonPrimitive)?.contentOrNull == "mac_offline") {
+                RelayException.MacOffline((data?.get("mac_last_seen_sec") as? JsonPrimitive)?.doubleOrNull)
             } else RelayException.HttpError(code, text, retry)
             else -> RelayException.HttpError(code, text, retry)
         }
@@ -183,7 +190,7 @@ class KinRelayClient(
     /** The relay waits half a minute for the computer at home. Waiting a little longer than that, one learns why there is no answer. */
     private val gate = RelayGate()
 
-    private suspend fun jsonResponse(request: Request, timeout: Long = 35L) = gate.run(request) {
+    private suspend fun jsonResponse(request: Request, timeout: Long = 35L, operation: Boolean = false) = gate.run(request, operation) {
         clientProvider.clientFor(prefs, timeout, timeout).newCall(request).awaitBody {
             it.checkSuccess()
             it.code to it.body?.string().orEmpty()
@@ -248,7 +255,7 @@ class KinRelayClient(
             val key = "$route|$id|$person"
             val asyncBody = JsonObject(body + mapOf("async" to JsonPrimitive(true), "requestId" to JsonPrimitive(id)))
             val req = request(path, requestId = id).post(asyncBody.toString().toRequestBody(jsonMedia)).build()
-            val (status, raw) = jsonResponse(req)
+            val (status, raw) = jsonResponse(req, operation = true)
             val operation = acceptedOperation(status, raw) ?: return raw
             prefs.operation(key, operation)
             return resumeOperation(key, operation).toString()

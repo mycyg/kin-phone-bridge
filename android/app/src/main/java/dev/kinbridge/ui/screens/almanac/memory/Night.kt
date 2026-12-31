@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -107,10 +106,13 @@ internal fun Night(plan: TidyUp?, refresh: Int, isTidying: Boolean, link: LinkSt
         previous?.let { Words(it, Modifier.padding(6.dp, 2.dp), quiet, glassColors.ink2) }
         if (says != null) Words(says, Modifier.padding(6.dp, 2.dp).semantics { liveRegion = LiveRegionMode.Polite }, quiet, glassColors.ink2)
         else Missing(reading, link, 2) { }
+        if (changes.isEmpty() && plan?.hasMore == true) {
+            LivingGlassButton("加载更多", { vm.memories.loadMoreTidyUp() }, enabled = !isTidying)
+        }
         if (changes.isNotEmpty()) {
             Changes(changes.take(ShownChanges), isTidying)
             val total = maxOf(plan?.archiveTotal ?: 0, changes.size)
-            if (total > ShownChanges) Fold("还有${Words.howMany(total - ShownChanges, "处")}") {
+            if (total > ShownChanges || plan?.hasMore == true) Fold("还有${Words.howMany(total - ShownChanges, "处")}") {
                 var shown by remember(refresh) { mutableIntStateOf(ShownChanges + 20) }
                 LazyColumn(Modifier.heightIn(max = 480.dp).padding(start = 6.dp, end = 10.dp)) {
                     items((minOf(shown, changes.size) - ShownChanges).coerceAtLeast(0)) { index ->
@@ -136,8 +138,12 @@ internal fun Night(plan: TidyUp?, refresh: Int, isTidying: Boolean, link: LinkSt
         }
         if (before.isNotEmpty()) Fold("已归档") {
             val today = LocalDate.now()
-            before.groupBy { Words.sayDay(Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate(), today) }.entries.forEachIndexed { place, (day, those) ->
-                key(day) { AwayRow("${day}归档 ${those.size} 条", those, place, vm) }
+            val days = before.groupBy { Words.sayDay(Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate(), today) }.entries.toList()
+            LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                items(days.size) { place ->
+                    val (day, those) = days[place]
+                    AwayRow("${day}归档 ${those.size} 条", those, place, vm)
+                }
             }
         }
     }
@@ -182,20 +188,23 @@ private fun ChangeRow(change: Change, isTidying: Boolean) {
         return
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-        change.before.forEach { text ->
-            Box(Modifier.fillMaxWidth().drawBehind {
-                // From the middle of the line down to the sentence they all become.
-                val x = 3.5.dp.toPx()
-                val y = 2.dp.toPx() + lineOf(old) / 2
-                val bend = 7.dp.toPx()
-                drawPath(Path().apply {
-                    moveTo(14.dp.toPx(), y)
-                    lineTo(x + bend, y)
-                    quadraticTo(x, y, x, y + bend)
-                    lineTo(x, size.height + 4.dp.toPx() + lineOf(new) / 2)
-                }, thread, style = Stroke(1.dp.toPx()))
-            }.graphicsLayer { alpha = 1f - 0.8f * done; translationY = 10.dp.toPx() * done }) {
-                Words(text.take(2000), toggle.padding(start = 22.dp, top = 2.dp, bottom = 2.dp), old, colors.ink2, lines)
+        LazyColumn(Modifier.heightIn(max = 420.dp)) {
+            items(change.before.size) { index ->
+                val text = change.before[index]
+                Box(Modifier.fillMaxWidth().drawBehind {
+                    // From the middle of the line down to the sentence they all become.
+                    val x = 3.5.dp.toPx()
+                    val y = 2.dp.toPx() + lineOf(old) / 2
+                    val bend = 7.dp.toPx()
+                    drawPath(Path().apply {
+                        moveTo(14.dp.toPx(), y)
+                        lineTo(x + bend, y)
+                        quadraticTo(x, y, x, y + bend)
+                        lineTo(x, size.height + 4.dp.toPx() + lineOf(new) / 2)
+                    }, thread, style = Stroke(1.dp.toPx()))
+                }.graphicsLayer { alpha = 1f - 0.8f * done; translationY = 10.dp.toPx() * done }) {
+                    Words(text.take(2000), toggle.padding(start = 22.dp, top = 2.dp, bottom = 2.dp), old, colors.ink2, lines)
+                }
             }
         }
         val glow = remember(colors) { Glow(colors.lum) }

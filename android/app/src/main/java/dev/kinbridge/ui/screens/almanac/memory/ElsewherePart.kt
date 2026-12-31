@@ -23,7 +23,6 @@ import dev.kinbridge.ui.glass.More
 import dev.kinbridge.ui.glass.holdsMenu
 import dev.kinbridge.ui.screens.Notices
 import dev.kinbridge.ui.screens.Words
-import dev.kinbridge.ui.screens.almanac.pages.Patiently
 import dev.kinbridge.ui.screens.glassColors
 import dev.kinbridge.ui.screens.type
 import dev.kinbridge.ui.theme.withNumerals
@@ -31,9 +30,11 @@ import kotlinx.collections.immutable.ImmutableList
 
 /** What was said in other places, hers and theirs. Only to read, and to go on talking about. */
 @Composable
-internal fun ElsewherePart(turns: ImmutableList<ElsewhereTurn>, asked: String, link: LinkState, now: Long, talk: (String) -> Unit) {
+internal fun ElsewherePart(turns: ImmutableList<ElsewhereTurn>, asked: String, reading: Reading, link: LinkState, now: Long, talk: (String) -> Unit) {
     val found = remember(turns, asked) { if (asked.isEmpty()) turns else turns.filter { litRanges(it.text, asked).isNotEmpty() } }
-    if (found.isEmpty()) return if (asked.isNotEmpty()) Empty("别处没人说起「$asked」。") else Patiently(3, link) { Empty("她最近没在别处说过话。") }
+    if (found.isEmpty()) return Missing(reading, link, 3) {
+        Empty(if (asked.isNotEmpty()) "别处没人说起「$asked」。" else "她最近没在别处说过话。")
+    }
     Sifted(found, { it.ref.raw }) { turn, place ->
         Column(Modifier.comesIn(place)) {
             if (place > 0) Hair(Modifier.padding(start = 54.dp, end = 10.dp))

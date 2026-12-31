@@ -19,7 +19,11 @@ internal fun KinUiState.withSection(
         val known = work.tasks.find { it.ref.raw == id }?.generation
         if (generation != null && known != null && generation < known) return this
     }
-    val next = withEntries(route, data, now, query).withModels(route, data, now, query, zone)
+    // A cached tail can be separated from the live page by a gap. Start both views at the live page.
+    val initial = route == "work/room" && "limit" in query && "sinceSeq" !in query && "beforeSeq" !in query
+    val base = if (initial) copy(studio = studio.copy(roomEvents = persistentListOf()),
+        work = work.copy(room = work.room?.copy(events = persistentListOf(), firstSeq = null))) else this
+    val next = base.withEntries(route, data, now, query).withModels(route, data, now, query, zone)
     if (route !in setOf("studioActive", "work", "work/room", "studioRoomTails")) return next
     val selected = next.studio.selectedTaskId
     val privateIds = next.studio.tasks.filter { it.tainted }.map { it.id }.toMutableSet()
@@ -314,7 +318,7 @@ private fun KinUiState.withModels(
             val id = studio.selectedTaskId ?: return this
             val tail = data[id] ?: data.rows("items", "rooms").find { it.str("id", "roomId", "taskId") == id } ?: return this
             val events = tail as? JsonObject ?: buildJsonObject { put("events", tail) }
-            room(id) { events.parseRoom(this, task(this), zone, older = true) }
+            room(id) { events.parseRoom(this, task(this), zone, older = true, cached = true) }
         }
         "steward/checkpoints" -> room(query["workId"]) {
             copy(checkpoints = data.parseCheckpoints(zone), change = data.parseChange(), changeTo = query["tree"]?.let(::Ref))

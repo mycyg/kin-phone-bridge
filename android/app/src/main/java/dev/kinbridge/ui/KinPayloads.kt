@@ -766,7 +766,7 @@ internal fun JsonObject.parseTopics(zone: ZoneId): ImmutableList<Topic> = rows("
 }.fixed()
 
 internal fun JsonObject.parseThreads(zone: ZoneId): ImmutableList<EventThread> = (rows("threads", "events") + rows("event")).mapNotNull { row ->
-    val title = row.human("title", "text") ?: return@mapNotNull null
+    val title = row.written("title", "text") ?: return@mapNotNull null
     fun lines(vararg keys: String) = keys.flatMap { key -> row.rows(key).mapNotNull { it.prose(zone, "text", "content") } }.fixed()
     EventThread(row.ref("id") ?: Ref(title), title, row.prose(zone, "summaryText", "text")?.takeUnless { it == title }, row.time(zone, "occurredAt"),
         row.time(zone, "updatedAt", "occurredAt"), lines("narrative"), lines("conclusions"), lines("pending", "unresolved"), row.int("revision"))
@@ -775,7 +775,7 @@ internal fun JsonObject.parseThreads(zone: ZoneId): ImmutableList<EventThread> =
 private val wechatStates = mapOf("ongoing" to WeChatState.ONGOING, "active" to WeChatState.ONGOING, "pending" to WeChatState.WAITING,
     "resolved" to WeChatState.SETTLED, "archived" to WeChatState.AWAY)
 internal fun JsonObject.parseWeChatEvents(zone: ZoneId): ImmutableList<WeChatEvent> = (rows("events") + rows("event")).mapNotNull { row ->
-    val title = row.human("title", "summary") ?: return@mapNotNull null
+    val title = row.written("title", "summary") ?: return@mapNotNull null
     WeChatEvent(row.ref("eventId", "id") ?: Ref(title), title, row.prose(zone, "summary")?.takeUnless { it == title }, row.oneOf(wechatStates, "status"),
         row.words("keyDecisions"), row.words("openItems"), row.files("relatedFiles"), row.names("convNames"), row.time(zone, "firstAt"), row.time(zone, "lastAt"),
         row.rows("timeline").mapNotNull { note -> note.prose(zone, "note", "text")?.let { WeChatNote(note.time(zone, "at"), it, note.name("convName")) } }.fixed(),
@@ -815,7 +815,7 @@ internal fun JsonObject.parseTidyUp(zone: ZoneId): TidyUp? {
     val looked = int("examined") ?: return null
     val entries = rows("archiveProposed")
     return TidyUp(looked, entries.mapNotNull { row ->
-        row.prose(zone, "content", "text")?.let { TidyItem(row.ref("originalId", "id") ?: Ref(it), it, row.oneOf(tidyReasons, "reason"), row.ref("archiveId"), row.time(zone, "archivedAt")) }
+        row.prose(zone, "content", "text")?.let { TidyItem(row.ref("originalId", "id") ?: Ref(it), it, row.oneOf(tidyReasons, "reason"), row.ref("archiveId"), row.time(zone, "archivedAt"), row.flag("truncated")) }
     }.fixed(), rows("synthesisProposed").mapNotNull { it.prose(zone, "content", "text") }.fixed(), ran = field("archived", "synthesized") != null,
         archiveTotal = int("archiveTotal") ?: entries.size, hasMore = flag("hasMore") && entries.isNotEmpty(),
         nextOffset = (int("offset") ?: 0) + entries.size)

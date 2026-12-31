@@ -462,7 +462,7 @@ internal fun WorkState.readRoom(id: String, data: JsonObject, zone: ZoneId, incr
     return copy(tasks = updated, room = parsed.copy(lastSeq = cursor)).started().withRules()
 }
 
-internal fun JsonObject.parseRoom(old: Room, task: WorkTask?, zone: ZoneId, older: Boolean = false): Room {
+internal fun JsonObject.parseRoom(old: Room, task: WorkTask?, zone: ZoneId, older: Boolean = false, cached: Boolean = false): Room {
     val room = section("room")
     val generation = room.obj("task").int("generation") ?: room.int("generation") ?: task?.generation ?: old.generation
     if (task?.confidential == true || isTainted() || room.isTainted()) return Room(old.task, generation)
@@ -473,11 +473,15 @@ internal fun JsonObject.parseRoom(old: Room, task: WorkTask?, zone: ZoneId, olde
     val sealed = (task?.batches.orEmpty().filter { it.sealed }.map { it.ref } + base.sealed).toSet() - opened.toSet()
     val rows = room.rows("events", "messages", "items", "tail")
     val retractedSeqs = rows.retractedSeqs()
+    val first = room.str("oldestSeq")?.toLongOrNull()
+        ?: rows.mapNotNull { it.section("payload").str("seq", "sessionSeq")?.toLongOrNull() }.minOrNull()
     val kept = base.events.filterNot { it.seq in retractedSeqs }
     val told = rows.mapNotNull { it.parseEvent(sealed, zone) }.filterNot { it.seq in retractedSeqs }
+        .filter { !cached || base.firstSeq == null || it.seq >= base.firstSeq }
     val events = (if (older) kept + told else told + kept).distinctBy { it.seq }.sortedBy { it.seq }
     return base.copy(generation = generation, events = events.toImmutableList(), opened = opened.toImmutableSet(), sealed = sealed.toImmutableSet(),
-        hasOlder = if (room.field("hasMore") != null && (older || base.events.isEmpty())) room.flag("hasMore") else base.hasOlder)
+        firstSeq = if (cached) base.firstSeq else listOfNotNull(first, base.firstSeq).minOrNull(),
+        hasOlder = if (!cached && room.field("hasMore") != null && (older || base.firstSeq == null)) room.flag("hasMore") else base.hasOlder)
 }
 
 private fun JsonObject.parseEvent(sealed: Set<Ref>, zone: ZoneId): RoomEvent? {

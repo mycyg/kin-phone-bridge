@@ -65,7 +65,7 @@ internal object DayRequests {
     /** Today and a week, with what is still to come of the fixed things. */
     fun ahead(today: LocalDate, zone: ZoneId) = days(today, 8, zone, "1")
     private fun days(from: LocalDate, count: Long, zone: ZoneId, ahead: String? = null) =
-        reads(route, "from" to from.start(zone), "to" to from.plusDays(count).start(zone), "ahead" to ahead)
+        reads(route, "from" to from.start(zone), "to" to from.plusDays(count).start(zone), "ahead" to ahead, "compact" to "0".takeIf { ahead == null })
     fun story(day: LocalDate) = reads("day-timeline", "date" to day.toString())
     private fun LocalDate.start(zone: ZoneId) = instant.format(atStartOfDay(zone))
     private fun moment(day: LocalDate, time: LocalTime, zone: ZoneId) = instant.format(day.atTime(time).atZone(zone))

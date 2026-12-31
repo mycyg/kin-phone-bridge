@@ -52,6 +52,7 @@ internal fun Stories(
     // While she cannot be asked, that is said once, by what stands above.
     if (threads.isEmpty() && link != LinkState.ONLINE) return
     MemorySheet("事件脉络", null, modifier) {
+        if (reading.isBusy || reading.isLost) return@MemorySheet Missing(reading, link, 3) { }
         Sifted(threads, { it.ref.raw }) { thread, place ->
             Column {
                 if (place > 0) Hair(Modifier.padding(start = 6.dp, end = 14.dp))
@@ -59,7 +60,7 @@ internal fun Stories(
             }
         }
         if (hasMore) dev.kinbridge.ui.glass.LivingGlassButton("加载更早", { vm.memories.olderThreads() })
-        if (threads.isEmpty()) Missing(reading, link, 3) {
+        if (threads.isEmpty() && !hasMore) Missing(reading, link, 3) {
             Words(if (asked.isEmpty()) "暂无持续跟进的事件" else "未找到相关事件", Modifier.padding(6.dp, 8.dp), quiet, glassColors.ink2)
         }
     }

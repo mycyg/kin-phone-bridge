@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -102,22 +104,34 @@ internal fun FileContent(file: FilePreviewUi, loadAsset: AssetLoader? = null) {
     }
 }
 
-/** Bound each text layout, including single-line logs. */
-@Composable
-internal fun ProgressiveText(text: String, render: @Composable (String) -> Unit) {
-    val visible = remember(text) { androidx.compose.runtime.mutableIntStateOf(1) }
+/** Bound both dense logs and long individual lines, keeping surrogate pairs together. */
+internal fun textChunks(text: String): List<String> = buildList {
     var start = 0
-    repeat(visible.intValue) {
-        var end = (start + 4000).coerceAtMost(text.length)
-        if (end < text.length) {
-            val newline = start + text.substring(start, end).lastIndexOf('\n')
-            if (newline > start + 2000) end = newline + 1
-            else if (text[end - 1].isHighSurrogate()) end--
+    while (start < text.length) {
+        val limit = minOf(start + 4000, text.length)
+        var end = start
+        var lastBreak = start
+        var lines = 0
+        while (end < limit && lines < 60) {
+            if (text[end++] == '\n') {
+                lastBreak = end
+                lines++
+            }
         }
-        render(text.substring(start, end))
+        if (end < text.length && lastBreak > start) end = lastBreak
+        if (end < text.length && text[end - 1].isHighSurrogate()) end--
+        add(text.substring(start, end))
         start = end
     }
-    if (start < text.length) dev.kinbridge.ui.glass.LivingGlassButton("显示更多", { visible.intValue++ })
+}
+
+@Composable
+internal fun ProgressiveText(text: String, render: @Composable (String) -> Unit) {
+    val chunks = remember(text) { textChunks(text) }
+    if (chunks.size == 1) return render(chunks[0])
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(chunks.size) { index -> render(chunks[index]) }
+    }
 }
 
 @Composable

@@ -245,7 +245,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
                     when (route) {
                         "health/check" -> mutable.update(understood("health", result))
                         "traits/consolidate" -> fetch(ShelfRequests.traits)
-                        "wechat-archive/sync" -> { memories.readWeChat(); fetch(MemoryRequests.wechatStatus) }
+                        "wechat-archive/sync" -> { memories.refreshWeChat(); fetch(MemoryRequests.wechatStatus) }
                         else -> mutable.update(understood(route, result))
                     }
                 }
@@ -348,6 +348,9 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     /** An answer about another task than the one that is open now, or about her memories once nobody is looking at them any more. */
     private fun KinUiState.hasMovedOn(route: String, query: Map<String, String>) = when {
         studio.roomTainted && route in setOf("work/output", "work/file", "steward/goal", "steward/checkpoints", "skills/recipes") -> true
+        route == "memories/events" || route == "wechat-archive/events" -> !memories.matchesList(route, query)
+        route == "memories/event" -> memory.threads.none { it.ref.raw == query["id"] }
+        route == "wechat-archive/event" -> memory.wechat.none { it.ref.raw == query["eventId"] }
         route == "chat/provenance" -> !foreground.value || dialogue.shutterActive
         route.startsWith("work/") || route.startsWith("steward/") || route == "skills/recipes" -> (query["id"] ?: query["workId"]) != studio.selectedTaskId
         else -> false
@@ -357,7 +360,13 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         val change = reading(ask)
         withContext(Dispatchers.Default) { mutable.update(change) }
     }
-    private fun load(ask: Ask) = runAction(Doing.READ) { fetch(ask) }
+    private fun load(ask: Ask) = viewModelScope.launch {
+        networkResult { fetch(ask) }.onFailure {
+            error((it as? Said)?.message ?: Words.sayError(it, Doing.READ))
+            // A reader joins its own job, independently of errors on other panels.
+            cancel("Read failed", it)
+        }
+    }
     private fun load(vararg routes: String) = routes.forEach { load(reads(it)) }
 
     private fun refreshTab() {
@@ -822,7 +831,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadOlderRoom() {
         val id = studio.selectedTaskId ?: return
-        val before = studio.roomEvents.mapNotNull { it.seq }.minOrNull() ?: return
+        val before = current.openRoom()?.firstSeq ?: return
         if (!watching(id) || studio.loadingOlderRoom) return
         work { copy(loadingOlderRoom = true) }
         runAction(Doing.READ) {

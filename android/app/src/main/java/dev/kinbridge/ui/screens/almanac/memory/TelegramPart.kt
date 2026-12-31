@@ -75,7 +75,8 @@ internal fun WeChatPart(
     events: ImmutableList<WeChatEvent>, hasMore: Boolean, filter: WeChatState?, asked: String, reading: Reading, archive: WeChatLink?, isLooking: Boolean, link: LinkState,
     now: Long, vm: KinViewModel, talk: (String) -> Unit,
 ) {
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var open by rememberSaveable(filter, asked) { mutableStateOf<String?>(null) }
+    if (reading.isBusy || reading.isLost) return Missing(reading, link, 4) { }
     val shown = remember(events, filter) { events.filter { it.fits(filter) }.sortedByDescending { it.at ?: 0L } }
     val there = animateFloatAsState(if (reading.isBusy) 0.5f else 1f, movesBy(LivingMotion.springOf(300f, 34f)), label = "there")
     Column(Modifier.fillMaxWidth()) {
@@ -85,7 +86,7 @@ internal fun WeChatPart(
                 EventRow(event, shown, open == event.ref.raw, { open = if (open == event.ref.raw) null else event.ref.raw }, now, vm, talk)
             }
         }
-        if (shown.isEmpty()) Missing(reading, link, 4) {
+        if (shown.isEmpty() && !hasMore) Missing(reading, link, 4) {
             Empty(if (asked.isNotEmpty()) "微信里没人说起「$asked」。" else if (filter == null) "微信里还没有值得记的事。" else "这里还是空的。")
         }
         if (hasMore) LivingGlassButton("加载更多", { vm.memories.moreWeChat() })

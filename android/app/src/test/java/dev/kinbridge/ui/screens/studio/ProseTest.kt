@@ -49,6 +49,14 @@ class ProseTest {
 }
 
 class FileTextTest {
+    @Test fun largeLogsKeepEveryLineAndWholeSurrogatePairs() {
+        val text = "a".repeat(3999) + "🌧" + "b".repeat(4001) + "\n".repeat(4000) + "last"
+        val parts = dev.kinbridge.ui.screens.textChunks(text)
+        assertEquals(text, parts.joinToString(""))
+        assertTrue(parts.all { it.length <= 4000 && it.count { c -> c == '\n' } <= 60 })
+        assertTrue(parts.none { it.last().isHighSurrogate() || it.first().isLowSurrogate() })
+    }
+
     private val patch = """
         diff --git a/src/poller.py b/src/poller.py
         index 1..2 100644

@@ -20,15 +20,9 @@ import dev.kinbridge.ui.glass.Empty
 import dev.kinbridge.ui.glass.Waiting
 import dev.kinbridge.ui.screens.almanac.pages.dayOf
 import dev.kinbridge.ui.screens.almanac.pages.excuse
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 /** Something on its way here. It is over when its job is, and [isLost] when the view model had to say that it did not come. */
 @Stable
@@ -54,7 +48,7 @@ internal fun rememberReading(about: Any?, vm: KinViewModel, isThere: Boolean, re
     LaunchedEffect(reading) {
         val isKnown = begins[0]
         begins[0] = false
-        if (!isKnown) reading.isLost = vm.fails { latest().join() }
+        if (!isKnown) reading.isLost = latest().failedRead()
         reading.isBusy = false
     }
     LaunchedEffect(reading) { vm.whenSheIsBack { if (reading.isLost) reading.again() } }
@@ -77,18 +71,9 @@ internal fun Missing(reading: Reading, link: LinkState, lines: Int, nothing: @Co
     }
 }
 
-/**
- * Whether the view model had to say that something did not work while [doing] it: the actions tell nobody
- * else. The shell takes the message away as soon as it has shown it, so one has to listen meanwhile.
- */
-internal suspend fun KinViewModel.fails(doing: suspend () -> Unit): Boolean = coroutineScope {
-    var isTold = false
-    val ear = launch(Dispatchers.Main.immediate, CoroutineStart.UNDISPATCHED) {
-        state.map { it.error }.distinctUntilChanged().drop(1).filterNotNull().collect { isTold = true }
-    }
-    doing()
-    ear.cancel()
-    isTold
+internal suspend fun Job.failedRead(): Boolean {
+    join()
+    return isCancelled
 }
 
 /** 今天, 昨天, 12月24日: the day of a moment. */

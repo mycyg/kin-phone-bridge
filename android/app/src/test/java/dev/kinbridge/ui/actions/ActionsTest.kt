@@ -300,6 +300,54 @@ class ActionsTest {
         assertEquals(1, phone.asked.size)
     }
 
+    @Test fun pageCursorsFollowTheResponseAndFiltersStayWithTheRequest() = with { phone ->
+        val actions = MemoryActions(phone)
+        actions.previewTidyUp()
+        fun answer(json: String) {
+            val ask = phone.asked.last()
+            phone.change { it.withSection(ask.route, payload(json), now, ask.told) }
+        }
+        answer("""{"examined":9,"archive_total":4,"offset":0,"has_more":true,"archive_proposed":[{"original_id":"a","content":"rain…","truncated":true}]}""")
+        assertTrue(phone.state.memory.tidyUp!!.letGo.single().truncated)
+        actions.loadMoreTidyUp()
+        assertEquals(mapOf("limit" to "30", "offset" to "1", "max_chars" to "280"), phone.asked.last().query)
+        answer("""{"examined":9,"archive_total":4,"offset":1,"has_more":true,"archive_proposed":[{"original_id":"a","content":"rain…"},{"original_id":"b","content":"wind"}]}""")
+        actions.loadMoreTidyUp()
+        assertEquals("3", phone.asked.last().query["offset"])
+        answer("""{"examined":9,"archive_total":4,"offset":3,"has_more":false,"archive_proposed":[{"original_id":"c","content":"sun"}]}""")
+        assertEquals(listOf("a","b","c"), phone.state.memory.tidyUp!!.letGo.map { it.ref.raw })
+        assertNull(actions.loadMoreTidyUp())
+
+        actions.readWeChat(WeChatState.WAITING, "rain")
+        val old = phone.asked.last()
+        answer("""{"events":[{"event_id":"e1","title":"rain"}],"has_more":true,"next_offset":7}""")
+        assertEquals(listOf("e1"), phone.state.memory.wechat.map { it.ref.raw })
+        actions.moreWeChat()
+        assertEquals(old.query + ("offset" to "7"), phone.asked.last().query)
+        answer("""{"events":[{"event_id":"e2","title":"rain two"}]}""")
+        actions.readWeChatEvent(Ref("e1"))
+        answer("""{"event":{"event_id":"e1","title":"rain","timeline":[{"note":"one"},{"note":"two"},{"note":"three"},{"note":"four"}]}}""")
+        assertEquals(listOf("e1","e2"), phone.state.memory.wechat.map { it.ref.raw })
+        assertEquals(4, phone.state.memory.wechat.first().notes.size)
+        actions.readWeChat(WeChatState.SETTLED, "rain")
+        assertFalse(actions.matchesList(old.route, old.told))
+        val filtered = phone.asked.last()
+        actions.refreshWeChat()
+        assertEquals(filtered, phone.asked.last())
+        actions.readThreads("rain")
+        val thread = phone.asked.last()
+        answer("""{"events":[{"id":"s1","title":"rain"}],"next_offset":21,"has_more":true}""")
+        actions.olderThreads()
+        assertEquals(thread.query + ("offset" to "21"), phone.asked.last().query)
+        answer("""{"events":[{"id":"s1","title":"rain"},{"id":"s2","title":"more rain"}]}""")
+        assertEquals(listOf("s1","s2"), phone.state.memory.threads.map { it.ref.raw })
+        actions.readThreads("sun")
+        assertFalse(actions.matchesList(thread.route, thread.told))
+        actions.readElsewhere()
+        answer("""{"turns":[{"id":"a","text":"rain"}]}""")
+        assertEquals("rain", phone.state.memory.elsewhere.single().text)
+    }
+
     @Test fun afterAChangeTheSameListIsReadAgain() = with("wechat-archive-events", "memories-events") { phone ->
         val memories = MemoryActions(phone)
         memories.readWeChat()

@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -69,8 +72,8 @@ internal fun ResultsSheet(task: WorkTask, room: Room?, corner: Corner, run: Ref?
     LaunchedEffect(task.ref) { vm.tasks.readPoints(task) }
     Sheet("结果", close, from = from) {
         if (task.files.isEmpty()) Hint(if (task.running) "任务进行中" else "暂无文件", Modifier.padding(vertical = 6.dp))
-        Column(Modifier.fillMaxWidth()) {
-            task.files.forEachIndexed { index, file ->
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            itemsIndexed(task.files) { index, file ->
                 if (index > 0) Hair()
                 FileRow(file, { onOpen(file) })
             }
@@ -104,8 +107,8 @@ private fun PartTitle(title: String) = Words(title, Modifier.padding(top = 10.dp
 private fun Trail(task: WorkTask, room: Room?, points: List<Checkpoint>, vm: KinViewModel, startsOpen: Boolean) {
     var chosen by remember { mutableStateOf(if (startsOpen) points.firstOrNull()?.ref else null) }
     PartTitle("历史快照")
-    Column(Modifier.fillMaxWidth()) {
-        points.forEach { point ->
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+        items(points, key = { it.ref.raw }) { point ->
             val isOpen = chosen == point.ref
             PointRow(point, isOpen) { chosen = if (isOpen) null else point.ref }
             Grows(isOpen) { WayBack(task, room, point, vm) { chosen = null } }
@@ -176,21 +179,23 @@ internal fun stretchesOfWork(task: WorkTask, room: Room?): List<WorkStretch> {
 @Composable
 private fun Originals(task: WorkTask, room: Room?, stretches: List<WorkStretch>, first: Ref?, vm: KinViewModel) {
     var chosen by remember { mutableStateOf(first) }
-    stretches.forEach { one ->
-        val isOpen = chosen == one.run
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().glassClickable(16.dp) { chosen = if (isOpen) null else one.run }.heightIn(min = 52.dp).padding(vertical = 5.dp),
-                Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
-            ) {
-                FaceOf(one.by)
-                Column(Modifier.weight(1f)) {
-                    Words(listOfNotNull(one.by.name, one.at?.let { Words.sayTime(it) }).joinToString("  "), style = type.label.withNumerals(), lines = 1)
-                    one.says?.let { Words(it.replace("`", "").replace("**", ""), style = type.small, color = glassColors.ink3, lines = 1) }
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 540.dp)) {
+        items(stretches, key = { it.run.raw }) { one ->
+            val isOpen = chosen == one.run
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().glassClickable(16.dp) { chosen = if (isOpen) null else one.run }.heightIn(min = 52.dp).padding(vertical = 5.dp),
+                    Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
+                ) {
+                    FaceOf(one.by)
+                    Column(Modifier.weight(1f)) {
+                        Words(listOfNotNull(one.by.name, one.at?.let { Words.sayTime(it) }).joinToString("  "), style = type.label.withNumerals(), lines = 1)
+                        one.says?.let { Words(it.replace("`", "").replace("**", ""), style = type.small, color = glassColors.ink3, lines = 1) }
+                    }
+                    GlassIcon(if (isOpen) GlassIcons.ChevronUp else GlassIcons.ChevronDown, glassColors.ink3, 15.dp)
                 }
-                GlassIcon(if (isOpen) GlassIcons.ChevronUp else GlassIcons.ChevronDown, glassColors.ink3, 15.dp)
+                Grows(isOpen) { Original(task, room, one.run, vm) }
             }
-            Grows(isOpen) { Original(task, room, one.run, vm) }
         }
     }
 }
@@ -201,6 +206,10 @@ private fun Original(task: WorkTask, room: Room?, run: Ref, vm: KinViewModel) {
     var isRead by remember { mutableStateOf(false) }
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(run, tries) {
+        if (tries == 0 && room?.outputOf == run && room.output != null && !task.running) {
+            isRead = true
+            return@LaunchedEffect
+        }
         isRead = false
         vm.tasks.readOutput(task, run)?.join()
         delay(120)
@@ -265,20 +274,24 @@ private fun StepKey(icon: ImageVector, about: String, isEnabled: Boolean, onPres
 
 @Composable
 private fun Recipes(task: WorkTask, recipes: List<Recipe>, vm: KinViewModel) {
-    recipes.forEach { one ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                Words(one.title)
-                one.text?.let { Hint(it, lines = 3) }
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+        items(recipes) { one ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                    Words(one.title)
+                    one.text?.let { Hint(it, lines = 3) }
+                }
+                if (one.ready) LivingGlassButton("保存", { vm.tasks.keepRecipe(task, one) })
             }
-            if (one.ready) LivingGlassButton("保存", { vm.tasks.keepRecipe(task, one) })
         }
     }
 }
 
 @Composable
 private fun Rules(task: WorkTask, onForget: () -> Unit) {
-    task.rules.forEach { Words(it.text, style = type.label, color = glassColors.ink) }
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+        items(task.rules) { Words(it.text, style = type.label, color = glassColors.ink) }
+    }
     LivingGlassButton("全部撤销", onForget)
 }
 

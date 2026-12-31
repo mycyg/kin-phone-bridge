@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +62,12 @@ private class Row<T>(var item: T, isThere: Boolean) {
 /** A list in which what goes gives up its room before it is gone, and what comes back makes itself room. */
 @Composable
 internal fun <T : Any> Sifted(items: List<T>, keyOf: (T) -> String, modifier: Modifier = Modifier, content: @Composable (item: T, place: Int) -> Unit) {
+    if (items.size > 20) {
+        LazyColumn(modifier.heightIn(max = 560.dp)) {
+            items(items.size) { index -> key(keyOf(items[index])) { content(items[index], index) } }
+        }
+        return
+    }
     val rows = remember { HashMap<String, Row<T>>() }
     var order by remember { mutableStateOf(items.map(keyOf)) }
     val keys = items.map(keyOf)

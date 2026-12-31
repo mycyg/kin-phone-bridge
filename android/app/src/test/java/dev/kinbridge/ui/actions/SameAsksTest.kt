@@ -124,7 +124,7 @@ class SameAsksTest {
         "what the night would do" to MemoryRequests.tidyPreview(),
         "tidy up" to MemoryRequests.tidyUp,
         "bring one back" to MemoryRequests.bringBack(Ref("arch_1")),
-        "wechat stories" to MemoryRequests.wechat(),
+        "wechat stories" to MemoryRequests.wechat(everything = true),
         "wechat stories put away" to MemoryRequests.wechat(WeChatState.AWAY, "合同"),
         "a wechat story" to MemoryRequests.wechatEvent(Ref("tg_1")),
         "correct a wechat story" to MemoryRequests.changeWeChat(wechat("tg_1", 4), "续租", "等房东回话"),

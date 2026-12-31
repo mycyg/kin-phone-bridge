@@ -107,12 +107,12 @@ internal fun MemoryTab(state: KinUiState, vm: KinViewModel) {
     }
     val link = state.connectivity.linkState
     LaunchedEffect(place, memory.refresh) {
-        when (place) {
-            Place.KEPT -> vm.memories.readTopics()
-            Place.WECHAT -> vm.memories.readWeChatStatus()
-            Place.ELSEWHERE -> vm.memories.readElsewhere()
-        }
+        if (place == Place.KEPT) vm.memories.readTopics()
+        if (place == Place.WECHAT) vm.memories.readWeChatStatus()
     }
+    val elsewhere = if (place == Place.ELSEWHERE) rememberReading(memory.refresh, vm, isThere = false) {
+        vm.memories.readElsewhere()
+    } else null
     val recall = if (place == Place.KEPT) rememberRecall(asked, vm, memory.refresh) else null
     val wechat = if (place == Place.WECHAT) rememberReading(Triple(filter, asked, memory.refresh), vm, isThere = false) {
         vm.memories.readWeChat(filter, asked)
@@ -142,13 +142,13 @@ internal fun MemoryTab(state: KinUiState, vm: KinViewModel) {
                 when (place) {
                     Place.KEPT -> Kept(
                         memory.found, memory.topics, asked, requireNotNull(recall), link, now, vm, talk, flight,
-                        toWeChat = { place = Place.WECHAT }.takeIf { memory.wechat.any { it.speaksOf(asked) } },
+                        toWeChat = { place = Place.WECHAT },
                     ) { topic, from, size -> flight.go(topic.title, from, size); lookFor(topic.title); focus.clearFocus() }
                     Place.WECHAT -> {
                         val isReading = Slow.SYNC_WECHAT in state.busy || memory.wechatLink?.busy == true
                         WeChatPart(memory.wechat, memory.nextWeChat != null, filter, asked, requireNotNull(wechat), memory.wechatLink, isReading, link, now, vm, talk)
                     }
-                    Place.ELSEWHERE -> ElsewherePart(memory.elsewhere, asked, link, now, talk)
+                    Place.ELSEWHERE -> ElsewherePart(memory.elsewhere, asked, requireNotNull(elsewhere), link, now, talk)
                 }
             }
             // Beside what was said elsewhere the stories would only be in the way of the thumb.
@@ -171,7 +171,7 @@ internal fun aboutThis(text: String): String {
 @Composable
 private fun Kept(
     found: ImmutableList<Memory>, topics: ImmutableList<Topic>, asked: String, recall: Recall, link: LinkState, now: Long, vm: KinViewModel, talk: (String) -> Unit, flight: Flight,
-    toWeChat: (() -> Unit)?, pick: (Topic, LayoutCoordinates?, TextUnit) -> Unit,
+    toWeChat: () -> Unit, pick: (Topic, LayoutCoordinates?, TextUnit) -> Unit,
 ) {
     // What was found before stays until there is something new to show.
     var last by remember { mutableStateOf("" to persistentListOf<Memory>() as ImmutableList<Memory>) }
@@ -195,7 +195,7 @@ private fun Kept(
         isLooking -> Waiting(Modifier.padding(12.dp, 14.dp), 3)
         excuse != null -> Empty(excuse)
         recall.isLost -> Again({ recall.again() })
-        else -> Empty("关于「$asked」，暂无相关记忆。", action = "搜索微信归档".takeIf { toWeChat != null }, onAction = toWeChat ?: {})
+        else -> Empty("关于「$asked」，暂无相关记忆。", action = "搜索微信归档", onAction = toWeChat)
     }
 }
 
@@ -217,18 +217,17 @@ internal class Recall(answered: String) {
 /** Looks for [asked]; when the whole says nothing to her, for what it is made of. */
 @Composable
 private fun rememberRecall(asked: String, vm: KinViewModel, refresh: Int): Recall {
-    val recall = remember { Recall(vm.state.value.almanac.recallQuery) }
+    val recall = remember { Recall("") }
     LaunchedEffect(asked, recall.turn, refresh) {
         if (asked.isEmpty()) {
-            if (recall.answered.isNotEmpty()) vm.memories.search("")
+            if (vm.state.value.almanac.recallQuery.isNotEmpty()) vm.memories.search("")
             recall.isLost = false
             recall.answered = ""
             return@LaunchedEffect vm.memories.lately()
         }
-        if (asked == recall.answered) return@LaunchedEffect
         recall.isLost = false
         for (part in listOf(asked) + partsOf(asked)) {
-            recall.isLost = vm.fails { vm.memories.search(part)?.join() }
+            recall.isLost = vm.memories.search(part)?.failedRead() == true
             if (recall.isLost || vm.state.value.memory.found.isNotEmpty()) break
         }
         recall.answered = asked

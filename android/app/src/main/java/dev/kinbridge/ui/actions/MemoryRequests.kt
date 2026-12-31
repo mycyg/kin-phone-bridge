@@ -9,7 +9,7 @@ import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.put
 
 internal object MemoryRequests {
-    val topics = reads("memories/topics")
+    val topics = reads("memories/topics", "offset" to "0", "limit" to "40")
     fun threads(query: String? = null, limit: Int = 20, offset: Int = 0) = reads("memories/events", "offset" to offset.toString(), "query" to query, "limit" to limit.toString())
     fun thread(id: Ref) = reads("memories/event", "id" to id.raw)
     fun tidyPreview(offset: Int = 0, limit: Int = 30) = reads("memory/sleep/preview",

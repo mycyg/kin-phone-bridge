@@ -52,8 +52,13 @@ class MemoryActions internal constructor(private val desk: Desk) {
     fun forget(one: Memory) { desk.later(Deed(one.about, MemoryRequests.act(one, Act.FORGET)) { changed(it, one) { null } }, Words.forgotten) }
 
     /** What one looks at. After a change the same is read again, not the list it began with. */
-    private var threadsInSight = MemoryRequests.threads()
-    private var wechatInSight = MemoryRequests.wechat()
+    @Volatile private var threadsInSight = MemoryRequests.threads()
+    @Volatile private var wechatInSight = MemoryRequests.wechat(everything = true)
+
+    internal fun matchesList(route: String, query: Map<String, String>): Boolean {
+        val current = if (route == "memories/events") threadsInSight else wechatInSight
+        return current.query["query"] == query["query"] && current.query["status"] == query["status"]
+    }
 
     fun readTopics() = desk.read(MemoryRequests.topics)
     fun readThreads(query: String? = null): Job {
@@ -105,7 +110,9 @@ class MemoryActions internal constructor(private val desk: Desk) {
 
     // 微信
 
-    /** Without [state] everything there is, also what is settled and what was put away. */
+    internal fun refreshWeChat() = desk.read(wechatInSight)
+
+    /** Without [state] show all non-archived conversations. */
     fun readWeChat(state: WeChatState? = null, query: String? = null): Job {
         wechatInSight = MemoryRequests.wechat(state, query?.ifBlank { null }, everything = state == null)
         return desk.read(wechatInSight)

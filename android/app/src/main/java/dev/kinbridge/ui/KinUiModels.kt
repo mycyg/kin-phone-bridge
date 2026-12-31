@@ -547,7 +547,7 @@ enum class WeChatState { ONGOING, WAITING, SETTLED, AWAY }
 )
 @Immutable data class ElsewhereTurn(val ref: Ref, val text: String, val at: Long?, val byKin: Boolean, val app: String?, val arrived: Boolean)
 enum class TidyReason { EXPIRED, SAME, ALIKE }
-@Immutable data class TidyItem(val ref: Ref, val text: String, val why: TidyReason?, val back: Ref? = null, val archivedAt: Long? = null)
+@Immutable data class TidyItem(val ref: Ref, val text: String, val why: TidyReason?, val back: Ref? = null, val archivedAt: Long? = null, val truncated: Boolean = false)
 /** What tonight's tidying would do, before anything is done. Once it [ran], [letGo] is what was put away: each has a [TidyItem.back]. */
 @Immutable data class TidyUp(val looked: Int, val letGo: ImmutableList<TidyItem>, val merged: ImmutableList<String>, val ran: Boolean = false,
     val archiveTotal: Int = letGo.size, val hasMore: Boolean = false, val nextOffset: Int = letGo.size)
@@ -751,6 +751,7 @@ enum class QuotaLimit { TOO_OFTEN, USED_UP }
     val sealed: ImmutableSet<Ref> = persistentSetOf(),
     val hasOlder: Boolean = false,
     val lastSeq: Int? = null,
+    val firstSeq: Long? = null,
     val checkpoints: ImmutableList<Checkpoint> = persistentListOf(),
     /** What going back would change, and to which point that belongs. */
     val change: Change? = null, val changeTo: Ref? = null,

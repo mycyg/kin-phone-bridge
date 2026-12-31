@@ -41,6 +41,18 @@ class CompanionUpdatesTest {
         assertNull(empty.poll("""{"reset":true}""").work.roomRequest("w").query["sinceSeq"])
     }
 
+    @Test fun cachedTailCannotHideHistoryOrSkipTheGapBeforeTheLivePage() {
+        val cached = initial.withSection("studioRoomTails", payload("""{"w":[{"seq":1,"text":"old"}]}"""), 0)
+        val first = cached.poll("""{"hasMore":true,"events":[{"seq":3,"text":"three"},{"seq":4,"text":"four"}]}""")
+        assertTrue(first.work.room!!.hasOlder)
+        assertEquals(listOf(3L, 4L), first.work.room!!.events.map { it.seq })
+        val live = first.poll("""{"hasMore":false,"events":[{"seq":5,"text":"five"}]}""")
+        val older = live.withOlderRoom("w", payload("""{"hasMore":false,"events":[{"seq":1,"text":"one"},{"seq":2,"text":"two"}]}"""))
+        assertEquals((1L..5L).toList(), older.work.room!!.events.map { it.seq })
+        assertEquals("5", older.work.roomRequest("w").query["sinceSeq"])
+        assertFalse(older.work.room!!.hasOlder)
+    }
+
     @Test fun terminalRoomsStopPolling() {
         assertTrue(initial.work.tasks.single().pollRoom())
         for (state in listOf("completed","done","failed","stopped","cancelled","interrupted","archived")) {

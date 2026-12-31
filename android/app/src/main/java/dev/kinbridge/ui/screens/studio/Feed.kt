@@ -130,7 +130,7 @@ internal fun Feed(
                 dev.kinbridge.ui.glass.LivingGlassButton("加载更早消息", deeds.older)
             }
         }
-        if (parts.isEmpty()) NothingSaid(reading, deeds.refresh)
+        if (parts.isEmpty() && !hasOlder) NothingSaid(reading, deeds.refresh)
         ToTheNewest(!isAtEnd && parts.isNotEmpty(), remember(parts, talk.seen) { parts.count { it is Part.Said && !it.event.byYou && it.event.seq > talk.seen } }, Modifier.align(Alignment.BottomEnd)) {
             isHeld = false
             scope.launch { list.animateScrollToItem(0) }
@@ -181,14 +181,14 @@ private fun StaysAtTheEnd(parts: List<Part>, isAtEnd: Boolean, list: LazyListSta
         val old = before[0]
         if (old === parts) return@SideEffect
         before[0] = parts
-        if (old.isNullOrEmpty()) return@SideEffect
+        if (old.isNullOrEmpty() || parts.isEmpty()) return@SideEffect
         val known = old.mapTo(HashSet()) { it.key }
         val arrived = parts.filter { it.key !in known }
         if (arrived.any { it is Part.Sent }) {
             onOwn()
             list.requestScrollToItem(0)
-        } else if (isAtEnd) {
-            if (parts.last().key != old.last().key) list.requestScrollToItem(0)
+        } else if (isAtEnd && parts.last().key != old.last().key) {
+            list.requestScrollToItem(0)
             arrived.lastOrNull { it is Part.Said && !it.event.byYou || it is Part.Outcome }?.let { onArrival(it.key) }
         }
     }
