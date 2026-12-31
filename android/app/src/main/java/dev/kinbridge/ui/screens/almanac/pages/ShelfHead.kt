@@ -31,7 +31,6 @@ import dev.kinbridge.ui.glass.unfolds
 import dev.kinbridge.ui.screens.Words
 import dev.kinbridge.ui.screens.glassColors
 import dev.kinbridge.ui.screens.type
-import dev.kinbridge.ui.theme.withNumerals
 import dev.kinbridge.ui.word
 
 internal const val WriteKey = "key/write"
@@ -57,7 +56,7 @@ private fun KindName(name: String, count: Int, choices: () -> List<MenuItem>) {
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         Words(name, style = type.title2.copy(fontSize = 24.sp, lineHeight = 32.sp), lines = 1)
-        if (count > 0) Words(count.toString(), Modifier.padding(top = 3.dp), type.title3.withNumerals().copy(fontSize = 17.sp), glassColors.ink2, 1)
+        if (count > 0) Words(count.toString(), Modifier.padding(top = 3.dp), type.numeral(type.title3).copy(fontSize = 17.sp), glassColors.ink2, 1)
         GlassIcon(GlassIcons.ChevronDown, glassColors.ink2, 15.dp)
     }
 }

@@ -35,6 +35,8 @@ data class ReconcileTurn(
     val attachmentsJson: String? = null,
     val lastFrameSeq: Long? = null,
     val retracted: Boolean = false,
+    val toolSteps: List<ToolCallRecord> = emptyList(),
+    val toolSummary: String? = null,
 )
 
 interface ChatMergeStore {
@@ -138,7 +140,9 @@ internal fun OutboxItemEntity.requestBody(): JsonObject = buildJsonObject {
 }
 
 /** An answer while it comes in. */
-internal data class Writing(val requestId: String, val wire: String, val tools: List<ToolCall>)
+internal data class Writing(
+    val requestId: String, val wire: String, val toolSteps: List<ToolCallRecord>, val toolSummary: String? = null,
+)
 
 class RelayOutboxTransport(
     private val relay: KinRelayClient,
@@ -190,21 +194,23 @@ class RelayOutboxTransport(
 internal suspend fun Flow<String>.receiveChatReply(
     requestId: String, store: OutboxStore?, streaming: MutableStateFlow<Writing?>, previous: ChatMessageEntity? = null,
 ): Long? {
-    val stream = ReplyStream(previous?.text.orEmpty(), previous?.lastFrameSeq)
+    val stream = ReplyStream(previous?.text.orEmpty(), previous?.lastFrameSeq, decodeTools(previous?.tools))
     fun turn(text: String) = ReconcileTurn(stream.assistantSeq, requestId, "assistant", text,
-        tools = (previous?.tools?.lines().orEmpty() + stream.tools.map { it.first }).distinct(),
+        tools = stream.toolSteps.map { it.name }, toolSteps = stream.toolSteps, toolSummary = stream.toolSummary,
         lastFrameSeq = stream.lastFrameSeq.takeIf { stream.canResume })
     try {
         firstOrNull { line ->
-            streaming.value = Writing(requestId, stream.accept(line), stream.tools)
+            streaming.value = Writing(requestId, stream.accept(line), stream.toolSteps, stream.toolSummary)
             stream.completed
         }
         val wire = stream.finish()
-        if (wire.isNotBlank()) store?.confirm(turn(wire))
+        if (wire.isNotBlank() || stream.toolSteps.isNotEmpty() || stream.toolSummary != null) store?.confirm(turn(wire))
         return stream.userSeq
     } catch (e: Exception) {
         val partial = streaming.value?.wire
-        if (!partial.isNullOrBlank()) withContext(NonCancellable) { store?.confirm(turn(partial), partial = true) }
+        if (!partial.isNullOrBlank() || stream.toolSteps.isNotEmpty()) withContext(NonCancellable) {
+            store?.confirm(turn(partial.orEmpty()), partial = true)
+        }
         throw e
     } finally {
         streaming.value = null
@@ -392,6 +398,10 @@ private fun ReconcileTurn.confirmed(local: ChatMessageEntity?): ChatMessageEntit
         blocksJson = if (withdrawn) null else blocksJson ?: local?.blocksJson,
         attachmentsJson = if (withdrawn) null else attachmentsJson ?: local?.attachmentsJson,
         lastFrameSeq = lastFrameSeq,
-        tools = if (withdrawn) null else tools.joinToString("\n").ifEmpty { local?.tools },
+        tools = if (withdrawn) null else {
+            val prior = decodeTools(local?.tools)
+            val steps = toolSteps.ifEmpty { tools.map(::ToolCallRecord) }.ifEmpty { prior.tools }
+            ToolHistory(steps, toolSummary ?: prior.toolSummary).encode()
+        },
     )
 }

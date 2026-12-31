@@ -175,6 +175,7 @@ internal fun parseTurns(value: JsonElement?, fallbackSession: String? = null): L
         val at = item.field("createdAtMs") ?: item.field("at") ?: item.field("createdAt")
         val retracted = item.field("withdrawn") == "true" || item.field("retracted") == "true" ||
             item.field("erased") == "true" || item.field("status") in setOf("withdrawn", "erased")
+        val history = if (retracted) ToolHistory() else toolHistory(item)
         ReconcileTurn(
             seq, id,
             item.field("role") ?: return@mapNotNull null,
@@ -182,7 +183,7 @@ internal fun parseTurns(value: JsonElement?, fallbackSession: String? = null): L
                 ?: "".takeIf { item["attachments"] is JsonArray } ?: return@mapNotNull null,
             at?.toLongOrNull() ?: at?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() },
             item.field("messageId")?.takeIf { it.isNotBlank() }, item.field("sessionId") ?: session,
-            tools = (item["tools"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.field("name") },
+            tools = history.tools.map { it.name }, toolSteps = history.tools, toolSummary = history.toolSummary,
             retracted = retracted,
             kind = if (!retracted && (item.field("interrupted") == "true" || item.field("status") == "interrupted"))
                 "unavailable" else item.field("kind"),

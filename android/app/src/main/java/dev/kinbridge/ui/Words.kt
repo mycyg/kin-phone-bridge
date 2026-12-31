@@ -1356,6 +1356,46 @@ object Words {
     private fun toolOf(name: String): Tool? = hers[name] ?: if (!name.startsWith("ext_") && !name.startsWith("phone_")) null
         else (fromThePhone.find { it.first in name.lowercase() }?.second ?: "看了看外面的情况").let { said -> Tool(Sort.GLANCE) { said } }
 
+    fun toolStepGlyph(status: ToolStepStatus) = when (status) {
+        ToolStepStatus.RUNNING -> "◌"
+        ToolStepStatus.ERROR -> "✕"
+        ToolStepStatus.DONE -> "✓"
+    }
+
+    private fun toolLine(text: String?): String? = text?.let { displayText(it, emptyMap()) }
+        ?.takeUnless { it.any { c -> c in "{}[]/\\" } }
+        ?.let { plainly(it) }?.takeIf(::hasHan)
+
+    fun toolStepSummary(name: String, args: JsonObject, summary: String?, status: ToolStepStatus, count: Int?): String {
+        toolLine(summary)?.let { return it }
+        val action = if (status == ToolStepStatus.RUNNING) {
+            val doing = when (name) {
+                "kin_recall" -> "回想以前的事"
+                "web_search" -> "搜索网页"
+                "web_fetch" -> "查看网页"
+                else -> toolDoes(name) ?: "处理"
+            }
+            "正在$doing"
+        } else toolWord(name, args)
+        val said = displayText(action, emptyMap()).lines().joinToString(" ")
+        return if (count != null && count >= 0) "$said · ${count}项" else said
+    }
+
+    fun toolHeadline(steps: List<ToolStepUi>, serverSummary: String?): String? {
+        val active = steps.lastOrNull { it.status == ToolStepStatus.RUNNING }
+        val done = steps.count { it.status == ToolStepStatus.DONE }
+        val failed = steps.size - done - steps.count { it.status == ToolStepStatus.RUNNING }
+        if (active != null) return listOfNotNull(active.summary, "已完成 $done 步".takeIf { done > 0 },
+            "$failed 步失败".takeIf { failed > 0 }).joinToString(" · ")
+        toolLine(serverSummary)?.let { return it }
+        return when {
+            steps.isEmpty() -> null
+            steps.size == 1 -> steps.first().summary
+            failed > 0 -> "已完成 $done 步 · $failed 步失败"
+            else -> "已完成 $done 步"
+        }
+    }
+
     /** 想了想温室的事, 查了查「弹簧阻尼」: one line of what she did. A tool nobody knows is 动手做了点事. */
     fun toolWord(tool: String?, args: JsonObject = emptyObject): String = toolOf(tool.orEmpty())?.did?.invoke(args) ?: "动手做了点事"
 

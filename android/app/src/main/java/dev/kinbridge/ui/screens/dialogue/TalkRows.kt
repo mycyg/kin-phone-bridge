@@ -2,6 +2,11 @@ package dev.kinbridge.ui.screens.dialogue
 
 import androidx.compose.runtime.Immutable
 import dev.kinbridge.ui.str
+import dev.kinbridge.ui.ToolStepUi
+import dev.kinbridge.ui.ToolStepStatus
+import dev.kinbridge.ui.overallStatus
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.serialization.json.*
 import dev.kinbridge.ui.ChatTurnUi
 import dev.kinbridge.ui.DialogueState
@@ -24,7 +29,10 @@ internal sealed interface TalkRow {
     }
 
     /** What she reached for before she answered. */
-    data class Did(override val key: String, val says: String) : TalkRow
+    data class Did(
+        override val key: String, val says: String, val steps: ImmutableList<ToolStepUi> = persistentListOf(),
+        val status: ToolStepStatus = steps.overallStatus(),
+    ) : TalkRow
 
     /** The one line that is left of what was whispered. */
     data class Cleared(override val key: String, val minutes: Int) : TalkRow
@@ -71,13 +79,13 @@ internal fun rowsOf(talk: DialogueState, isReached: Boolean, zone: ZoneId, said:
             add(mine(turn, isWaiting = !talk.sending && !isAnswered))
         } else {
             val key = "$question/${answers++}"
-            turn.did?.let { add(TalkRow.Did("$key/did", it)) }
+            turn.did?.let { add(TalkRow.Did("$key/did", it, turn.toolSteps)) }
             add(TalkRow.Hers(key, turn, said(turn.text), turn.status == "STREAMING", turn.status == "STREAMING_PARTIAL"))
         }
     }
     if (talk.sending && !isAnswered && isReached && talk.messages.none { it.status == "STREAMING" }) {
         val key = "$question/$answers"
-        talk.doing?.let { add(TalkRow.Did("$key/did", it)) }
+        talk.doing?.let { add(TalkRow.Did("$key/did", it, status = ToolStepStatus.RUNNING)) }
         add(TalkRow.Hers(key, null, "", isLive = true))
     }
 }

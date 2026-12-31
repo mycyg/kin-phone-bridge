@@ -9,9 +9,12 @@ internal typealias ToolCall = Pair<String, JsonObject>
 
 /** Accumulate wire text. Partial reference prefixes are held until the next delta. */
 
-internal class ReplyStream(initial: String = "", afterSeq: Long? = null) {
-    private val reached = mutableListOf<ToolCall>()
-    val tools: List<ToolCall> get() = reached.toList()
+internal class ReplyStream(initial: String = "", afterSeq: Long? = null, history: ToolHistory = ToolHistory()) {
+    private val reached = history.tools.toMutableList()
+    val toolSteps: List<ToolCallRecord> get() = reached.toList()
+    val tools: List<ToolCall> get() = reached.map { it.name to (it.arguments ?: JsonObject(emptyMap())) }
+    var toolSummary: String? = history.toolSummary
+        private set
     val canResume get() = !buffer.hasPending
     private var pendingEvent: String? = null
     private var buffer = StreamingRefBuffer()
@@ -66,16 +69,16 @@ internal class ReplyStream(initial: String = "", afterSeq: Long? = null) {
         if (role in setOf("user", "system", "tool") || type in setOf("reasoning", "hidden", "internal", "analysis", "tool_result") ||
             value("hidden") == "true" || value("public") == "false") return wire.toString()
         if (type == "tool") {
-            // The host puts the name where the words of an answer stand.
-            (value("name") ?: value("tool") ?: value("text"))?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
-                reached += name to (event["arguments"] as? JsonObject ?: event["args"] as? JsonObject ?: JsonObject(emptyMap()))
-            }
+            reached.acceptTool(event)
             return wire.toString()
         }
         val delta = value("delta") ?: value("chunk") ?: value("token")
         val text = value("reply") ?: value("text") ?: value("content") ?: value("answer")
         val isTerminal = type in listOf("done", "final", "complete")
-        if (isTerminal) completed = true
+        if (isTerminal) {
+            toolSummary = value("toolSummary") ?: toolSummary
+            completed = true
+        }
         if (delta == null && !text.isNullOrEmpty() && (isTerminal || type == "message")) {
             wire.clear()
             buffer = StreamingRefBuffer()

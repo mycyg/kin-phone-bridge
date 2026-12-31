@@ -174,6 +174,13 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         ProcessLifecycleOwner.get().lifecycle.addObserver(watch)
+        if (!prefs.hasChosenFontPack) viewModelScope.launch {
+            monitor.state.first { it.linkState == LinkState.ONLINE && prefs.isConfigured() }
+            if (!prefs.hasChosenFontPack) {
+                val pack = networkResult { computerFont() }.getOrNull()
+                if (pack != null && !prefs.hasChosenFontPack) chooseFontPack(pack)
+            }
+        }
         viewModelScope.launch {
             monitor.state.collect { net -> mutable.update { it.copy(connectivity = net) } }
         }
@@ -961,6 +968,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         val config = colourConfigJson?.let { runCatching { hostJson.decodeFromString<ColourConfig>(it) }.getOrNull() }
             ?: customHue?.let { ColourConfig(way = ColourWay.OWN, hue = it.toDouble()) } ?: ColourConfig()
         old.copy(baseUrl = baseUrl, phoneToken = phoneToken, tlsPin = tlsPinSha256, sceneId = sceneFromSlug(sceneId),
+            fontPack = LivingGlassFonts.resolveFontPack(prefs.fontPack, app),
             surfaceMode = parseSurfaceMode(surfaceMode), colourConfig = config, followLocation = followLocation,
             followWeather = followWeather, manualWeatherSlug = weather35ToSlug(manualWeatherSlug), manualHour = manualHour,
             launcherSeason = LauncherIconCatalog.seasonForAlias(launcherAlias), meterSaveMode = meterSaveMode,
@@ -990,6 +998,29 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         notices.emit(Words.saved)
         if (test) testRelay()
     }
+
+    fun chooseFontPack(pack: FontPack) {
+        prefs.fontPack = pack.id
+        settings { copy(fontPack = pack) }
+    }
+
+    fun syncFontToComputer() = house.setLook(LookChange(fontPack = current.settings.fontPack.id))
+
+    private suspend fun computerFont(allowDefault: Boolean = false): FontPack? {
+        val look = payload(relay.getJson(HouseRequests.appearance.route))
+        val raw = look.obj("livingGlass").str("fontPack") ?: look.str("fontPack")
+        if (raw == null) return if (allowDefault) LivingGlassFonts.resolveFontPack(null, app) else null
+        if (raw != "native" && raw != "source-han" && FontPack.entries.none { it.id == raw }) return null
+        return LivingGlassFonts.resolveFontPack(raw, app)
+    }
+
+    fun pullFontFromComputer(onApplied: (previous: FontPack, applied: FontPack, missingLocal: Boolean) -> Unit = { _, _, _ -> }) =
+        runAction(Doing.READ) {
+            val pack = computerFont(allowDefault = true) ?: throw Said("电脑上还没有可用的字体设置")
+            val previous = current.settings.fontPack
+            chooseFontPack(pack)
+            onApplied(previous, pack, !LivingGlassFonts.isLocallyAvailable(pack, app))
+        }
 
     fun saveSettings(value: SettingsState) = runAction(Doing.SAVE) { persistSettings(value) }
 
@@ -1029,6 +1060,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
                 tlsPinSha256 = value.tlsPin
             }
             sceneId = value.sceneId.slug
+            if (value.fontPack != old.fontPack || prefs.hasChosenFontPack) prefs.fontPack = value.fontPack.id
             surfaceMode = value.surfaceMode.name.lowercase()
             colourConfigJson = Json.encodeToString(value.colourConfig)
             followLocation = value.followLocation
@@ -1115,8 +1147,12 @@ internal fun List<ChatTurnUi>.withLiveReply(id: String?): List<ChatTurnUi> {
 }
 
 /** A turn as it was written down, with the words [shown] for what it holds. */
-internal fun ChatMessageEntity.turn(shown: String) = ChatTurnUi(localId, role, shown, status, sessionSeq, createdAtMs, clientRequestId, messageId?.let(::Ref), sessionId?.let(::Ref),
-    tools?.lines()?.let { names -> Words.toolsSay(names.map { it to emptyObject }) }, kind, blocksJson, attachmentsJson)
+internal fun ChatMessageEntity.turn(shown: String): ChatTurnUi {
+    val history = decodeTools(tools)
+    val steps = history.tools.toToolSteps()
+    return ChatTurnUi(localId, role, shown, status, sessionSeq, createdAtMs, clientRequestId, messageId?.let(::Ref), sessionId?.let(::Ref),
+        Words.toolHeadline(steps, history.toolSummary), kind, blocksJson, attachmentsJson, steps)
+}
 
 private val partialRef = Regex("@kin-ref:[0-9a-fA-F]{0,31}(?![0-9a-fA-F])")
 internal fun displayText(wire: String, values: Map<String, String>): String =

@@ -89,7 +89,7 @@ internal fun KinRoot(vm: KinViewModel, permissions: PermissionActions) {
     val glass = rememberGlassSceneState()
     SideEffect { glass.isBehindAPage = !isPresence }
 
-    LivingGlassTheme(colors, surfaceMode = settings.surfaceMode) {
+    LivingGlassTheme(colors, typography = rememberLivingGlassTypography(settings.fontPack), surfaceMode = settings.surfaceMode) {
         CompositionLocalProvider(
             Permissions provides permissions, Notices provides remember { ToastHostState() }, LocalMenus provides remember { MenuState() },
             LocalSheets provides remember { SheetStack() }, LocalShellState provides remember { ShellState() }, LocalGlassScene provides glass,

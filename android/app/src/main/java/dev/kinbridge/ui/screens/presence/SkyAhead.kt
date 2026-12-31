@@ -112,7 +112,7 @@ internal fun SkyAhead(hours: List<SkyHour>, astronomy: AstronomySnapshot, scene:
 private fun Band(sky: DaySky?, points: List<SkyPoint>, said: SkyPoint?) {
     val colors = glassColors
     val measurer = rememberTextMeasurer()
-    val figures = type.title3.withNumerals().copy(fontSize = 18.sp, lineHeight = 21.sp)
+    val figures = type.numeral(type.title3).copy(fontSize = 18.sp, lineHeight = 21.sp)
     val shown = remember(points, said) { if (said == null) worthSaying(points) else listOf(said) }
     val eye = colors.spec
     Spacer(

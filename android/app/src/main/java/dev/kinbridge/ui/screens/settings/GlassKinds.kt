@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,9 @@ import dev.kinbridge.ui.glass.*
 import dev.kinbridge.ui.scene.SceneId
 import dev.kinbridge.ui.screens.Words
 import dev.kinbridge.ui.screens.glassColors
+import dev.kinbridge.ui.theme.FontPack
+import dev.kinbridge.ui.theme.LivingGlassFonts
+import dev.kinbridge.ui.theme.rememberLivingGlassTypography
 import dev.kinbridge.ui.theme.Season
 import dev.kinbridge.ui.theme.SurfaceMode
 
@@ -107,6 +111,35 @@ internal fun IconOnTheScreen(chosen: Season, choose: (Season) -> Unit) {
                     Alignment.Center,
                 ) { IconBead(season, 56.dp) }
                 Words(season.label, style = lineNote, color = if (season == chosen) colors.ink else colors.ink2, lines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FontKinds(chosen: FontPack, choose: (FontPack) -> Unit) {
+    val context = LocalContext.current
+    val colors = glassColors
+    val haptics = rememberLivingGlassHaptics()
+    Words("字体", style = lineName)
+    if (!LivingGlassFonts.isLocallyAvailable(chosen, context)) Note("电脑字体暂未内置，当前以霞鹜文楷显示")
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).selectableGroup(), Arrangement.spacedBy(10.dp)) {
+        for (pack in LivingGlassFonts.availablePacks(context)) {
+            val preview = rememberLivingGlassTypography(pack)
+            val selected = pack == chosen
+            val light = animateFloatAsState(if (selected) 1f else 0f, movesBy(LivingMotion.Lens), label = "font")
+            Column(
+                Modifier.fillMaxWidth().ringOfLight(18.dp) { light.value }.glassWell(colors, 18.dp)
+                    .selectable(selected, interactionSource = null, indication = remember(colors.lum) { GlassIndication(colors.lum, 18.dp) },
+                        role = Role.RadioButton) {
+                        if (!selected) haptics.click()
+                        choose(pack)
+                    }.padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Words(pack.label, style = lineName)
+                Words(pack.note, style = lineNote, color = colors.ink2)
+                Words("今天的光", Modifier.padding(top = 8.dp), preview.title3)
+                Words("慢慢移过来了。", style = preview.voiceM)
             }
         }
     }

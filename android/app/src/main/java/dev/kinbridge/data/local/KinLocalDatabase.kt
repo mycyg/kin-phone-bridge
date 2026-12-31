@@ -36,7 +36,7 @@ data class ChatMessageEntity(
     /** Where the host keeps it. */
     val messageId: String? = null,
     val sessionId: String? = null,
-    /** The names of what she reached for, a line each; only the stream tells them. */
+    /** Tool history JSON or legacy newline-separated tool names. */
     val tools: String? = null,
     val kind: String? = null,
     val blocksJson: String? = null,

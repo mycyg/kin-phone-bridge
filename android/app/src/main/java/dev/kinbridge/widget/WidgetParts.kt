@@ -44,7 +44,7 @@ internal fun Small(text: String, color: Color, modifier: GlanceModifier = Glance
 /** Words of hers, or the one thing a window is about. */
 @Composable
 internal fun Spoken(text: String, color: Color, lines: Int, modifier: GlanceModifier = GlanceModifier, size: Float = 15.5f, align: TextAlign = TextAlign.Start) =
-    Text(if (lines > 1) keepLastLine(text) else text, modifier, TextStyle(ColorProvider(color), size.sp, fontFamily = FontFamily.Serif, textAlign = align), maxLines = lines)
+    Text(if (lines > 1) keepLastLine(text) else text, modifier, TextStyle(ColorProvider(color), size.sp, fontFamily = FontFamily.SansSerif, textAlign = align), maxLines = lines)
 
 /** How much larger than usual somebody reads. */
 internal val largerWords: Float @Composable get() = LocalContext.current.resources.configuration.fontScale.coerceIn(1f, 1.6f)

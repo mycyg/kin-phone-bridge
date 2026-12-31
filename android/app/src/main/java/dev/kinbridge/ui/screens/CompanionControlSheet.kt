@@ -208,7 +208,7 @@ private fun ViotecStateDto.says(): String = when {
 private fun Amount(name: String, value: Int, against: String?) {
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
         Words(name, Modifier.weight(1f), lineName)
-        Words(value.toString(), Modifier.alignByBaseline(), type.title2.withNumerals(), lines = 1)
+        Words(value.toString(), Modifier.alignByBaseline(), type.numeral(type.title2), lines = 1)
         if (against != null) Words(against, Modifier.alignByBaseline(), lineNote.withNumerals(), glassColors.ink2, lines = 1)
     }
 }

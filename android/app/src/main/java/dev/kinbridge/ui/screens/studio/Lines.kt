@@ -43,6 +43,7 @@ import dev.kinbridge.ui.Busy
 import dev.kinbridge.ui.FileKind
 import dev.kinbridge.ui.Helper
 import dev.kinbridge.ui.RoomEvent
+import dev.kinbridge.ui.screens.ToolDetail
 import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.WorkFile
 import dev.kinbridge.ui.art.TraceLine
@@ -162,19 +163,27 @@ internal fun StepsLine(steps: List<RoomEvent>, modifier: Modifier = Modifier) {
     val colors = glassColors
     val only = steps.singleOrNull()
     Box(modifier.fillMaxWidth().padding(start = if (only == null) 8.dp else PastTheFace)) {
-        if (only != null) Words(only.text.orEmpty(), style = type.label, color = colors.ink2)
+        if (only != null) Step(only)
         else {
             val who = steps.mapNotNull { it.by?.name }.distinct().singleOrNull()
             Fold(Words.beside(who ?: "一路", "做了", Words.howMany(steps.size, "步"))) {
                 steps.forEach { step ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         step.at?.let { Words(Words.sayTime(it), style = type.small.withNumerals(), color = colors.ink3, lines = 1) }
-                        Words(step.text.orEmpty(), Modifier.weight(1f), type.label, colors.ink2)
+                        Step(step, Modifier.weight(1f))
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun Step(step: RoomEvent, modifier: Modifier = Modifier) {
+    val label = (step.stepStatus?.let { Words.toolStepGlyph(it) + "  " } ?: "") + step.text.orEmpty()
+    val detail = step.rawDetail
+    if (detail == null) Words(label, modifier, type.label, glassColors.ink2)
+    else Fold(label, modifier) { ToolDetail(detail) }
 }
 
 /** What was decided: one line, never a box. */

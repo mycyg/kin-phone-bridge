@@ -78,7 +78,7 @@ fun WaveBar(
             }
         }
         val end = Modifier.align(Alignment.CenterEnd).padding(end = 22.dp).then(words.stand(1))
-        if (value != null) Text(perCent(value), end, colors.ink, style = type.title2.withNumerals().copy(fontSize = 26.sp, lineHeight = 30.sp).onLight(), maxLines = 1)
+        if (value != null) Text(perCent(value), end, colors.ink, style = type.numeral(type.title2).copy(fontSize = 26.sp, lineHeight = 30.sp).onLight(), maxLines = 1)
         else if (time != null) Text(time, end, colors.ink, style = type.label.withNumerals().onLight(), maxLines = 1)
     }
 }
@@ -138,7 +138,7 @@ fun WaveMeter(
         )
         if (value != null) Text(
             value.toString(), Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).then(words.stand(1)), colors.ink,
-            style = type.title3.withNumerals().copy(fontSize = 19.sp, lineHeight = 22.sp).onLight(), maxLines = 1,
+            style = type.numeral(type.title3).copy(fontSize = 19.sp, lineHeight = 22.sp).onLight(), maxLines = 1,
         )
     }
 }

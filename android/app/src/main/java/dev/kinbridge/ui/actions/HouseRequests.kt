@@ -17,12 +17,13 @@ import java.time.format.DateTimeFormatter
 /** What the phone may change of how Kin looks everywhere. What is null stays as it is. */
 data class LookChange(
     val scene: String? = null, val followDate: Boolean? = null, val hour: Held<Float>? = null, val weather: Held<String>? = null, val motion: String? = null,
-    val surface: String? = null,
+    val surface: String? = null, val fontPack: String? = null,
 )
 /** Held at a value, or, without one, let go again. */
 data class Held<T>(val at: T?)
 
 internal object HouseRequests {
+    val appearance = reads("appearance")
     val health = reads("health")
     val rhythm = reads("rhythm")
     val settings = reads("settings")
@@ -55,6 +56,7 @@ internal object HouseRequests {
     }
     fun look(change: LookChange) = sends("appearance") {
         val glass = buildJsonObject {
+            known("fontPack", change.fontPack)
             known("scene", change.scene)
             known("followDate", change.followDate)
             change.hour?.let { put("holdHour", it.at?.let(::plain)) }

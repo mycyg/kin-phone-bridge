@@ -112,6 +112,21 @@ internal fun ColourPage(s: SettingsState, sky: SkyNow?, vm: KinViewModel, back: 
         }
         BelowTheFold {
             Part(Modifier.foundAs(Find.GLASS)) { GlassKinds(s.sceneId, s.surfaceMode) { mode -> keep { copy(surfaceMode = mode) } } }
+            Part(Modifier.foundAs(Find.FONT)) {
+                FontKinds(s.fontPack) { pack ->
+                    val before = s.fontPack
+                    vm.chooseFontPack(pack)
+                    if (before != pack) notices.offer("已切换字体") { keep { copy(fontPack = before) } }
+                }
+                LivingGlassButton("同步到电脑", { vm.syncFontToComputer() }, style = GlassButtonStyle.BARE)
+                LivingGlassButton("使用电脑上的字体", {
+                    vm.pullFontFromComputer { previous, _, missingLocal ->
+                        notices.offer(if (missingLocal) "已使用电脑上的字体（本机以霞鹜文楷显示）" else "已使用电脑上的字体") {
+                            keep { copy(fontPack = previous) }
+                        }
+                    }
+                }, style = GlassButtonStyle.BARE)
+            }
             Hair()
             SwitchLine(
                 "减少动态效果", s.reducedMotion, { on -> keep { copy(reducedMotion = on) } }, Modifier.foundAs(Find.STILL).padding(vertical = 6.dp),

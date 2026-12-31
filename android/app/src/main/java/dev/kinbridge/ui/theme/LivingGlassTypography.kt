@@ -18,18 +18,22 @@ private const val NumeralFeatures = "tnum, lnum"
  * The type scale. Only the families can be swapped; sizes and line heights are fixed so that every
  * page keeps the same rhythm.
  *
- * @property displayFamily numerals and titles.
+ * @property displayFamily titles.
+ * @property numeralFamily clocks, counts and dials.
  * @property voiceFamily the words that are spoken: letters, diary, dialogue.
  * @property chromeFamily labels, buttons, running interface text.
  */
 @Immutable
 data class LivingGlassTypography(
-    val displayFamily: FontFamily = FontFamily.Serif,
-    val voiceFamily: FontFamily = FontFamily.Serif,
+    val displayFamily: FontFamily = FontFamily.SansSerif,
+    val voiceFamily: FontFamily = FontFamily.SansSerif,
+    val numeralFamily: FontFamily = FontFamily.SansSerif,
     val chromeFamily: FontFamily = FontFamily.SansSerif,
 ) {
+    fun numeral(style: TextStyle) = style.copy(fontFamily = numeralFamily, fontFeatureSettings = NumeralFeatures)
+
     /** The dial readout. */
-    val numeralL: TextStyle = style(displayFamily, 46.sp, 46.sp, (-0.018).em, LineBreak.Heading, features = NumeralFeatures)
+    val numeralL: TextStyle = style(numeralFamily, 46.sp, 46.sp, (-0.018).em, LineBreak.Heading, features = NumeralFeatures)
 
     /** Scene name, the date of a page. */
     val title1: TextStyle = style(displayFamily, 37.8.sp, 47.sp, (-0.008).em, LineBreak.Heading)

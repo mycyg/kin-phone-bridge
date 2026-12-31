@@ -505,9 +505,12 @@ private fun JsonObject.parseEvent(sealed: Set<Ref>, zone: ZoneId): RoomEvent? {
     val weave = row.obj("weave").takeIf { it.isNotEmpty() }?.parseWeave(zone)
     if (text == null && !hidden && decision == null && weave == null) return null
     val to = helper(row.str("target")) ?: everyone.takeIf { kind == RoomEventKind.SPEECH && Words.isForEveryone(said) }
+    val step = row.takeIf { !hidden && kind == RoomEventKind.STATUS }
     return RoomEvent(seq, row.time(zone, "timestamp", "at", "createdAt"), kind, by, isYou, to, text, batch, row.int("seatTotal"),
         if (batch == null) null else answerEnds[row.str("seatOutcome") ?: "ok"], row.ref("runId"), if (hidden) persistentListOf() else row.files("artifactIds", "files", "fileRefs"),
-        decision, weave, row.str("sourceSeq")?.toLongOrNull(), row.helpers("agrees").toImmutableList())
+        decision, weave, row.str("sourceSeq")?.toLongOrNull(), row.helpers("agrees").toImmutableList(),
+        stepStatus = step?.str("status")?.stepStatus(),
+        rawDetail = step?.str("detail", "toolDetail")?.let { Verbatim(displayText(it, emptyMap())) })
 }
 
 private fun JsonObject.parseWeave(zone: ZoneId) = Weave(ref("batchId"), prose(zone, "consensus"), rows("claims").mapNotNull { row ->

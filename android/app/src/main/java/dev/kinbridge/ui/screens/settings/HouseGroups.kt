@@ -25,6 +25,7 @@ internal enum class Find(val page: HousePage, val label: String, val also: Strin
     SERVICE(HousePage.PLACE, "天气数据源", "景和天气 天气从哪儿来 和风天气 Open-Meteo 钥匙 密钥 私钥 API Host JWT Key kid sub iss 测试"),
     WAY(HousePage.COLOUR, "主题色彩", "颜色和玻璃 颜色从哪儿来 配色 主题 色彩 跟着窗外 自己选 一年的颜色 玻璃珠"),
     TINT(HousePage.COLOUR, "自定义颜色", "颜色和玻璃 调一种颜色 色相 鲜艳 影子 浓淡 强度"),
+    FONT(HousePage.COLOUR, "字体", "颜色和玻璃 字体 字迹 手写 沐瑶 沐光手笺 随心手写 晴日手笺 站酷快乐体 霞鹜文楷 文楷 楷体 纯净黑体 黑体 同步"),
     GLASS(HousePage.COLOUR, "玻璃材质", "颜色和玻璃 玻璃 材质 透亮 磨砂 纸面 清透 实色"),
     STILL(HousePage.COLOUR, "减少动态效果", "颜色和玻璃 少动一点 动效 动画 减少动态"),
     ICON(HousePage.COLOUR, "桌面图标", "颜色和玻璃 桌面上的图标 四季 春 夏 秋 冬"),

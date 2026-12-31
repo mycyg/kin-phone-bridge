@@ -329,7 +329,7 @@ private fun BoxScope.Said(eye: TubeEye, plan: TubePlan, words: (Int, TubeDrop?) 
     ) {
         Text(
             clockWords((reading?.minute?.toFloat() ?: eye.minute) / 60f), color = colors.ink,
-            style = type.title3.withNumerals().copy(fontSize = 24.sp, lineHeight = 30.sp), maxLines = 1, softWrap = false,
+            style = type.numeral(type.title3).copy(fontSize = 24.sp, lineHeight = 30.sp), maxLines = 1, softWrap = false,
         )
         if (text.isNotBlank()) Text(
             text, Modifier.weight(1f, fill = false).widthIn(max = (plan.width * 0.58f).dp),

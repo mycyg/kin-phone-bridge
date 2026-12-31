@@ -263,6 +263,12 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         get() = prefs.getString("scene_id", "summer-1") ?: "summer-1"
         set(value) = prefs.edit().putString("scene_id", value).apply()
 
+    var fontPack: String?
+        get() = prefs.getString("font_pack", null)
+        set(value) = prefs.edit().putString("font_pack", value).apply()
+
+    val hasChosenFontPack: Boolean get() = !fontPack.isNullOrBlank()
+
     var surfaceMode: String
         get() = prefs.getString("surface_mode", "clear") ?: "clear"
         set(value) = prefs.edit().putString("surface_mode", value).apply()

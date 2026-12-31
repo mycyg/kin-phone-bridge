@@ -71,6 +71,28 @@ class OutboxProcessorTest {
     private val store = MemoryStore()
     private val draft = """{"text":"示例草稿"}"""
 
+    @Test fun aToolCanFinishAfterResumeAndDisappearsOnWithdrawal() = runTest {
+        val writing = MutableStateFlow<Writing?>(null)
+        try {
+            flowOf("""{"type":"tool","seq":1,"id":"a","name":"web_search","status":"running","arguments":{"query":"云"}}""")
+                .receiveChatReply("r", store, writing)
+            throw AssertionError("missing terminal frame")
+        } catch (_: IOException) {
+            assertEquals("STREAMING_PARTIAL", store.messages.values.single().status)
+        }
+        val partial = store.messages.values.single()
+        flowOf("""{"type":"tool","seq":2,"id":"a","status":"done","detail":"完成"}""",
+            """{"type":"done","seq":3,"text":"示例","toolSummary":"已查资料"}""")
+            .receiveChatReply("r", store, writing, partial)
+        val history = decodeTools(store.messages.values.single().tools)
+        assertEquals("已查资料", history.toolSummary)
+        assertEquals("done", history.tools.single().status)
+        assertEquals("web_search", history.tools.single().name)
+        assertTrue(history.tools.single().arguments!!.containsKey("query"))
+        store.confirm(ReconcileTurn(12, "r", "assistant", "（内容已撤回）"))
+        assertNull(store.messages.values.single().tools)
+    }
+
     @Test fun withdrawnMessageDoesNotKeepTheOriginalBlocksOrFiles() = runTest {
         val turn = ReconcileTurn(12, "r", "assistant", "旧内容", kind = "assistant",
             blocksJson = """[{"type":"text","text":"旧内容","blockIndex":1}]""", attachmentsJson = """[{"name":"旧文件"}]""")

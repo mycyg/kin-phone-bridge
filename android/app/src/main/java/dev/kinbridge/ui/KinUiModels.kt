@@ -103,6 +103,13 @@ enum class HousePage(val label: String) {
     val date: LocalDate = LocalDate.now(), val events: ImmutableList<EntryUi> = persistentListOf(),
     val scrubHour: Float? = null,
 )
+enum class ToolStepStatus { RUNNING, DONE, ERROR }
+
+@Immutable data class ToolStepUi(
+    val id: String?, val name: String, val summary: String, val status: ToolStepStatus,
+    val count: Int? = null, val detail: Verbatim? = null,
+)
+
 @Immutable data class ChatTurnUi(
     val id: String, val role: String, val text: String, val status: String,
     val sessionSeq: Long? = null, val createdAtMs: Long? = null, val requestId: String? = null,
@@ -111,6 +118,7 @@ enum class HousePage(val label: String) {
     /** 她想了想温室的事: what she reached for before she answered. */
     val did: String? = null,
     val kind: String? = null, val blocksJson: String? = null, val attachmentsJson: String? = null,
+    val toolSteps: ImmutableList<ToolStepUi> = persistentListOf(),
 )
 internal fun DialogueState.atDetent(next: DialogueDetent) = copy(detent = next)
 internal fun DialogueState.leaveWhisper(clear: Boolean) = copy(
@@ -234,6 +242,7 @@ typealias Entries = ImmutableList<EntryUi>
 }
 @Immutable data class SettingsState(
     val baseUrl: String = "", val phoneToken: String = "", val tlsPin: String = "", val testResult: String? = null,
+    val fontPack: FontPack = FontPack.SUNNY,
     val sceneId: SceneId = SceneId.SUMMER_1, val surfaceMode: SurfaceMode = SurfaceMode.CLEAR,
     val colourConfig: ColourConfig = ColourConfig(), val followLocation: Boolean = true,
     val followWeather: Boolean = true, val manualWeatherSlug: WeatherSlug = WeatherSlug.CLEAR,
@@ -757,6 +766,7 @@ enum class AnswerEnd { IN, FAILED, LATE, STOPPED }
     val decision: Decision? = null, val weave: Weave? = null,
     /** The earlier line this one answers, and who thinks so too. */
     val source: Long? = null, val agrees: ImmutableList<Helper> = persistentListOf(),
+    val stepStatus: ToolStepStatus? = null, val rawDetail: Verbatim? = null,
 )
 enum class DecisionAnswer { YES, NO, ASKED_YOU }
 @Immutable data class Decision(val byKin: Boolean, val answer: DecisionAnswer, val what: String?)

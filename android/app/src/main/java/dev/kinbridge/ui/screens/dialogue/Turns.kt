@@ -1,7 +1,6 @@
 package dev.kinbridge.ui.screens.dialogue
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -66,6 +65,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import dev.kinbridge.ui.Ref
+import dev.kinbridge.ui.ToolStepStatus
+import dev.kinbridge.ui.ToolStepUi
+import dev.kinbridge.ui.screens.ToolDetail
 import dev.kinbridge.ui.Words
 import dev.kinbridge.ui.art.Glow
 import dev.kinbridge.ui.art.drawGlow
@@ -406,9 +408,23 @@ internal fun DayLine(date: LocalDate, today: LocalDate, isNew: Boolean) = Box(
 
 /** 她想了想温室的事. */
 @Composable
-internal fun DidLine(says: String, isNew: Boolean) = Crossfade(
-    says, Modifier.makesRoom(isNew).fillMaxWidth().padding(end = 40.dp, bottom = 9.dp), tween(220), label = "did",
-) { BasicText(keepLastLine(it), style = LivingGlassTheme.typography.small.copy(color = LivingGlassTheme.colors.ink2)) }
+internal fun DidLine(says: String, steps: List<ToolStepUi>, status: ToolStepStatus, isNew: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    val colors = LivingGlassTheme.colors
+    val style = LivingGlassTheme.typography.small.copy(color = colors.ink2)
+    Column(Modifier.makesRoom(isNew).fillMaxWidth().padding(end = 40.dp, bottom = 9.dp), Arrangement.spacedBy(6.dp)) {
+        val toggle = if (steps.isEmpty()) Modifier else Modifier.glassClickable(10.dp) { open = !open }
+        Row(toggle.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BasicText(Words.toolStepGlyph(status), style = if (status == ToolStepStatus.ERROR) style.copy(color = colors.danger) else style)
+            BasicText(says, Modifier.weight(1f, fill = false), style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (steps.isNotEmpty()) BasicText(if (open) "▴" else "▾", style = style)
+        }
+        if (open) for (step in steps) {
+            BasicText("${Words.toolStepGlyph(step.status)}  ${step.summary}", style = style)
+            step.detail?.let { ToolDetail(it) }
+        }
+    }
+}
 
 /** What is left of what was whispered. */
 @Composable

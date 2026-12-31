@@ -41,6 +41,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.kinbridge.ui.Words
+import dev.kinbridge.ui.toToolSteps
+import dev.kinbridge.ui.overallStatus
 import dev.kinbridge.ui.art.keepsTime
 import dev.kinbridge.ui.art.rememberArtTime
 import dev.kinbridge.ui.glass.Again
@@ -142,14 +145,17 @@ internal fun Transcript(
             InkFor(mist, Modifier.fillMaxWidth().then(if (row is TalkRow.Said && row.isWhisper) whispers.air else Modifier)) {
                 when (row) {
                     is TalkRow.Day -> DayLine(row.date, today, isNew)
-                    is TalkRow.Did -> DidLine(row.says, isNew)
+                    is TalkRow.Did -> DidLine(row.says, row.steps, row.status, isNew)
                     is TalkRow.Cleared -> ClearedLine(row.minutes)
                     is TalkRow.Mine -> MyTurn(row, isNew, sideOf(row).isKept, flight, deeds)
                     is TalkRow.Hers -> androidx.compose.foundation.layout.Column {
                         val writing = if (row.isLive && !row.isWhisper) live.collectAsState().value
                             ?.takeIf { it.requestId == row.turn?.requestId } else null
                         val current = row.withReply(writing)
-                        writing?.let { dev.kinbridge.ui.Words.toolsSay(it.tools) }?.let { DidLine(it, isNew) }
+                        if (writing != null) {
+                            val steps = remember(writing.toolSteps) { writing.toolSteps.toToolSteps() }
+                            Words.toolHeadline(steps, writing.toolSummary)?.let { DidLine(it, steps, steps.overallStatus(), isNew) }
+                        }
                         // Keep the handwriting animation mounted when Room confirms the reply.
                         HerTurn(current, isNew, isOpen, sideOf(current), isElsewhere, deeds)
                     }

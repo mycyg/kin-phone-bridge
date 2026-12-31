@@ -48,7 +48,6 @@ import dev.kinbridge.ui.screens.Sheet
 import dev.kinbridge.ui.screens.Words
 import dev.kinbridge.ui.screens.glassColors
 import dev.kinbridge.ui.screens.type
-import dev.kinbridge.ui.theme.withNumerals
 import java.time.LocalTime
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -69,7 +68,7 @@ internal fun PickHour(
     Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
         Wheel(24, hour, "点", { it.twoDigits() }) { hour = it }
         Words(":", Modifier.width(28.dp), type.title2.copy(textAlign = TextAlign.Center), glassColors.ink2)
-        if (wholeHours) Words("00", Modifier.width(92.dp), type.title2.withNumerals().copy(fontSize = 25.sp, textAlign = TextAlign.Center), glassColors.ink2)
+        if (wholeHours) Words("00", Modifier.width(92.dp), type.numeral(type.title2).copy(fontSize = 25.sp, textAlign = TextAlign.Center), glassColors.ink2)
         else Wheel(60 / MinuteStep, minute, "分", { (it * MinuteStep).twoDigits() }) { minute = it }
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.End), Alignment.CenterVertically) {
@@ -125,7 +124,7 @@ internal fun Wheel(count: Int, at: Int, about: String, label: (Int) -> String, o
                         }
                         .glassClickable(16.dp) { scope.launch { list.animateScrollToItem(i) } },
                     Alignment.Center,
-                ) { Words(label(i), style = type.title2.withNumerals().copy(fontSize = 25.sp), lines = 1) }
+                ) { Words(label(i), style = type.numeral(type.title2).copy(fontSize = 25.sp), lines = 1) }
             }
         }
     }
