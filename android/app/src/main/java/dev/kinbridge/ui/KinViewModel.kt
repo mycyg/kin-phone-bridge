@@ -35,28 +35,39 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
-private val whisperFence = Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE)
-private val whisperField = Regex(""""(?:private_note|action|bubbles)"\s*:""")
+private val whisperObject = Regex("""\{(?=\s*(?:"|$))""")
+private val whisperFence = Regex("""`{3}|`{1,2}$""")
+private val privateNoteKey = Regex(""""private_note"\s*:""")
+private val whisperField = Regex(""""private_note|"bubbles"\s*:|"action"\s*:\s*"(?:send|reply|silent)""")
 
-// ReplyStream supplies the cumulative text. A fence or a JSON key may span several deltas.
+// ReplyStream returns cumulative text. Keep prose visible even before a split fence or object.
 internal fun unwrapWhisperReply(text: String, final: Boolean): String {
-    val start = text.trimStart()
-    if (start.isEmpty()) return text
-    if (!start.startsWith('{') && !start.startsWith("```") && !"```".startsWith(start)) return text
-    if (!final) return ""
+    val start = whisperObject.find(text)?.range?.first ?: text.length
+    val fence = whisperFence.find(text)?.range?.first ?: text.length
+    val cut = minOf(start, fence)
+    if (cut == text.length) return text
+    if (!final) return text.take(cut).ifBlank { "" }
+    if (start == text.length) {
+        return if ("```json".startsWith(text.substring(fence).trimEnd(), ignoreCase = true)) "" else text
+    }
 
-    val body = start.replaceFirst(whisperFence, "").trimEnd().removeSuffix("```").trim()
-    if (!body.startsWith('{')) return text
+    // A terminal frame can truncate even the first key, or follow an ordinary JSON example.
+    val end = text.lastIndexOf('}')
+    if (end < start) return ""
     val reply = try {
-        Json.parseToJsonElement(body) as? JsonObject
+        Json.parseToJsonElement(text.substring(start, end + 1)).jsonObject
     } catch (_: IllegalArgumentException) {
-        // A truncated reply can already contain a complete private note.
-        return if (whisperField.containsMatchIn(body)) "" else text
-    } ?: return text
-    if ("private_note" !in reply && !("action" in reply && "bubbles" in reply)) return text
+        return if (whisperField.containsMatchIn(text)) "" else text
+    }
+    val action = (reply["action"] as? JsonPrimitive)?.content
+    val isReply = action in listOf("send", "reply", "silent") && "bubbles" in reply
+    if ("private_note" !in reply && !isReply) {
+        return if (privateNoteKey.containsMatchIn(text) || whisperObject.find(text, end + 1) != null) "" else text
+    }
+    if (action == "silent") return ""
     val bubbles = reply["bubbles"] as? JsonArray ?: return ""
     return bubbles.mapNotNull { bubble ->
-        val value = (bubble as? JsonObject)?.get("text") as? JsonPrimitive
+        val value = (if (bubble is JsonObject) bubble["text"] else bubble) as? JsonPrimitive
         value?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
     }.joinToString("\n\n")
 }
