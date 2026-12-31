@@ -35,7 +35,7 @@ import dev.kinbridge.ui.word
 
 private const val Hour = 60
 private val apart = listOf(
-    0 to "不用等", 30 to "半小时", Hour to "1 小时", 2 * Hour to "2 小时", 4 * Hour to "4 小时", 8 * Hour to "8 小时",
+    0 to "无间隔", 30 to "30 分钟", Hour to "1 小时", 2 * Hour to "2 小时", 4 * Hour to "4 小时", 8 * Hour to "8 小时",
     24 * Hour to "一天", 72 * Hour to "三天", 168 * Hour to "一周",
 )
 
@@ -49,28 +49,28 @@ internal fun gapsWith(now: Int?): List<Pair<Int, String>> =
 internal fun HowSheWanders(habits: ExploreHabits, now: Long, vm: KinViewModel, from: Unfold?, close: () -> Unit) {
     val menus = LocalMenus.current
     fun change(change: ExploreChange) { vm.shelf.explore(change) }
-    GlassSheet("怎么逛", close, from = from) {
+    GlassSheet("自主探索", close, from = from) {
         if (!habits.resting) Words.cadenceSays(habits, now)?.let { Quiet(it, Modifier.padding(bottom = 8.dp)) }
-        Toggle("她可以自己出门", !habits.resting) { change(ExploreChange(resting = !it)) }
+        Toggle("启用自主探索", !habits.resting) { change(ExploreChange(resting = !it)) }
         if (!habits.resting) {
-            Choice("多久出门一次", habits.pace?.word) {
-                menus.open("多久出门一次") {
+            Choice("探索频率", habits.pace?.word) {
+                menus.open("探索频率") {
                     OutingPace.entries.map { pace -> MenuItem(pace.word, isChosen = pace == habits.pace) { change(ExploreChange(pace = pace)) } }
                 }
             }
-            Choice("两次之间至少隔", gapsWith(habits.gapMinutes).firstOrNull { it.first == habits.gapMinutes }?.second) {
-                menus.open("两次之间至少隔") {
+            Choice("最小间隔", gapsWith(habits.gapMinutes).firstOrNull { it.first == habits.gapMinutes }?.second) {
+                menus.open("最小间隔") {
                     gapsWith(habits.gapMinutes).map { (minutes, words) ->
                         MenuItem(words, isChosen = minutes == habits.gapMinutes) { change(ExploreChange(gapMinutes = minutes)) }
                     }
                 }
             }
         }
-        Words("去看什么", Modifier.padding(top = 14.dp, bottom = 2.dp), type.title3)
+        Words("探索方向", Modifier.padding(top = 14.dp, bottom = 2.dp), type.title3)
         var writing by remember { mutableStateOf("") }
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(4.dp)) {
             habits.directions.forEach { way -> Tag(way) { change(ExploreChange(directions = habits.directions - way)) } }
-            ShortField(writing, "再加一样", { writing = it }, {
+            ShortField(writing, "添加方向", { writing = it }, {
                 val wanted = writing.trim()
                 writing = ""
                 if (wanted.isNotEmpty() && wanted !in habits.directions) change(ExploreChange(directions = habits.directions + wanted))

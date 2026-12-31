@@ -64,7 +64,7 @@ internal fun DayHead(day: LocalDate, today: LocalDate, onAdd: () -> Unit, modifi
                 }
             }
         }
-        AddKey("给这一天添一件", onAdd)
+        AddKey("添加日程", onAdd)
     }
 }
 
@@ -81,7 +81,7 @@ internal fun AddKey(about: String, onClick: () -> Unit, modifier: Modifier = Mod
 /** How long the light lasts and what the moon does. Without a known place there is no telling, and one is asked for it. */
 @Composable
 internal fun DaySky(astronomy: AstronomySnapshot, today: LocalDate, zone: ZoneId, onWhere: () -> Unit, modifier: Modifier = Modifier) {
-    if (!LocalPlaceNow.current.isKnown) return LivingGlassButton("告诉我你们在哪儿，就知道几点天黑", onWhere, modifier, style = GlassButtonStyle.BARE)
+    if (!LocalPlaceNow.current.isKnown) return LivingGlassButton("设置位置后可查看日落时间", onWhere, modifier, style = GlassButtonStyle.BARE)
     PassingDay(astronomy.date, modifier.padding(horizontal = 8.dp), far = 14.dp) { shown ->
         val sky = remember(shown, astronomy.latitude, astronomy.longitude) { astronomy }
         val light by rememberReckoned("", sky, today) {

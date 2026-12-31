@@ -26,15 +26,15 @@ internal fun linesToBring(state: KinUiState, bring: (Along) -> Unit, onFind: (()
     val tasks = state.work.tasks.filterNot { it.away || it.confidential || it.takenBack }.sortedBy { it.group.ordinal }.take(Most)
     val said = state.memory.elsewhere.filter { it.arrived }.take(Most)
     return listOfNotNull(
-        MenuItem("日历册里的一页", GlassIcons.Almanac, within = pages.map { page ->
+        MenuItem("日历册", GlassIcons.Almanac, within = pages.map { page ->
             val name = page.name.orEmpty()
             MenuItem(name, detail = page.kind.word) { bring(aPage(name)) }
         }).takeIf { pages.isNotEmpty() },
-        MenuItem("工作室里的一件事", GlassIcons.Studio, within = tasks.map { task ->
+        MenuItem("工作室任务", GlassIcons.Studio, within = tasks.map { task ->
             MenuItem(task.title) { bring(aTask(task.title)) }
         }).takeIf { tasks.isNotEmpty() },
-        MenuItem("别处说过的一句", GlassIcons.Chats, within = linesFromElsewhere(said, bring)).takeIf { said.isNotEmpty() },
-        onFind?.let { find -> MenuItem("找任何东西", GlassIcons.Search, opensGroup = true, keepsOpen = true, act = find) },
+        MenuItem("其他对话", GlassIcons.Chats, within = linesFromElsewhere(said, bring)).takeIf { said.isNotEmpty() },
+        onFind?.let { find -> MenuItem("全局搜索", GlassIcons.Search, opensGroup = true, keepsOpen = true, act = find) },
     )
 }
 
@@ -50,7 +50,7 @@ internal fun linesOfTheTalk(state: KinUiState, whisper: () -> Unit, bring: (Alon
     val isWhole = talk.detent == DialogueDetent.FULL
     return listOfNotNull(
         MenuItem("悄悄话", GlassIcons.Mist, detail = "说完就散", act = whisper).takeIf { !talk.shutterActive },
-        MenuItem("别处说过的", GlassIcons.Chats, within = linesFromElsewhere(said, bring)).takeIf { said.isNotEmpty() && !talk.shutterActive },
+        MenuItem("其他对话", GlassIcons.Chats, within = linesFromElsewhere(said, bring)).takeIf { said.isNotEmpty() && !talk.shutterActive },
         if (isWhole) MenuItem("缩小", GlassIcons.ChevronDown) { resize(DialogueDetent.HALF) }
         else MenuItem("放大", GlassIcons.ChevronUp) { resize(DialogueDetent.FULL) },
     )

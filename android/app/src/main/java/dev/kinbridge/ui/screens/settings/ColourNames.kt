@@ -35,10 +35,10 @@ internal fun colourName(colour: ColourConfig): String = swatchOf(colour)?.label 
 }.plus(hueName(colour.hue))
 
 /** What stands beside 颜色和玻璃 in the list. */
-internal fun saysColour(colour: ColourConfig): String = if (colour.way == ColourWay.AUTO) "跟着窗外" else colourName(colour)
+internal fun saysColour(colour: ColourConfig): String = if (colour.way == ColourWay.AUTO) "跟随场景" else colourName(colour)
 
 internal fun autoWords(colour: ColourConfig): String =
-    if (colour.hour && colour.weather) "钟点和天气都算" else if (colour.hour) "只看钟点" else if (colour.weather) "只看天气" else "只看季节"
+    if (colour.hour && colour.weather) "跟随时间和天气" else if (colour.hour) "仅跟随时间" else if (colour.weather) "仅跟随天气" else "仅跟随季节"
 
 internal fun strengthWord(strength: Double): String =
     if (strength < 50) "很淡" else if (strength < 85) "淡一点" else if (strength <= 112) "刚好" else if (strength < 128) "浓一点" else "很浓"

@@ -51,10 +51,10 @@ internal class Ways(
 
     private fun linesOf(tab: KinTab, state: KinUiState): List<MenuItem> = when (tab) {
         KinTab.PRESENCE -> listOf(
-            MenuItem("写给她", act = ::write),
-            MenuItem("说出来", act = ::speak),
-            MenuItem("看看外面", act = lookOutside),
-            MenuItem("找任何东西", opensGroup = true, keepsOpen = true) { find(state) },
+            MenuItem("发送消息", act = ::write),
+            MenuItem("语音对话", act = ::speak),
+            MenuItem("查看天气", act = lookOutside),
+            MenuItem("全局搜索", opensGroup = true, keepsOpen = true) { find(state) },
         )
         KinTab.ALMANAC -> almanacLines(state)
         KinTab.STUDIO -> taskLines(state, most = 5) + MenuItem("新任务", opensGroup = true, act = ::newTask)
@@ -69,16 +69,16 @@ internal class Ways(
     /** What waits for a word first, then what is being done. */
     private fun taskLines(state: KinUiState, most: Int = Int.MAX_VALUE): List<MenuItem> = (state.work.of(TaskGroup.NEEDS_YOU) + state.work.of(TaskGroup.UNDER_WAY))
         .take(most)
-        .map { task -> MenuItem(task.title, detail = if (task.group == TaskGroup.NEEDS_YOU) "等你点头" else null) { task(task.ref.raw) } }
+        .map { task -> MenuItem(task.title, detail = if (task.group == TaskGroup.NEEDS_YOU) "等待审批" else null) { task(task.ref.raw) } }
 
     private fun settingLines(state: KinUiState): List<MenuItem> =
         HousePage.visible(state.settings.companionFeatureEnabled).map { page -> MenuItem(page.label) { vm.openHouse(page) } }
 
     /** Everything one can go to, by its name. */
-    fun find(state: KinUiState) = menus.open("找任何东西", hint = "想去哪里，或者找哪件事") {
+    fun find(state: KinUiState) = menus.open("全局搜索", hint = "想去哪里，或者找哪件事") {
         listOf(
-            MenuItem("写给她", act = ::write),
-            MenuItem("说出来", act = ::speak),
+            MenuItem("发送消息", act = ::write),
+            MenuItem("语音对话", act = ::speak),
             MenuItem("悄悄话", act = vm::openShutter),
             MenuItem("新任务", act = ::newTask),
         ) + KinTab.entries.mapIndexed { i, tab ->

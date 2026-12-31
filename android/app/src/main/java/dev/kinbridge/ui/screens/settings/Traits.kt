@@ -36,9 +36,9 @@ internal fun Traits(traits: ImmutableList<Trait>, isTidying: Boolean, takeBack: 
     var showsAll by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            GroupName(if (isTidying) "她的性子，正在理一理" else "她的性子")
-            if (active.size > 1) RoundKey(GlassIcons.More, "她的性子，更多", {
-                menus.open("她的性子") { listOf(MenuItem("把相近的合起来", GlassIcons.Link, isEnabled = !isTidying, act = tidy)) }
+            GroupName(if (isTidying) "性格特质，正在整理" else "性格特质")
+            if (active.size > 1) RoundKey(GlassIcons.More, "性格特质，更多", {
+                menus.open("性格特质") { listOf(MenuItem("整理合并", GlassIcons.Link, isEnabled = !isTidying, act = tidy)) }
             })
         }
         (if (showsAll) active else active.take(First)).forEach { trait ->
@@ -47,7 +47,7 @@ internal fun Traits(traits: ImmutableList<Trait>, isTidying: Boolean, takeBack: 
                 TraitLine(trait) { takeBack(trait) }
             }
         }
-        if (past.isNotEmpty()) dev.kinbridge.ui.glass.Fold("收回的说法 · ${past.size}") {
+        if (past.isNotEmpty()) dev.kinbridge.ui.glass.Fold("已撤销 · ${past.size}") {
             past.forEach { Words(it.text, style = lineNote, color = glassColors.ink2) }
         }
         val more = active.size - First
@@ -58,7 +58,7 @@ internal fun Traits(traits: ImmutableList<Trait>, isTidying: Boolean, takeBack: 
 @Composable
 private fun TraitLine(trait: Trait, takeBack: () -> Unit) {
     val menus = LocalMenus.current
-    val lines = { listOf(MenuItem("这不像她", GlassIcons.Undo, act = takeBack)) }
+    val lines = { listOf(MenuItem("不符合人设", GlassIcons.Undo, act = takeBack)) }
     Row(Modifier.fillMaxWidth().holdsMenu(trait.text, lines).padding(vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
             Words(trait.text, style = type.body)

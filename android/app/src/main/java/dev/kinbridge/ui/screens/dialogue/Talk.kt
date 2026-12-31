@@ -143,7 +143,7 @@ internal class Talk(
         return HerSide(
             lit, open = (small as? Small.Source)?.memories?.singleOrNull(), isAsked = isAsked && isAsking,
             rest = if (rest == 0) null else (if (lit.isEmpty()) "想起了" else "还想起了") + Words.howMany(rest, "件事"),
-            isBare = isBare && isAsked, isKept, isCut, reads = if (!isRead) null else if (talk.speech != null) "在念" else "马上念",
+            isBare = isBare && isAsked, isKept, isCut, reads = if (!isRead) null else if (talk.speech != null) "朗读中" else "准备朗读",
         )
     }
 
@@ -154,26 +154,26 @@ internal class Talk(
     override fun menuOf(row: TalkRow.Said): List<MenuItem> {
         val copy = MenuItem("复制", GlassIcons.Copy) { copy(row.words) }
         val turn = row.turn?.takeUnless { row.isWhisper } ?: return if (row.words.isEmpty()) emptyList() else listOf(copy)
-        if (row is TalkRow.Mine && row.way == Way.LOST) return listOf(MenuItem("再试一次", GlassIcons.Refresh) { again(row) }, copy)
+        if (row is TalkRow.Mine && row.way == Way.LOST) return listOf(MenuItem("重试", GlassIcons.Refresh) { again(row) }, copy)
         if (turn.status != "CONFIRMED") return listOf(copy)
         val isHers = row is TalkRow.Hers
         val isLit = asked == row.key && !isAsking
         return listOfNotNull(
-            MenuItem("回这句", GlassIcons.Reply) { answer(turn, row.words) }.takeIf { isHers },
+            MenuItem("回复", GlassIcons.Reply) { answer(turn, row.words) }.takeIf { isHers },
             copy,
             turn.selections(now.session?.raw).takeIf { it.isNotEmpty() && cut?.let { key -> row.key == "$key/0" } != true }?.let { choices ->
-                if (choices.size == 1) MenuItem("听听别人怎么说") { opinion = choices.first() }
-                else MenuItem("听听别人怎么说", within = choices.mapIndexed { i, selection ->
+                if (choices.size == 1) MenuItem("征求意见") { opinion = choices.first() }
+                else MenuItem("征求意见", within = choices.mapIndexed { i, selection ->
                     MenuItem("第${i + 1}段") { opinion = selection }
                 })
             },
-            MenuItem("念给我听", GlassIcons.Phones) { readOut(row) }.takeIf { isHers },
+            MenuItem("朗读", GlassIcons.Phones) { readOut(row) }.takeIf { isHers },
             MenuItem("她想起了什么", GlassIcons.Earlier, isChosen = isLit, opensGroup = true) { if (isLit) putOut() else lightUp(row, turn) }.takeIf { isHers },
-            MenuItem("这句的记忆", GlassIcons.Keep, within = listOfNotNull(
+            MenuItem("相关记忆", GlassIcons.Keep, within = listOfNotNull(
                 MenuItem("记住这句", GlassIcons.Keep, opensGroup = true) { remember(turn, SaidAct.TREASURE) }.takeIf { turn.id !in kept },
-                (turn.id in hushed).let { MenuItem(if (it) "可以再提" else "别再提", GlassIcons.Mist) { remember(turn, if (it) SaidAct.UNHUSH else SaidAct.HUSH) } },
-                MenuItem(if (isHers) "记错了" else "说错了", GlassIcons.Pencil) { small = Small.Wrong(row, placeOf(row)) },
-                MenuItem("忘掉这句", GlassIcons.Trash, isDanger = true) { forget(turn) },
+                (turn.id in hushed).let { MenuItem(if (it) "恢复提及" else "不再提及", GlassIcons.Mist) { remember(turn, if (it) SaidAct.UNHUSH else SaidAct.HUSH) } },
+                MenuItem(if (isHers) "修正记忆" else "更正", GlassIcons.Pencil) { small = Small.Wrong(row, placeOf(row)) },
+                MenuItem("遗忘这条记忆", GlassIcons.Trash, isDanger = true) { forget(turn) },
             )),
         )
     }
@@ -184,7 +184,7 @@ internal class Talk(
     private fun copy(words: String) {
         val board = context.getSystemService(ClipboardManager::class.java)
         board?.setPrimaryClip(ClipData.newPlainText("Kin", words))
-        notices.show(if (board == null) "没复制上，再试一次" else "复制好了")
+        notices.show(if (board == null) "复制失败，请重试" else "已复制")
     }
 
     private fun answer(turn: ChatTurnUi, words: String) = bring(anAnswer(turn, words))
@@ -280,14 +280,14 @@ internal class Talk(
     override fun leaveOut(one: RecalledMemory) {
         small = null
         vm.talk.leaveOut(one)
-        if (!one.leftOut) notices.offer("这次先不提了") { vm.talk.leaveOut(one, out = false) } else notices.show("这次又可以提了")
+        if (!one.leftOut) notices.offer("本次已排除") { vm.talk.leaveOut(one, out = false) } else notices.show("本次允许引用")
     }
 
     override fun hush(one: RecalledMemory) {
         small = null
         val isQuiet = one.memory.quiet
         vm.memories.hush(one.memory, !isQuiet)
-        if (!isQuiet) notices.offer("不再提了") { vm.memories.hush(one.memory, false) } else notices.show("又可以提了")
+        if (!isQuiet) notices.offer("不再提及") { vm.memories.hush(one.memory, false) } else notices.show("已恢复提及")
     }
 
     override fun forget(one: RecalledMemory) {

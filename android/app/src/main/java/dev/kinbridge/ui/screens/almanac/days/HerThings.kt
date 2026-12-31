@@ -55,7 +55,7 @@ import java.time.ZoneId
 /** Something she has in hand: a plan of hers, or something agreed that has no day yet. */
 private data class Hand(val key: String, val name: String, val says: String?, val steps: List<PlanStep>, val next: LocalDate?)
 
-/** 她手上的事: quieter than the day itself, and only there when there is something. */
+/** 她当前任务: quieter than the day itself, and only there when there is something. */
 @Composable
 internal fun HerHands(
     plans: List<Plan>, someday: List<DayItem>, outings: List<OutingNow>, now: Long, zone: ZoneId, onTalk: (String) -> Unit, onDay: (LocalDate) -> Unit, modifier: Modifier = Modifier,
@@ -68,12 +68,12 @@ internal fun HerHands(
     }
     if (hands.isEmpty() && outings.isEmpty()) return
     Column(modifier.fillMaxWidth().panel().padding(start = 18.dp, top = 16.dp, end = 8.dp, bottom = 10.dp)) {
-        CardName("她手上的事", Modifier.padding(bottom = 4.dp))
+        CardName("她的计划", Modifier.padding(bottom = 4.dp))
         for (outing in outings) Words(Words.outingSays(outing), Modifier.padding(end = 12.dp, top = 4.dp, bottom = 6.dp), type.label, glassColors.ink2)
         LivingRows(hands, { it.key }) { hand ->
             HandLine(hand, Modifier.hairAbove(hands.indexOf(hand) > 0)) {
                 listOfNotNull(
-                    hand.next?.let { MenuItem("去那一天", GlassIcons.Almanac) { onDay(it) } },
+                    hand.next?.let { MenuItem("查看当天日程", GlassIcons.Almanac) { onDay(it) } },
                     MenuItem("问问 Kin", GlassIcons.Presence) { onTalk(hand.name) },
                 )
             }
@@ -93,7 +93,7 @@ private fun HandLine(hand: Hand, modifier: Modifier, lines: () -> List<MenuItem>
             Modifier
                 .fillMaxWidth()
                 .holdsMenu(hand.name, lines)
-                .then(if (folds) Modifier.glassClickable(14.dp) { isOpen = !isOpen }.semantics { stateDescription = if (isOpen) "展开着" else "收着" } else Modifier)
+                .then(if (folds) Modifier.glassClickable(14.dp) { isOpen = !isOpen }.semantics { stateDescription = if (isOpen) "已展开" else "已收起" } else Modifier)
                 .heightIn(min = 60.dp)
                 .padding(vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -117,7 +117,7 @@ private fun HandLine(hand: Hand, modifier: Modifier, lines: () -> List<MenuItem>
 @Composable
 private fun Step(step: PlanStep) {
     val colors = glassColors
-    Row(Modifier.semantics(mergeDescendants = true) { stateDescription = if (step.done) "做完了" else "" }, Arrangement.spacedBy(11.dp)) {
+    Row(Modifier.semantics(mergeDescendants = true) { stateDescription = if (step.done) "已完成" else "" }, Arrangement.spacedBy(11.dp)) {
         Box(Modifier.size(8.dp, 20.dp), Alignment.Center) {
             Spacer(
                 Modifier.size(8.dp).drawBehind {
@@ -140,7 +140,7 @@ internal fun Wishes(wishes: List<Wish>, onTalk: (String) -> Unit, onLetGo: (Wish
             val lines = {
                 listOf(
                     MenuItem("问问 Kin", GlassIcons.Presence) { onTalk(wish.title) },
-                    MenuItem("放下这个", GlassIcons.Wish, isDanger = true) { onLetGo(wish) },
+                    MenuItem("放下心愿", GlassIcons.Wish, isDanger = true) { onLetGo(wish) },
                 )
             }
             Row(

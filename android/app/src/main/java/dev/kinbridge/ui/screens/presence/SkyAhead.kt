@@ -99,7 +99,7 @@ internal fun SkyAhead(hours: List<SkyHour>, astronomy: AstronomySnapshot, scene:
                 }
             }
             .clearAndSetSemantics {
-                contentDescription = "往后一天的天气"
+                contentDescription = "未来 24 小时天气"
                 stateDescription = (said ?: points.first()).let { listOfNotNull(Words.sayTime(it.at, zone), it.says, it.more).joinToString("，") }
             },
     ) {

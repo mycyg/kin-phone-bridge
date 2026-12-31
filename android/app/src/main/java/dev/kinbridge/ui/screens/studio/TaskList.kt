@@ -142,8 +142,8 @@ private fun LazyItemScope.TaskItem(task: WorkTask, order: Int, now: Long, deeds:
     }
     val place = Modifier.arrives(order).animateItem()
     when {
-        task.away -> MovesAside("拿出来", GlassIcons.Undo, { deeds.putAway(task, false) }, place, row)
-        !task.running && !task.needsYou -> MovesAside("收起来", GlassIcons.Away, { deeds.putAway(task) }, place, row)
+        task.away -> MovesAside("取消归档", GlassIcons.Undo, { deeds.putAway(task, false) }, place, row)
+        !task.running && !task.needsYou -> MovesAside("归档", GlassIcons.Away, { deeds.putAway(task) }, place, row)
         else -> Column(place) { row() }
     }
 }
@@ -174,7 +174,7 @@ private fun AwayLine(count: Int?, isOpen: Boolean, modifier: Modifier, onPress: 
             .fillMaxWidth()
             .padding(top = 12.dp)
             .glassClickable(RowCorner, onClick = onPress)
-            .semantics { stateDescription = if (isOpen) "展开着" else "收着" }
+            .semantics { stateDescription = if (isOpen) "已展开" else "已收起" }
             .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp),
         Arrangement.spacedBy(9.dp), Alignment.CenterVertically,
@@ -197,7 +197,7 @@ private fun NothingYet(isRead: Boolean, excuse: String?, onNew: () -> Unit, onAg
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 24.dp)) {
         when {
             !isLate -> Waiting(lines = 4)
-            isRead -> Empty("这会儿没有事在做", action = "交代一件", onAction = onNew)
+            isRead -> Empty("暂无进行中的任务", action = "新建任务", onAction = onNew)
             excuse != null -> Empty(excuse)
             else -> Again(onAgain)
         }

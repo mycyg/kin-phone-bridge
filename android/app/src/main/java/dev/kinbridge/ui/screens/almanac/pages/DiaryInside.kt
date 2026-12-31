@@ -75,10 +75,10 @@ internal fun DiaryPageInside(leaf: Leaf.FromDiary, takesReplies: Boolean, now: L
                 vm.shelf.answerDiary(page.ref, said)
             }
             Row(Modifier.padding(top = 16.dp), Arrangement.spacedBy(9.dp), Alignment.Bottom) {
-                Field(begun, "在下面写一句，她会看到", Modifier.weight(1f), multi = true) { BegunUnderPages.words[page.ref.raw] = it }
-                LivingGlassButton("留下", ::leave, enabled = begun.isNotBlank() && mine == null)
+                Field(begun, "写留言", Modifier.weight(1f), multi = true) { BegunUnderPages.words[page.ref.raw] = it }
+                LivingGlassButton("发送", ::leave, enabled = begun.isNotBlank() && mine == null)
             }
-        } else LivingGlassButton("想在下面写一句，去设置里打开", openSettings, Modifier.padding(top = 8.dp), GlassButtonStyle.BARE)
+        } else LivingGlassButton("请先在设置中启用日记留言", openSettings, Modifier.padding(top = 8.dp), GlassButtonStyle.BARE)
         if (state.shelf.diaryCursor != null && state.shelf.diary.lastOrNull()?.ref == page.ref)
             LivingGlassButton("加载更早", vm::loadOlderDiary, style = GlassButtonStyle.BARE)
     }

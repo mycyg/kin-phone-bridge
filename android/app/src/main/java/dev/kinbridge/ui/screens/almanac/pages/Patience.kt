@@ -19,15 +19,15 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun NothingHere(kind: PageKind?, link: LinkState, write: () -> Unit, add: () -> Unit) = Patiently(4, link) {
     when (kind) {
-        null -> Empty("架子还空着，等她写点什么。")
-        PageKind.CREATION -> Empty("她还没做过什么。")
-        PageKind.OUTING -> Empty("她还没出过门。")
-        PageKind.STICKER -> Empty("还没有表情，挑一张图片进来就行。", action = "添一张", onAction = add)
+        null -> Empty("暂无内容")
+        PageKind.CREATION -> Empty("暂无手作")
+        PageKind.OUTING -> Empty("暂无探索记录")
+        PageKind.STICKER -> Empty("暂无表情", action = "添加表情", onAction = add)
         PageKind.DIARY -> Empty("她还没写过日记。")
-        PageKind.LETTER -> Empty("还没有信。写一封给以后吧。", action = "写一封信", onAction = write)
+        PageKind.LETTER -> Empty("暂无时光信", action = "写时光信", onAction = write)
         PageKind.DREAM -> Empty("她还没梦见什么。")
-        PageKind.NOTE -> Empty("聊完一段，她会留一张便签在这儿。")
-        PageKind.TRAIT -> Empty("她还没想好自己是什么样。")
+        PageKind.NOTE -> Empty("暂无便签")
+        PageKind.TRAIT -> Empty("暂无性格特质")
     }
 }
 
@@ -35,10 +35,10 @@ internal fun NothingHere(kind: PageKind?, link: LinkState, write: () -> Unit, ad
 private const val SureMs = 2_600L
 
 /** Why nothing can be known just now, and what comes when it can. Null while she can be asked. */
-internal fun LinkState.excuse(then: String = "这儿就有了"): String? = when (this) {
+internal fun LinkState.excuse(then: String = "查看内容"): String? = when (this) {
     LinkState.ONLINE -> null
-    LinkState.MAC_OFFLINE -> "家里的电脑歇着，它醒了$then。"
-    else -> "连上她以后$then。"
+    LinkState.MAC_OFFLINE -> "电脑离线，恢复连接后可$then。"
+    else -> "恢复连接后可$then。"
 }
 
 /**

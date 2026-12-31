@@ -141,7 +141,7 @@ private fun ColumnScope.SealedLetter(letter: Letter, now: Long, latitude: Double
     var tooSoon by remember(letter.ref) { mutableStateOf<String?>(null) }
     fun press() {
         if (isDue) return open()
-        tooSoon = if (until == null) "还拆不开" else "要到${Words.sayDate(dayOf(until))}才拆得开"
+        tooSoon = if (until == null) "尚未到拆封时间" else "${Words.sayDate(dayOf(until))}可拆封"
         scope.launch { squeeze.animateTo(0.9f, tween(110)); squeeze.animateTo(1f, LivingMotion.Release) }
     }
     Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp).width(268.dp).height(176.dp).envelope(18.dp)) {
@@ -149,7 +149,7 @@ private fun ColumnScope.SealedLetter(letter: Letter, now: Long, latitude: Double
         Box(
             Modifier.align(Alignment.TopCenter).offset(y = 66.dp)
                 .graphicsLayer { scaleX = squeeze.value; scaleY = squeeze.value; translationY = 40.dp.toPx() * broken(); alpha = 1f - broken() }
-                .glassClickable(32.dp, onClick = ::press).semantics { role = Role.Button; contentDescription = if (isDue) "拆开" else "火漆" },
+                .glassClickable(32.dp, onClick = ::press).semantics { role = Role.Button; contentDescription = if (isDue) "拆封" else "火漆" },
         ) { Wax(sealOf(letter.isDiary), size = 64.dp) }
     }
     PageTitle(title, Modifier.fillMaxWidth().padding(top = 18.dp), TextAlign.Center)
@@ -157,12 +157,12 @@ private fun ColumnScope.SealedLetter(letter: Letter, now: Long, latitude: Double
     if (letter.sealedUntil == null) return
     // That it is sealed one sees; only what somebody wrote on it is worth a line.
     val written = letter.hint?.takeUnless { "已封存" in it }
-    val hint = tooSoon ?: written ?: "到那天才拆得开，谁都不能提前。"
+    val hint = tooSoon ?: written ?: "封存后无法提前拆封"
     if (!isDue) Words(
         hint, Modifier.fillMaxWidth().padding(PaneSide, 0.dp).semantics { liveRegion = LiveRegionMode.Polite },
         type.body.withNumerals().copy(textAlign = TextAlign.Center), glassColors.ink2,
     )
-    if (isDue) LivingGlassButton("拆开", open, Modifier.align(Alignment.CenterHorizontally).padding(top = 14.dp), GlassButtonStyle.SOLID, enabled = !isAsking)
+    if (isDue) LivingGlassButton("拆封", open, Modifier.align(Alignment.CenterHorizontally).padding(top = 14.dp), GlassButtonStyle.SOLID, enabled = !isAsking)
     else if (until != null) YearOfLight(today, latitude, ChronoUnit.DAYS.between(today, dayOf(until)).toInt().coerceIn(1, YearAhead), Modifier.padding(PaneSide, 22.dp, PaneSide, 0.dp))
 }
 
@@ -193,7 +193,7 @@ internal fun WriteLetter(letters: List<Letter>, now: Long, vm: KinViewModel, fro
     val known by rememberUpdatedState(letters)
     val date = today.plusDays(ahead.toLong())
     fun leave() {
-        if (stage == Sealing.WRITING && BegunLetter.words.isNotBlank()) notices.show("还没封上，先放在这儿，回来接着写")
+        if (stage == Sealing.WRITING && BegunLetter.words.isNotBlank()) notices.show("草稿已保存")
         close()
     }
     fun seal() {
@@ -210,7 +210,7 @@ internal fun WriteLetter(letters: List<Letter>, now: Long, vm: KinViewModel, fro
             onSealed(withTimeoutOrNull(2_000) { snapshotFlow { known.firstOrNull { it.ref !in before } }.first { it != null } })
         }
     }
-    GlassSheet("写给以后", ::leave, from = from) {
+    GlassSheet("写时光信", ::leave, from = from) {
         val isReduced = LocalReducedMotion.current
         AnimatedContent(
             stage,
@@ -225,7 +225,7 @@ internal fun WriteLetter(letters: List<Letter>, now: Long, vm: KinViewModel, fro
                     LetterPaper(sent ?: BegunLetter.words, { BegunLetter.words = it }, isTaken)
                     WhenToOpen(today, ahead, named.firstOrNull { it.ahead == ahead }?.name, latitude(vm), isTaken, { ahead = it }, ::seal, named)
                 }
-                Sealing.FOLDED -> FoldedLetter("${Words.sayDate(date)}拆")
+                Sealing.FOLDED -> FoldedLetter("${Words.sayDate(date)}拆封")
             }
         }
     }
@@ -238,7 +238,7 @@ private fun LetterPaper(words: String, write: (String) -> Unit, isDone: Boolean)
     val style = type.voiceM.copy(fontSize = 18.sp, color = colors.ink).onLines(ReadingLine)
     BasicTextField(
         words, write,
-        Modifier.fillMaxWidth().ruled(colors, style).heightIn(min = 224.dp).semantics { contentDescription = "信的内容" },
+        Modifier.fillMaxWidth().ruled(colors, style).heightIn(min = 224.dp).semantics { contentDescription = "时光信正文" },
         enabled = !isDone, textStyle = style, cursorBrush = SolidColor(colors.lum), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         decorationBox = { input ->
             Box {
@@ -257,9 +257,9 @@ private fun WhenToOpen(
     val menus = LocalMenus.current
     val date = Words.sayDate(today.plusDays(ahead.toLong()))
     val far = listOfNotNull(name, if (ahead == 1) "明天" else "还有 $ahead 天").joinToString("，")
-    var hint by remember { mutableStateOf("按住封上") }
-    LaunchedEffect(isTaken) { hint = if (isTaken) "封上了" else "按住封上" }
-    fun menu() = menus.open("哪天拆") {
+    var hint by remember { mutableStateOf("长按封存") }
+    LaunchedEffect(isTaken) { hint = if (isTaken) "已封存" else "长按封存" }
+    fun menu() = menus.open("拆封日期") {
         (listOf(7 to "一周后", 30 to "一个月后") + named.map { it.ahead to it.name }).sortedBy { it.first }.map { (days, label) ->
             MenuItem(label, detail = Words.sayDate(today.plusDays(days.toLong())), isChosen = days == ahead) { choose(days) }
         }
@@ -278,7 +278,7 @@ private fun WhenToOpen(
             YearOfLight(today, latitude, ahead, named = named, says = "$date，$far", onChange = if (isTaken) null else choose)
         }
         Column(Modifier.width(92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            WaxKey(sealOf(false), isTaken, { BegunLetter.words.isNotBlank().also { if (!it) hint = "先写点什么" } }, { hint = if (it) "别松手" else "按住封上" }, seal)
+            WaxKey(sealOf(false), isTaken, { BegunLetter.words.isNotBlank().also { if (!it) hint = "请输入正文" } }, { hint = if (it) "继续按住" else "长按封存" }, seal)
             Words(hint, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, type.small.copy(textAlign = TextAlign.Center), colors.ink2, 1)
         }
     }

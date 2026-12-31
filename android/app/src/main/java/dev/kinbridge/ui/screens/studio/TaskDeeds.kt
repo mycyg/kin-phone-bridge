@@ -49,7 +49,7 @@ internal class TaskDeeds(private val vm: KinViewModel, private val notices: Toas
     fun rename(task: WorkTask, name: String) {
         val before = task.title
         vm.tasks.rename(known(task) ?: return, name) ?: return
-        notices.offer("改好了") { known(task)?.let { vm.tasks.rename(it, before) } }
+        notices.offer("已重命名") { known(task)?.let { vm.tasks.rename(it, before) } }
     }
 
     /** They may need a while to put down what they hold. Once they have, one word sets them going again. */
@@ -61,13 +61,13 @@ internal class TaskDeeds(private val vm: KinViewModel, private val notices: Toas
             delay(3_600)
             withTimeoutOrNull(30_000) { vm.state.first { known(task)?.running != true } }
             if (known(task)?.state != TaskState.STOPPED || task.confidential) return@launch
-            notices.offer("停下了，做到的都留着", "接着做") { known(task)?.let { vm.tasks.tell(it, "接着做") } }
+            notices.offer("任务已停止，已保留现有结果", "继续执行") { known(task)?.let { vm.tasks.tell(it, "继续执行") } }
         })?.cancel()
     }
 
     fun putAway(task: WorkTask, away: Boolean = true) {
         vm.tasks.putAway(known(task) ?: return, away)
-        notices.offer(if (away) "收起来了" else "拿出来了") { known(task)?.let { vm.tasks.putAway(it, !away) } }
+        notices.offer(if (away) "已归档" else "已取消归档") { known(task)?.let { vm.tasks.putAway(it, !away) } }
     }
 
     fun setTier(task: WorkTask, seat: Seat, tier: Tier) {
@@ -82,30 +82,30 @@ internal class TaskDeeds(private val vm: KinViewModel, private val notices: Toas
     }
 
     fun forgetRules(task: WorkTask) {
-        sayOnce(vm.tasks.clearRules(known(task) ?: return), { known(task)?.rules?.isEmpty() == true }) { notices.show("收回了，下次再碰到会先问你") }
+        sayOnce(vm.tasks.clearRules(known(task) ?: return), { known(task)?.rules?.isEmpty() == true }) { notices.show("已撤销，下次执行前需审批") }
     }
 
     /** The lines for [task]. What only the room can do comes first, as [more]; put away, the room closes by [onAway]. */
     fun of(task: WorkTask, more: List<MenuItem> = emptyList(), onAway: () -> Unit = {}): List<MenuItem> = buildList {
         addAll(more)
         if (!task.away && !task.confidential && task.state in setOf(dev.kinbridge.ui.TaskState.STOPPED, dev.kinbridge.ui.TaskState.CUT_OFF))
-            add(MenuItem("接着做", GlassIcons.Refresh) { vm.resumeWork(task) })
+            add(MenuItem("继续执行", GlassIcons.Refresh) { vm.resumeWork(task) })
         val hasMore = more.isNotEmpty()
-        if (!task.confidential) add(MenuItem("改名", GlassIcons.Pencil, opensGroup = hasMore) { renaming = task.ref })
-        if (task.away) add(MenuItem("拿出来", GlassIcons.Undo, "回到列表里") { putAway(task, false) })
-        else if (!task.running) add(MenuItem("收起来", GlassIcons.Away, "还在列表最下面") { putAway(task); onAway() })
-        if (task.running) add(MenuItem("停下", GlassIcons.Stop, "做到的都留着", isDanger = true) { stop(task) })
+        if (!task.confidential) add(MenuItem("重命名", GlassIcons.Pencil, opensGroup = hasMore) { renaming = task.ref })
+        if (task.away) add(MenuItem("取消归档", GlassIcons.Undo) { putAway(task, false) })
+        else if (!task.running) add(MenuItem("归档", GlassIcons.Away) { putAway(task); onAway() })
+        if (task.running) add(MenuItem("停止任务", GlassIcons.Stop, isDanger = true) { stop(task) })
     }
 
     /** The lines for the whole page. */
-    fun ofTheStudio(isWatching: Boolean): List<MenuItem> = listOf(watch(isWatching), MenuItem("再看一眼", GlassIcons.Refresh) { refresh() })
+    fun ofTheStudio(isWatching: Boolean): List<MenuItem> = listOf(watch(isWatching), MenuItem("刷新", GlassIcons.Refresh) { refresh() })
 
-    fun watch(isWatching: Boolean) = MenuItem("盯着，有事就告诉我", GlassIcons.Bell, isChosen = isWatching) {
+    fun watch(isWatching: Boolean) = MenuItem("任务提醒", GlassIcons.Bell, isChosen = isWatching) {
         vm.watchTask(!isWatching)
         vm.viewModelScope.launch {
             val isDone = withTimeoutOrNull(3_000) { vm.state.first { it.studio.watchServiceActive != isWatching } } != null
-            if (isDone && !isWatching && !mayNotify()) notices.offer("通知关着，叫不到你", "去打开") { vm.openHouse(HousePage.PHONE) }
-            else notices.show(if (!isDone) "没成，再试一次" else if (isWatching) "不盯着了" else "好，有事就告诉你")
+            if (isDone && !isWatching && !mayNotify()) notices.offer("请先开启通知权限", "前往设置") { vm.openHouse(HousePage.PHONE) }
+            else notices.show(if (!isDone) "操作失败，请重试" else if (isWatching) "已关闭任务提醒" else "已开启任务提醒")
         }
     }
 }

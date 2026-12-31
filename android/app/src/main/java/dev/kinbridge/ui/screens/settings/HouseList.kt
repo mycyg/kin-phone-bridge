@@ -61,7 +61,7 @@ internal fun HouseList(
     PageBody(gap = 0.dp) {
         Column(Modifier.fillMaxWidth().focusProperties { canFocus = isAwake }) {
             Words("设置", Modifier.padding(start = 8.dp, top = 4.dp, bottom = 12.dp).arrives(0).semantics { heading() }, type.title1.onLight(), lines = 1)
-            SearchField(asked, "找一项设置", { asked = it }, Modifier.arrives(1))
+            SearchField(asked, "搜索设置", { asked = it }, Modifier.arrives(1))
             if (asked.isBlank()) {
                 HouseGroup.entries.forEachIndexed { index, group ->
                     Group(group.label, Modifier.arrives(index + 2)) {
@@ -71,14 +71,14 @@ internal fun HouseList(
                         }
                     }
                 }
-                Group("另外", Modifier.arrives(6)) { Companion(standings[HousePage.COMPANION], isCompanionOn, setCompanion) { open(HousePage.COMPANION) } }
+                Group("其他", Modifier.arrives(6)) { Companion(standings[HousePage.COMPANION], isCompanionOn, setCompanion) { open(HousePage.COMPANION) } }
             } else {
                 val asksForSwitch = asksForCompanion(asked)
                 Finds(asked, isEmpty = !asksForSwitch) {
                     focus.clearFocus()
                     find(it)
                 }
-                if (asksForSwitch) Group("另外") { Companion(standings[HousePage.COMPANION], isCompanionOn, setCompanion) { open(HousePage.COMPANION) } }
+                if (asksForSwitch) Group("其他") { Companion(standings[HousePage.COMPANION], isCompanionOn, setCompanion) { open(HousePage.COMPANION) } }
             }
         }
     }
@@ -121,14 +121,14 @@ private fun ColumnScope.Companion(standing: Standing?, isOn: Boolean, onChange: 
             Hair(Modifier.padding(horizontal = 8.dp))
         }
     }
-    SwitchLine(if (isOn) "开着陪伴设备" else "陪伴设备", isOn, onChange, Modifier.padding(horizontal = 8.dp))
+    SwitchLine("陪伴设备", isOn, onChange, Modifier.padding(horizontal = 8.dp))
 }
 
 @Composable
 private fun Finds(asked: String, isEmpty: Boolean, open: (Find) -> Unit) {
     val found = remember(asked) { findsFor(asked) }
     if (found.isEmpty()) {
-        if (isEmpty) Empty("没有叫这个名字的设置。", Modifier.padding(top = 26.dp))
+        if (isEmpty) Empty("未找到相关设置", Modifier.padding(top = 26.dp))
         return
     }
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {

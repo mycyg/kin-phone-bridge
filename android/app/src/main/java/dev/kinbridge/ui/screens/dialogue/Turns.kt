@@ -197,7 +197,7 @@ private fun Turn(
                 .leansUnderAFinger(isMine)
                 .keptLight(glow, isMine) { kept.value }
                 .holdsMenu(name) { deeds.menuOf(row) }
-                .then(if (at == null) Modifier else Modifier.clickable(null, null, onClickLabel = "看是几点说的") { isTold = !isTold })
+                .then(if (at == null) Modifier else Modifier.clickable(null, null, onClickLabel = "查看发送时间") { isTold = !isTold })
                 .semantics(mergeDescendants = false) { contentDescription = if (isKept) "$name，记着" else name },
             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start, content = content,
         )
@@ -223,8 +223,8 @@ internal fun MyTurn(row: TalkRow.Mine, isNew: Boolean, isKept: Boolean, flight: 
     val flies = remember { isNew && flight.isFor(row.key, row.words) }
     val isLost = row.way == Way.LOST
     Turn(row, isNew, showsItself = !flies, isKept, deeds, foot = {
-        Foot(isLost) { FootKey("没送到，再试一次", LivingGlassTheme.colors.warn) { deeds.again(row) } }
-        Foot(row.way == Way.ON_ITS_WAY) { FootWords("还在路上") }
+        Foot(isLost) { FootKey("发送失败，请重试", LivingGlassTheme.colors.warn) { deeds.again(row) } }
+        Foot(row.way == Way.ON_ITS_WAY) { FootWords("发送中") }
     }) {
         row.carried?.let { Plate(it.origin, it.label) }
         Bubble(
@@ -329,10 +329,10 @@ internal fun HerTurn(row: TalkRow.Hers, isNew: Boolean, isWatched: Boolean, side
     val words = if (row.isLive) last[0] else row.words
     val asks = rememberPulse(side.isAsked)
     Turn(row, isNew, showsItself = words.isNotEmpty(), side.isKept, deeds, foot = {
-        Foot(row.isBroken && !isWriting) { FootKey("断在这儿了，把后面的取回来", LivingGlassTheme.colors.warn) { deeds.fetchRest() } }
+        Foot(row.isBroken && !isWriting) { FootKey("回复中断，继续加载", LivingGlassTheme.colors.warn) { deeds.fetchRest() } }
         Foot(side.isCut && !row.isBroken && !isWriting) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FootWords("停在这儿了")
+                FootWords("已停止")
                 FootKey("接着说", LivingGlassTheme.colors.accent) { deeds.goOn() }
             }
         }

@@ -66,12 +66,12 @@ internal fun SearchField(
     ) {
         GlassIcon(GlassIcons.Search, colors.ink2, 18.dp)
         BasicTextField(
-            value, edit, Modifier.weight(1f).padding(horizontal = 9.dp, vertical = 12.dp).onGloballyPositioned(onPlaced).semantics { contentDescription = "想找哪件事" },
+            value, edit, Modifier.weight(1f).padding(horizontal = 9.dp, vertical = 12.dp).onGloballyPositioned(onPlaced).semantics { contentDescription = "搜索记忆" },
             singleLine = true, textStyle = style.copy(color = if (isLanding) colors.ink.copy(alpha = 0f) else colors.ink), cursorBrush = SolidColor(colors.lum),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { look() },
             decorationBox = { input ->
                 Box {
-                    if (value.text.isEmpty()) Words("想找哪件事", style = style, color = colors.ink3, lines = 1)
+                    if (value.text.isEmpty()) Words("搜索记忆", style = style, color = colors.ink3, lines = 1)
                     input()
                 }
             },

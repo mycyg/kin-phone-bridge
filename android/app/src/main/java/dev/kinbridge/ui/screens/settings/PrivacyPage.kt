@@ -37,11 +37,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val intervals = listOf(15L to "一刻钟", 30L to "半小时", 60L to "一小时")
+private val intervals = listOf(15L to "15 分钟", 30L to "30 分钟", 60L to "1 小时")
 
 /** 每半小时, for the list of settings and for the page itself. */
 internal fun saysHowOften(s: SettingsState): String =
-    if (!s.telemetryEnabled) "什么都不说" else "每${intervals.minBy { abs(it.first - s.telemetryIntervalMin) }.second}说一次"
+    if (!s.telemetryEnabled) "已关闭" else "每${intervals.minBy { abs(it.first - s.telemetryIntervalMin) }.second}同步一次"
 
 /** 手机上的隐私: what the phone tells her, how often, and what never leaves it. */
 @Composable
@@ -54,36 +54,37 @@ internal fun PrivacyPage(s: SettingsState, vm: KinViewModel, back: () -> Unit) {
     fun save(change: SettingsState.() -> SettingsState) = vm.saveSettings(vm.state.value.settings.change())
 
     HousePane(HousePage.PRIVACY.label, back) {
-        SwitchLine("告诉她手机的近况", s.telemetryEnabled, { save { copy(telemetryEnabled = it) } }, Modifier.foundAs(Find.TOLD), note = saysHowOften(s) + "。")
+        SwitchLine("同步手机状态", s.telemetryEnabled, { save { copy(telemetryEnabled = it) } }, Modifier.foundAs(Find.TOLD))
         Unfolds(s.telemetryEnabled) {
+            GroupName("同步频率")
             LivingGlassSegmented(
                 intervals.map { it.second }, intervals.indexOfFirst { it.first == s.telemetryIntervalMin }.coerceAtLeast(0),
                 { save { copy(telemetryIntervalMin = intervals[it].first) } }, Modifier.padding(bottom = 14.dp),
             )
         }
         Part {
-            GroupName("她会知道")
+            GroupName("同步内容")
             WherePart(s, Modifier.foundAs(Find.PLACE_TOLD)) { mode -> save { copy(locationMode = mode) } }
             Hair()
             AppsPart(s, apps, Modifier.foundAs(Find.APPS_TOLD)) { isPicking = true }
             val recommended = dev.kinbridge.data.AppPrefs.DEFAULT_PRIVACY_BLACKLIST
             if (!s.blacklist.containsAll(recommended)) {
-                DoorLine("补齐隐私名单", { save { copy(blacklist = (blacklist + recommended).toImmutableSet()) } },
-                    note = "加上银行、支付和密码应用")
+                DoorLine("补全隐私应用名单", { save { copy(blacklist = (blacklist + recommended).toImmutableSet()) } },
+                    note = "包含银行、支付和密码管理应用")
             }
             Hair()
-            Line("电量和屏幕", note = "还有响铃、网络、耳机和机型，每次都带上")
+            Line("设备状态", note = "每次同步电量、屏幕、响铃、网络、耳机和机型")
         }
         Hair()
         TellNow(container, s.telemetryEnabled, Modifier.padding(top = 6.dp))
         Hair()
-        DoorLine("看看到底发了什么", { isLooking = true }, Modifier.foundAs(Find.SENT))
+        DoorLine("查看上报内容", { isLooking = true }, Modifier.foundAs(Find.SENT))
         Part {
-            GroupName("不出这台手机")
-            SwitchLine("锁屏上不写内容", s.lockscreenRedactProactive, { save { copy(lockscreenRedactProactive = it) } }, Modifier.foundAs(Find.LOCKED), note = "她找你时，只说有消息")
+            GroupName("本机隐私")
+            SwitchLine("锁屏隐藏消息内容", s.lockscreenRedactProactive, { save { copy(lockscreenRedactProactive = it) } }, Modifier.foundAs(Find.LOCKED), note = "锁屏时仅提示有新消息")
             if (s.companionFeatureEnabled) {
                 Hair()
-                SwitchLine("陪伴时听手表的心率", s.watchLiveHr, { save { copy(watchLiveHr = it) } }, note = "SOSEXY 啵啵贝 Pro 和 VIOTEC V217 洛蒂 可配合 Xiaomi Watch S5，下次开始陪伴时生效")
+                SwitchLine("陪伴模式手表心率", s.watchLiveHr, { save { copy(watchLiveHr = it) } }, note = "SOSEXY 啵啵贝 Pro 和 VIOTEC V217 洛蒂 可配合 Xiaomi Watch S5，下次开始陪伴时生效")
             }
         }
     }
@@ -115,17 +116,17 @@ private fun WherePart(s: SettingsState, modifier: Modifier, choose: (LocationMod
     }
     Column(modifier) {
         SwitchLine(
-            "在哪里", isOn, { turn(if (it) LocationMode.COARSE else LocationMode.OFF) },
+            "位置共享", isOn, { turn(if (it) LocationMode.COARSE else LocationMode.OFF) },
             note = when (s.locationMode) {
                 LocationMode.OFF -> null
-                LocationMode.COARSE -> "只说个大概，不为它开定位"
-                LocationMode.FINE -> "说得准，会多费一点电"
+                LocationMode.COARSE -> "仅共享大致位置"
+                LocationMode.FINE -> "精确定位会增加耗电量"
             },
         )
         Unfolds(isOn) {
-            LivingGlassSegmented(listOf("大概", "准确"), if (s.locationMode == LocationMode.FINE) 1 else 0, { turn(if (it == 1) LocationMode.FINE else LocationMode.COARSE) })
-            if (!isAllowed) Line("手机还没答应", note = "在那之前她看不到你在哪里") { LivingGlassButton("去允许", { ask(if (s.locationMode == LocationMode.FINE) Leave.WHERE_EXACTLY else Leave.WHERE) }) }
-            else if (given?.locationBackground != true) Line("Kin 没开着的时候也算", note = "要在系统里选「始终允许」，不选也行") { LivingGlassButton("去打开", { ask(Leave.WHERE_ALWAYS) }) }
+            LivingGlassSegmented(listOf("粗略定位", "精确定位"), if (s.locationMode == LocationMode.FINE) 1 else 0, { turn(if (it == 1) LocationMode.FINE else LocationMode.COARSE) })
+            if (!isAllowed) Line("未授予定位权限") { LivingGlassButton("授权", { ask(if (s.locationMode == LocationMode.FINE) Leave.WHERE_EXACTLY else Leave.WHERE) }) }
+            else if (given?.locationBackground != true) Line("后台定位", note = "在系统设置中选择「始终允许」后，Kin 才能在后台获取位置") { LivingGlassButton("前往设置", { ask(Leave.WHERE_ALWAYS) }) }
         }
     }
 }
@@ -136,11 +137,11 @@ private fun AppsPart(s: SettingsState, apps: List<PhoneApp>?, modifier: Modifier
     val isOn = s.permissions?.usageAccess == true
     Column(modifier) {
         // The phone itself keeps this switch; here it only leads there.
-        SwitchLine("用了哪些应用", isOn, { OemIntents.openUsageAccessSettings(context) }, note = if (isOn) "只有名字和用了多久" else "这一项要到系统里打开")
+        SwitchLine("应用使用统计", isOn, { OemIntents.openUsageAccessSettings(context) }, note = if (isOn) "仅同步应用名称和使用时长" else "需在系统设置中授权")
         Hair()
         // Always within reach: one wants to leave some out before letting her look at all.
         val out = apps?.count { it.id in s.blacklist } ?: 0
-        DoorLine("不算进去的应用", pick, note = "银行和存密码的，一开始就不算", value = if (out > 0) Words.howMany(out, "个") else null)
+        DoorLine("排除应用列表", pick, value = if (out > 0) Words.howMany(out, "个") else null)
     }
 }
 
@@ -172,26 +173,26 @@ private fun TellNow(container: AppContainer, isRegular: Boolean, modifier: Modif
                 result = container.bridgeClient.uploadPhoneTelemetry(sent).fold({
                     last = System.currentTimeMillis()
                     prefs.lastTelemetrySyncMs = last
-                    "她知道了，电量 ${sent.device.batteryPct}%。".also { prefs.lastTelemetryResult = it }
+                    "已同步，电量 ${sent.device.batteryPct}%".also { prefs.lastTelemetryResult = it }
                 }, { Words.sayError(it, Words.Doing.SEND) + "。" })
             } catch (gone: CancellationException) {
                 throw gone
             } catch (_: Exception) {
-                result = "没读到手机的近况，再试一次。"
+                result = "读取手机状态失败，请重试"
             } finally {
                 isOnItsWay = false
             }
         }
     }
     val said = when {
-        isOnItsWay -> "正在告诉她"
+        isOnItsWay -> "正在同步"
         result != null -> result
-        !prefs.isConfigured() -> "先填好怎么连上她"
-        missed != null -> "上一次没送到，$missed"
-        last > 0L -> "${Words.sayAgo(last, now)}说过一次"
-        else -> "只说这一次".takeUnless { isRegular }
+        !prefs.isConfigured() -> "请先配置中继连接"
+        missed != null -> "上次同步失败，$missed"
+        last > 0L -> "${Words.sayAgo(last, now)}同步"
+        else -> "仅同步本次".takeUnless { isRegular }
     }
-    Line("现在就同步", modifier, note = said) {
-        LivingGlassButton(if (isOnItsWay) "在路上" else "同步", ::tell, enabled = prefs.isConfigured() && !isOnItsWay)
+    Line("立即同步", modifier, note = said) {
+        LivingGlassButton(if (isOnItsWay) "同步中" else "同步", ::tell, enabled = prefs.isConfigured() && !isOnItsWay)
     }
 }

@@ -73,8 +73,8 @@ internal fun PickHour(
         else Wheel(60 / MinuteStep, minute, "分", { (it * MinuteStep).twoDigits() }) { minute = it }
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.End), Alignment.CenterVertically) {
-        if (free) LivingGlassButton("不定几点", { onPick(null); close() }, style = GlassButtonStyle.BARE)
-        LivingGlassButton("就这时候", { onPick(LocalTime.of(hour, minute * MinuteStep)); close() })
+        if (free) LivingGlassButton("不指定时间", { onPick(null); close() }, style = GlassButtonStyle.BARE)
+        LivingGlassButton("确定", { onPick(LocalTime.of(hour, minute * MinuteStep)); close() })
     }
 }
 

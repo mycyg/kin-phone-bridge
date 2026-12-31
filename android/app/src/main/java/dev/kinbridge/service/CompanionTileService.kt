@@ -38,7 +38,7 @@ class CompanionTileService : TileService() {
         tile.subtitle = when {
             !enabled -> if (state.running) "点击停止" else "未启用"
             !state.running -> "点击开启"
-            state.ble.connected -> "蓝牙已连"
+            state.ble.connected -> "蓝牙已连接"
             else -> "重连中..."
         }
         tile.updateTile()

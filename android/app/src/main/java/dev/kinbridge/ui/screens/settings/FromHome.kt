@@ -48,8 +48,8 @@ internal fun <T : Any> FromHome(what: T?, link: LinkState, isSetUp: Boolean, set
         isLate = true
     }
     when {
-        !isSetUp -> Empty("还不知道怎么连上她。", action = "去填好", onAction = setUp)
-        link != LinkState.ONLINE && isLate -> Empty(if (link == LinkState.VPS_UNREACHABLE) "没找到她，过一会儿再来看。" else link.label.substringBefore("，") + "，等连上再看。")
+        !isSetUp -> Empty("尚未配置中继连接", action = "前往配置", onAction = setUp)
+        link != LinkState.ONLINE && isLate -> Empty(if (link == LinkState.VPS_UNREACHABLE) "连接失败，请稍后重试" else link.label.substringBefore("，") + "，请在连接恢复后重试")
         isLate -> Again({
             asked++
             again()

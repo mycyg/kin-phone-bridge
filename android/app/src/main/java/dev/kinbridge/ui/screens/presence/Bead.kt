@@ -94,7 +94,7 @@ private fun Face(words: BeadWords, side: Dp, onTalk: () -> Unit, onSpeak: () -> 
                     stateDescription = listOfNotNull(words.date, time, words.line).joinToString("，")
                     onClick("和她说话") { onTalk(); true }
                     onLongClick("用语音") { onSpeak(); true }
-                    if (onSky != null) customActions = listOf(CustomAccessibilityAction("看看天色") { onSky(); true })
+                    if (onSky != null) customActions = listOf(CustomAccessibilityAction("查看天气") { onSky(); true })
                 },
         )
         Column(Modifier.clearAndSetSemantics { }, horizontalAlignment = Alignment.CenterHorizontally) {

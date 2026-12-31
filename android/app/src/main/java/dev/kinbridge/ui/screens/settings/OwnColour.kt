@@ -39,34 +39,33 @@ import dev.kinbridge.ui.theme.toComposeColor
 internal fun OwnColour(colour: ColourConfig, s: SettingsState, onDrop: (ColourConfig) -> Unit, onTry: (ColourConfig) -> Unit, onKeep: (ColourConfig) -> Unit) {
     val chosen = swatchOf(colour)
     Moment(
-        "十二颗玻璃珠，每处景三颗", colourName(colour),
-        chosen?.let { "${YearSeason.entries.first { year -> year.season == it.season }.scene.labelZh}里来的" } ?: "自己调的",
+        "场景配色", colourName(colour),
+        chosen?.let { "${YearSeason.entries.first { year -> year.season == it.season }.scene.labelZh}配色" } ?: "自定义",
     )
     Twelve(chosen, colour, Modifier.padding(top = 14.dp), onDrop, onKeep)
     Column(Modifier.padding(top = 16.dp).foundAs(Find.TINT), Arrangement.spacedBy(8.dp)) {
         val hues = rememberRibbon(colour.vivid, s.sceneId.season, stops = 37) { lightAndShade(colour.copy(hue = it * 360.0), s).first }
         ColourStrip(
-            "颜色", colour.hue.toFloat(), 0f..360f, hueName(colour.hue), hues,
+            "主色相", colour.hue.toFloat(), 0f..360f, hueName(colour.hue), hues,
             onLive = { onTry(colour.copy(hue = it.toInt() % 360.0)) }, onDone = { onKeep(colour.copy(hue = it.toInt() % 360.0)) },
         )
         val vivid = rememberRibbon(colour.hue, s.sceneId.season, stops = 13) { lightAndShade(colour.copy(vivid = it * 100.0), s).first }
         ColourStrip(
-            "鲜艳", colour.vivid.toFloat(), 0f..100f, vividWord(colour.vivid), vivid,
+            "饱和度", colour.vivid.toFloat(), 0f..100f, vividWord(colour.vivid), vivid,
             onLive = { onTry(colour.copy(vivid = it.toInt().toDouble())) }, onDone = { onKeep(colour.copy(vivid = it.toInt().toDouble())) },
         )
         val shades = rememberRibbon(colour.vivid, s.sceneId.season, stops = 37) { lightAndShade(colour.copy(second = SecondColour.OWN, hue2 = it * 360.0), s).second }
         val followsSky = colour.second == SecondColour.SKY
         ColourStrip(
-            "影子里", OklchColorMath.shadeOf(colour).toFloat(), 0f..360f, if (followsSky) "跟着天色" else hueName(colour.hue2), shades,
+            "暗部辅助色", OklchColorMath.shadeOf(colour).toFloat(), 0f..360f, if (followsSky) "跟随天色" else hueName(colour.hue2), shades,
             onLive = { onTry(colour.copy(second = SecondColour.OWN, hue2 = it.toInt() % 360.0)) },
             onDone = { onKeep(colour.copy(second = SecondColour.OWN, hue2 = it.toInt() % 360.0)) },
-            after = { Arrives(!followsSky) { LivingGlassButton("跟着天色", { onKeep(colour.copy(second = SecondColour.SKY)) }, style = GlassButtonStyle.BARE) } },
+            after = { Arrives(!followsSky) { LivingGlassButton("跟随天色", { onKeep(colour.copy(second = SecondColour.SKY)) }, style = GlassButtonStyle.BARE) } },
         )
     }
     Hair(Modifier.padding(top = 14.dp))
-    SwitchLine("夜里暗一点", colour.light, { onKeep(colour.copy(light = it)) })
+    SwitchLine("夜间自动变暗", colour.light, { onKeep(colour.copy(light = it)) })
     Hair()
-    Note("明暗由她照看，字一直看得清。", Modifier.padding(top = 14.dp))
 }
 
 @Composable
@@ -95,7 +94,7 @@ private fun GlassDrop(swatch: SwatchSpec, isChosen: Boolean, onChoose: () -> Uni
     Box(
         Modifier
             .size(66.dp, 64.dp)
-            .holdsMenu(swatch.label) { listOf(MenuItem("用这个颜色", act = onChoose), MenuItem("只用在影子里", act = onShade)) }
+            .holdsMenu(swatch.label) { listOf(MenuItem("应用颜色", act = onChoose), MenuItem("设为暗部辅助色", act = onShade)) }
             .selectable(isChosen, interactionSource = null, indication = remember(colors.lum) { GlassIndication(colors.lum, 32.dp) }, role = Role.RadioButton) {
                 haptics.tick()
                 onChoose()

@@ -35,6 +35,32 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
+private val whisperFence = Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE)
+private val whisperField = Regex(""""(?:private_note|action|bubbles)"\s*:""")
+
+// ReplyStream supplies the cumulative text. A fence or a JSON key may span several deltas.
+internal fun unwrapWhisperReply(text: String, final: Boolean): String {
+    val start = text.trimStart()
+    if (start.isEmpty()) return text
+    if (!start.startsWith('{') && !start.startsWith("```") && !"```".startsWith(start)) return text
+    if (!final) return ""
+
+    val body = start.replaceFirst(whisperFence, "").trimEnd().removeSuffix("```").trim()
+    if (!body.startsWith('{')) return text
+    val reply = try {
+        Json.parseToJsonElement(body) as? JsonObject
+    } catch (_: IllegalArgumentException) {
+        // A truncated reply can already contain a complete private note.
+        return if (whisperField.containsMatchIn(body)) "" else text
+    } ?: return text
+    if ("private_note" !in reply && !("action" in reply && "bubbles" in reply)) return text
+    val bubbles = reply["bubbles"] as? JsonArray ?: return ""
+    return bubbles.mapNotNull { bubble ->
+        val value = (bubble as? JsonObject)?.get("text") as? JsonPrimitive
+        value?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+    }.joinToString("\n\n")
+}
+
 class KinViewModel(application: Application) : AndroidViewModel(application) {
     private val app = KinBridgeApp.from(application)
     private val container = app.container
@@ -104,7 +130,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         desk.later(Deed(cycle.about, DayRequests.unlogCycle(cycle.ref.raw, day),
             months.map { DayRequests.month(it, desk.zone) }) { state ->
             state.copy(days = state.days.asMeant(setOf(Struck.nameOf(cycle.ref, day))))
-        }, "去掉了")
+        }, "已移除")
     }
     val shelf = ShelfActions(desk)
     val memories = MemoryActions(desk)
@@ -643,11 +669,11 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             val reply = ReplyStream()
             try {
                 relay.streamNdjson(ask.route, ask.body.toString(), ephemeral = true).firstOrNull { line ->
-                    val wire = reply.accept(line)
+                    val wire = unwrapWhisperReply(reply.accept(line), final = false)
                     dialogue { copy(shutterStreaming = displayText(wire, emptyMap())) }
                     reply.completed
                 }
-                val wire = reply.finish()
+                val wire = unwrapWhisperReply(reply.finish(), final = true)
                 val keys = KIN_REF_REGEX.findAll(wire).map { it.value }.toList()
                 val values = networkResult { refs.resolveAll(keys) }.getOrDefault(emptyMap())
                 currentCoroutineContext().ensureActive()
@@ -939,10 +965,10 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
         val pin = config.str("tlsPinSha256", "pin", "tlsPin") ?: fingerprint.takeIf { url == address.trimEnd('/') }.orEmpty()
         val secret = config.str("code", "pairingCode")?.let {
             checkRelayChange(url)
-            networkResult { bridge.redeemPair(url, pin, it) }.getOrElse { throw Said("配对没成功，再看一眼地址和配对码") }
+            networkResult { bridge.redeemPair(url, pin, it) }.getOrElse { throw Said("配对失败，请检查地址和配对码") }
         } ?: config.str("token", "phoneToken").orEmpty()
         persistSettings(current.settings.copy(baseUrl = url, phoneToken = secret, tlsPin = pin), verify = true)
-        notices.emit("带进来了")
+        notices.emit("已导入")
     }
 
     fun previewColour(config: ColourConfig) = settings { copy(colourConfig = config) }
@@ -1017,7 +1043,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
             if (!value.companionFeatureEnabled) CompanionForegroundService.stop(app)
             CompanionTileService.setEnabled(app, value.companionFeatureEnabled)
         }
-        if (value.launcherSeason != old.launcherSeason) notices.tryEmit("图标换好了，桌面过一会儿就会跟上")
+        if (value.launcherSeason != old.launcherSeason) notices.tryEmit("图标已更新，桌面可能稍后刷新")
         if (relayChanged) {
             restartRoomPoll()
             if (prefs.isConfigured()) refresh()
@@ -1028,7 +1054,7 @@ class KinViewModel(application: Application) : AndroidViewModel(application) {
     fun testRelay() = runAction {
         val result = bridge.fetchAppStatus()
         result.onSuccess { monitor.updateFromAppStatus(it) }.onFailure { monitor.markVpsUnreachable() }
-        settings { copy(testResult = result.fold({ if (it.macOnline) "连上她了" else "连上了，家里的电脑歇着" }, { "没连上，再试一次" })) }
+        settings { copy(testResult = result.fold({ if (it.macOnline) "连接正常" else "中继连接正常，电脑离线" }, { "连接失败，请重试" })) }
     }
 
     fun saveWeather(config: JsonObject, onSaved: () -> Unit) = runAction(Doing.SAVE) {

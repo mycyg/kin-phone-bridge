@@ -151,7 +151,7 @@ private fun Reading(line: MoodLine, isOpen: Boolean, onTurn: () -> Unit) {
     val isReduced = LocalReducedMotion.current
     val press = if (because == null) Modifier else Modifier
         .glassClickable(LivingGlassDimens.RadiusBlock, onClick = onTurn)
-        .semantics { stateDescription = if (isOpen) "展开着" else "收着" }
+        .semantics { stateDescription = if (isOpen) "已展开" else "已收起" }
     Column {
         Box(press.fillMaxWidth().height(48.dp), Alignment.CenterStart) { TraceRow(line.name, line.value, usual = line.usual) }
         AnimatedVisibility(

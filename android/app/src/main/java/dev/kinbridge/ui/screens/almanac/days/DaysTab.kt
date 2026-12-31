@@ -124,8 +124,8 @@ internal fun DaysTab(state: KinUiState, vm: KinViewModel, astronomy: AstronomySn
             days.routines, days.recipients, now, zone, isKnown = hand.reading(YearMonth.from(day)) == Reading.THERE,
             begins = {
                 listOfNotNull(
-                    MenuItem("生理期", GlassIcons.Moon, "推算下次大概哪天来") { begins = true }.takeIf { days.cycles.none { it.isPeriod } },
-                    MenuItem("隔段时间的事", GlassIcons.Earlier, "定期复查、猫驱虫") { begins = false },
+                    MenuItem("生理期", GlassIcons.Moon) { begins = true }.takeIf { days.cycles.none { it.isPeriod } },
+                    MenuItem("周期事项", GlassIcons.Earlier) { begins = false },
                 )
             },
             hand, Modifier.arrives(4).comesIntoSight(hand, DayHand.RoutinesPlace),
@@ -140,7 +140,7 @@ internal fun DaysTab(state: KinUiState, vm: KinViewModel, astronomy: AstronomySn
 
     if (asksForHour && draft != null) {
         val from = draft.time ?: freeTime(draft.day, today, LocalTime.now(zone), emptyList())
-        PickHour("几点", from, { asksForHour = false }, free = draft.kind == DraftKind.DAILY) { hand.draft = hand.draft?.copy(time = it) }
+        PickHour("提醒时间", from, { asksForHour = false }, free = draft.kind == DraftKind.DAILY) { hand.draft = hand.draft?.copy(time = it) }
     }
     begins?.let { isPeriod -> NewCycle(isPeriod, today, { begins = null }) { change, last ->
         vm.days.addCycle(change, last) { hand.looksFor = vm.state.value.days.cycles.lastOrNull { it.name == change.name }?.ref }
@@ -152,7 +152,7 @@ private fun whoseWords(whom: Ref?, recipients: List<Recipient>): String? =
     whom?.takeUnless { it == You || it == Herself }?.let { ref -> recipients.find { it.ref == ref } }?.let { Words.beside("给", it.name) }
 
 private fun Draft.drop(day: LocalDate): TubeDrop? =
-    minute?.takeIf { this.day == day && kind != DraftKind.SPAN }?.let { TubeDrop(DraftDrop, it, text.ifBlank { "新的这件" }, DropKind.YOURS, early = early) }
+    minute?.takeIf { this.day == day && kind != DraftKind.SPAN }?.let { TubeDrop(DraftDrop, it, text.ifBlank { "新建日程" }, DropKind.YOURS, early = early) }
 
 /** Several days that are being named already have their ribbon. */
 private fun MonthNotes.with(draft: Draft?): MonthNotes {

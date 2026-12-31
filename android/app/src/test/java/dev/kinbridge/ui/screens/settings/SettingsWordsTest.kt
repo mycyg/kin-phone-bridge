@@ -56,9 +56,12 @@ class SettingsWordsTest {
             "自启动" to HousePage.PHONE, "电池" to HousePage.PHONE, "后台" to HousePage.PHONE, "通知" to HousePage.PHONE, "冻结" to HousePage.HEALTH,
         )
         for ((word, page) in before) assertTrue(word, findsFor(word).any { it.page == page })
+        assertEquals(Find.MISSING, findsFor("手机上的健康").first())
+        assertEquals(Find.SERVICE, findsFor("天气从哪儿来").first())
+        assertEquals(Find.CHARACTER, findsFor("写写她是谁").first())
         assertTrue(findsFor("  ").isEmpty())
         assertTrue(findsFor("没有这样的东西").isEmpty())
-        assertEquals("the name itself comes first", Find.GLASS, findsFor("玻璃").first { it.page == HousePage.COLOUR && it.label == "玻璃" })
+        assertEquals("the name itself comes first", Find.GLASS, findsFor("玻璃").first { it.page == HousePage.COLOUR && it.label == "玻璃材质" })
         assertTrue(findsFor("钟点", listOf(HousePage.COLOUR)).none { it.page == HousePage.PLACE })
         assertTrue("the switch at the end of the list has a name too", asksForCompanion("陪伴") && asksForCompanion("心率") && !asksForCompanion("天气") && !asksForCompanion(" "))
     }
@@ -84,18 +87,18 @@ class SettingsWordsTest {
             locationStatus = "available", location = LocationStateDto(31.23, 121.47, "coarse", "network", 1200, "上海市", "黄浦区", tz = "Asia/Shanghai", updatedAt = "2026-12-30T14:02:00+08:00"),
         )
         val told = tellsOf(sent, now).associate { it.about to it.lines.joinToString("") }
-        assertEquals("上海市，黄浦区。只说到一公里左右。今天 14:02的位置。", told["在哪里"]!!.replace(Regex("(今天 )\\d\\d:\\d\\d"), "$114:02"))
-        assertEquals("今天看了 3 小时屏幕，解锁 42 次。现在开着微信。最近两小时：微信 12 分钟。今天：微信 52 分钟，Kindle 2 小时。夜里看了 25 分钟。", told["用了哪些应用"])
-        assertEquals("电量 45%，正在充电。屏幕亮着，没锁。只震动，开着勿扰。连着无线网。耳机连着 AirPods Pro。手机是 Xiaomi M2012K11AC。", told["电量和屏幕"])
+        assertEquals("上海市，黄浦区。定位精度约 1 公里。定位时间为今天 14:02。", told["位置共享"]!!.replace(Regex("(今天 )\\d\\d:\\d\\d"), "$114:02"))
+        assertEquals("今日亮屏 3 小时，解锁 42 次。当前应用为微信。最近两小时：微信 12 分钟。今天：微信 52 分钟，Kindle 2 小时。夜间使用 25 分钟。", told["应用使用统计"])
+        assertEquals("电量 45%，正在充电。亮屏，未锁屏。仅振动，勿扰模式已开启。已连接 Wi-Fi。已连接耳机 AirPods Pro。设备型号为 Xiaomi M2012K11AC。", told["设备状态"])
         for (words in told.values) assertNull(words, raw.find(words))
     }
 
     @Test fun whatIsNotSentIsSaidToo() {
         val sent = PhoneTelemetryDto("2026-12-30T14:20:00+08:00", DeviceStateDto(9, false, "none", false, true, "normal", false, "offline", false), UsageSummaryDto("2026-12-30", 0, 0, usagePermissionGranted = false), locationStatus = "off")
         val told = tellsOf(sent, now).associate { it.about to it.lines }
-        assertEquals(listOf("这次没带上。"), told["在哪里"])
-        assertEquals(listOf("手机没让看，所以什么都没写。"), told["用了哪些应用"])
-        assertEquals(listOf("电量 9%。", "屏幕黑着，锁着。", "会响铃。", "没有网。"), told["电量和屏幕"])
+        assertEquals(listOf("本次未上报。"), told["位置共享"])
+        assertEquals(listOf("未授权，未上报应用使用统计。"), told["应用使用统计"])
+        assertEquals(listOf("电量 9%。", "熄屏，已锁屏。", "响铃。", "无网络。"), told["设备状态"])
     }
 
     @Test fun aRestEndsInTheMorningThatIsStillToCome() {
@@ -110,7 +113,7 @@ class SettingsWordsTest {
         fun trouble(text: String?, advice: String?) = Trouble(Ref("one"), "记忆没存好", text, advice, null).says()
         assertEquals("磁盘快满了。清出一点地方。", trouble("磁盘快满了。", "清出一点地方"))
         assertEquals("磁盘快满了。", trouble("磁盘快满了", " "))
-        assertEquals("过一会儿再看看。", trouble(null, null))
+        assertEquals("请稍后重试。", trouble(null, null))
     }
 
     @Test fun aPaceIsSaidWithoutFiguresNobodyNeeds() {
@@ -138,7 +141,7 @@ class SettingsWordsTest {
         val persimmon = OklchColorMath.SWATCHES.first { it.id == "persimmon" }.toConfig()
         assertEquals("柿子", colourName(persimmon))
         assertEquals("柿子", saysColour(persimmon))
-        assertEquals("跟着窗外", saysColour(persimmon.copy(way = ColourWay.AUTO)))
+        assertEquals("跟随场景", saysColour(persimmon.copy(way = ColourWay.AUTO)))
         assertEquals("柔和的薄荷", colourName(ColourConfig(way = ColourWay.OWN, hue = 160.0, vivid = 30.0, second = SecondColour.OWN)))
         for (hue in 0..720 step 7) assertTrue(hueName(hue.toDouble() - 360).isNotEmpty())
         assertEquals("刚好", strengthWord(100.0))

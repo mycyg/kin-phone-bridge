@@ -237,7 +237,7 @@ internal fun Leaf.title(now: Long, zone: ZoneId = ZoneId.systemDefault()): Strin
     is Leaf.Wished -> wish.title
     is Leaf.OneSticker -> sticker.name
     is Leaf.FromDiary -> page.title ?: opening(page.text)
-    is Leaf.Posted -> Words.letterSays(letter, now, zone) ?: "封着的信"
+    is Leaf.Posted -> Words.letterSays(letter, now, zone) ?: "已封存的时光信"
     is Leaf.Dreamt -> opening(dream.text)
     is Leaf.Noted -> note.text
     is Leaf.Herself -> latest.text

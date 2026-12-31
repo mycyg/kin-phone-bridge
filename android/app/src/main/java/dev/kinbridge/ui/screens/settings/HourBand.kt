@@ -145,8 +145,8 @@ internal fun HourBand(day: TubeDay?, hour: Float, isHeld: Boolean, onLive: (Floa
                     .fillMaxWidth()
                     .height(BandHeight)
                     .semantics {
-                        contentDescription = "钟点"
-                        stateDescription = Words.sayHour(hour) + "，" + airOf(hour, day?.sunHeightAt(hour * 60f) ?: 0f) + if (isHeld) "，停在这儿" else ""
+                        contentDescription = "时间模拟"
+                        stateDescription = Words.sayHour(hour) + "，" + airOf(hour, day?.sunHeightAt(hour * 60f) ?: 0f) + if (isHeld) "，已固定" else ""
                         progressBarRangeInfo = ProgressBarRangeInfo(hour, 0f..23.75f)
                         setProgress {
                             done(quarterOf(it))

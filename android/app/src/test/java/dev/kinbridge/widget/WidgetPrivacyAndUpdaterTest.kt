@@ -19,10 +19,10 @@ class WidgetPrivacyAndUpdaterTest {
         assertTrue(WidgetPrivacyFilter.containsSensitiveRef("前缀$privateRef"))
         assertTrue(WidgetPrivacyFilter.containsSensitiveRef("@kin-ref:"))
         assertFalse(WidgetPrivacyFilter.containsSensitiveRef(null))
-        assertEquals("有一项任务等待确认", WidgetPrivacyFilter.redactStudioTitle(privateRef, false))
-        assertEquals("有一项任务等待确认", WidgetPrivacyFilter.redactStudioTitle(" ", false))
-        assertEquals("工作室有件私密的事等你点头", WidgetPrivacyFilter.redactStudioTitle(privateRef, true))
-        assertEquals("工作室有件私密的事等你点头", WidgetPrivacyFilter.redactStudioTitle("示例", true))
+        assertEquals("有一项任务等待审批", WidgetPrivacyFilter.redactStudioTitle(privateRef, false))
+        assertEquals("有一项任务等待审批", WidgetPrivacyFilter.redactStudioTitle(" ", false))
+        assertEquals("工作室有一项私密任务等待审批", WidgetPrivacyFilter.redactStudioTitle(privateRef, true))
+        assertEquals("工作室有一项私密任务等待审批", WidgetPrivacyFilter.redactStudioTitle("示例", true))
         assertEquals("隐藏", WidgetPrivacyFilter.redactText("示例", true, "隐藏"))
         assertEquals("公开", WidgetPrivacyFilter.redactText("公开", false, "隐藏"))
     }
@@ -61,7 +61,7 @@ class WidgetPrivacyAndUpdaterTest {
         assertEquals("a", busy?.taskId)
         assertNull(snapshot(s = """[{"id":"a","label":"相册","state":"completed"}]""").task)
         val secret = snapshot(s = """[{"id":"a","label":"相册","state":"running","tainted":true}]""").task
-        assertEquals("正在做一件私密的事", secret?.text)
+        assertEquals("私密任务进行中", secret?.text)
         assertNull(secret?.taskId)
     }
 
@@ -107,7 +107,7 @@ class WidgetPrivacyAndUpdaterTest {
     @Test fun privateTaskProtectsSeparateApprovalAndMalformedSnapshotsStayUsable() {
         val result = snapshot("bad", s = """{"tasks":[{"id":"b","label":"公开任务"},{"id":"a","tainted":true}],"pendingApprovals":[{"taskId":"a","summary":"私密摘要"}]}""")
         assertFalse(result.toString().contains("私密摘要"))
-        assertEquals("工作室有件私密的事等你点头", result.task?.text)
+        assertEquals("工作室有一项私密任务等待审批", result.task?.text)
         assertNull(result.task?.taskId)
     }
 
@@ -128,7 +128,7 @@ class WidgetPrivacyAndUpdaterTest {
         }
         val result = marked(""""tainted":true,""")
         assertNull(result.task?.taskId)
-        assertEquals("工作室有件私密的事等你点头", result.task?.text)
+        assertEquals("工作室有一项私密任务等待审批", result.task?.text)
     }
 
     @Test fun referencesAndMalformedSnapshotsNeverReachAWindow() {
@@ -182,7 +182,7 @@ class WidgetPrivacyAndUpdaterTest {
         assertEquals("温室修好了", completed.task?.text)
         assertEquals(true, completed.task?.completed)
         assertEquals("done1", completed.task?.taskId)
-        assertEquals("新信 · 春风来信", completed.freshNote)
+        assertEquals("时光信 · 春风来信", completed.freshNote)
 
         val multi = buildWidgetSnapshot(
             null, null, null,
@@ -194,8 +194,8 @@ class WidgetPrivacyAndUpdaterTest {
         )
         assertEquals(2, multi.task?.activeTaskCount)
         assertEquals(2, multi.task?.activeSpecialistCount)
-        assertEquals("2 件事在进行", studioCountsFooter(multi.task!!.copy(activeSpecialistCount = 0)))
-        assertEquals("2 件事在进行 · 2 位帮手在忙", studioCountsFooter(multi.task!!))
+        assertEquals("2 项任务进行中", studioCountsFooter(multi.task!!.copy(activeSpecialistCount = 0)))
+        assertEquals("2 项任务进行中 · 2 位帮手在忙", studioCountsFooter(multi.task!!))
     }
 
     @Test fun thinHostSnapshotsUseOnlySafeLiveMetadata() {

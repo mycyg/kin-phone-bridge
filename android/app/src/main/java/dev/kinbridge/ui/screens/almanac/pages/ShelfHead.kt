@@ -52,7 +52,7 @@ internal fun ShelfHead(kind: PageKind?, count: Int, choices: () -> List<MenuItem
 private fun KindName(name: String, count: Int, choices: () -> List<MenuItem>) {
     val menus = LocalMenus.current
     Row(
-        Modifier.glassClickable(16.dp) { menus.open("看哪一种", items = choices) }.semantics { contentDescription = "$name，$count 件，换一种看" }
+        Modifier.glassClickable(16.dp) { menus.open("筛选", items = choices) }.semantics { contentDescription = "$name，$count 件，换一种看" }
             .heightIn(min = 48.dp).padding(horizontal = 6.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
@@ -71,9 +71,9 @@ internal fun KinUiState.kindsToChoose(chosen: PageKind?, now: Long, choose: (Pag
 /** The one quiet key that belongs to the kind one is looking at. */
 @Composable
 internal fun KindKey(kind: PageKind?, state: KinUiState, places: Places, onWays: () -> Unit, onAdd: () -> Unit, vm: KinViewModel) = when (kind) {
-    PageKind.OUTING -> if (state.shelf.exploring == null) Unit else QuietKey(GlassIcons.Settings, "怎么逛", onWays, Modifier.unfolds(places.of(WaysKey)))
-    PageKind.STICKER -> QuietKey(GlassIcons.Plus, "添一张", onAdd, Modifier.unfolds(places.of(AddKey)))
-    PageKind.TRAIT -> QuietKey(GlassIcons.Refresh, "理一理", { vm.shelf.tidyTraits() }, isEnabled = Slow.TIDY_TRAITS !in state.busy)
+    PageKind.OUTING -> if (state.shelf.exploring == null) Unit else QuietKey(GlassIcons.Settings, "自主探索", onWays, Modifier.unfolds(places.of(WaysKey)))
+    PageKind.STICKER -> QuietKey(GlassIcons.Plus, "添加表情", onAdd, Modifier.unfolds(places.of(AddKey)))
+    PageKind.TRAIT -> QuietKey(GlassIcons.Refresh, "整理", { vm.shelf.tidyTraits() }, isEnabled = Slow.TIDY_TRAITS !in state.busy)
     else -> Unit
 }
 

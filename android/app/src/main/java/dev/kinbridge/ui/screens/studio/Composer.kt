@@ -97,7 +97,7 @@ internal fun Composer(
                 Modifier.weight(1f).focusRequester(focus).onFocusChanged { isFocused = it.isFocused }.heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 11.dp),
                 lines = 5, options = KeyboardOptions(KeyboardCapitalization.Sentences),
             )
-            SendKey("发出去", value.isNotBlank(), {
+            SendKey("发送", value.isNotBlank(), {
                 if (value.isBlank()) focus.requestFocus() else {
                     haptics.tick()
                     onSend()
@@ -112,7 +112,7 @@ private fun ForWhom(to: Helper, left: Float?, people: () -> List<MenuItem>) {
     val menus = LocalMenus.current
     val colors = glassColors
     val hasChoice = people().size > 1
-    val key = if (!hasChoice) Modifier else Modifier.glassKey(colors, 22.dp).glassClickable(22.dp) { menus.open("说给谁听", items = people) }
+    val key = if (!hasChoice) Modifier else Modifier.glassKey(colors, 22.dp).glassClickable(22.dp) { menus.open("选择收件人", items = people) }
     Row(
         key.semantics(mergeDescendants = true) { contentDescription = if (hasChoice) "说给 ${to.name} 听，换一个人" else "说给 ${to.name} 听" }.heightIn(min = 44.dp).padding(start = 8.dp, end = if (hasChoice) 10.dp else 4.dp),
         Arrangement.spacedBy(7.dp), Alignment.CenterVertically,

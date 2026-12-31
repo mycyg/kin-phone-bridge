@@ -236,7 +236,7 @@ class KinSectionsTest {
         response.applyImpressionRefresh("a", { status = it }) { loads++; error("离线") }
         assertEquals(2, loads)
         assertEquals("中断", status.failedReason)
-        assertEquals("整理失败：中断\n没读到，再试一次", status.message)
+        assertEquals("整理失败：中断\n读取失败，请重试", status.message)
     }
 
     @Test fun progressCompletionAndSkippedRefreshRemainDistinct() {

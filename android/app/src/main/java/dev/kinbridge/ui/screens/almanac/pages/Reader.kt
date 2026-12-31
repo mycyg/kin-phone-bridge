@@ -160,7 +160,7 @@ internal class LeafWays(
     /** On the shelf, held. */
     fun onShelf(leaf: Leaf): List<MenuItem> = buildList {
         val isSealed = leaf is Leaf.Posted && leaf.isSealed
-        add(MenuItem(if (isSealed) "看一眼" else "打开", signOf(leaf.kind)) { open(leaf) })
+        add(MenuItem(if (isSealed) "预览" else "打开", signOf(leaf.kind)) { open(leaf) })
         if (!isSealed && !leaf.isCollection) add(MenuItem("和她聊聊", GlassIcons.Presence) { talk(leaf) })
         addAll(ofBoth(leaf))
         if (leaf is Leaf.OfHer) add(notLikeHer { vm.shelf.takeBackTrait(leaf.trait) })
@@ -169,7 +169,7 @@ internal class LeafWays(
     /** In the open page, behind its "···". There is room there to say why. */
     fun ofPage(leaf: Leaf): List<MenuItem> = ofBoth(leaf) + if (leaf is Leaf.OfHer) listOf(notLikeHer { doubt(leaf) }) else emptyList()
 
-    private fun notLikeHer(act: () -> Unit) = MenuItem("不像她", GlassIcons.Undo, isDanger = true, opensGroup = true, act = act)
+    private fun notLikeHer(act: () -> Unit) = MenuItem("不符合人设", GlassIcons.Undo, isDanger = true, opensGroup = true, act = act)
 
     private fun ofBoth(leaf: Leaf): List<MenuItem> = buildList {
         leaf.day()?.let { day ->
@@ -181,7 +181,7 @@ internal class LeafWays(
         }
         when (leaf) {
             is Leaf.Wished -> add(MenuItem("放下", GlassIcons.Trash, isDanger = true, opensGroup = true) { fold(); vm.days.letGo(leaf.wish.ref) })
-            is Leaf.OneSticker -> add(MenuItem("丢掉这张", GlassIcons.Trash, isDanger = true, opensGroup = true) { fold(); vm.shelf.removeSticker(leaf.sticker) })
+            is Leaf.OneSticker -> add(MenuItem("删除", GlassIcons.Trash, isDanger = true, opensGroup = true) { fold(); vm.shelf.removeSticker(leaf.sticker) })
             else -> Unit
         }
     }

@@ -69,7 +69,7 @@ internal fun PeopleTab(state: KinUiState, vm: KinViewModel, room: PeopleRoom) {
                 val progress = state.almanac.impressionRefresh[""]
                 dev.kinbridge.ui.glass.LivingGlassButton(when {
                     progress?.running == true -> "正在整理"
-                    progress?.hasMore == true -> "接着整理"
+                    progress?.hasMore == true -> "继续整理"
                     else -> "重新整理全部"
                 }, { vm.refreshImpressions("") }, enabled = progress?.running != true)
                 progress?.message?.let { Words(it, style = type.body) }
@@ -94,9 +94,9 @@ internal fun someoneLines(
     },
 ): List<MenuItem> = listOfNotNull(
     MenuItem(if (one.isYou) "问她怎么看你" else "和她聊聊", GlassIcons.Presence) { vm.talk(one.asks) },
-    MenuItem("改名字和账号", GlassIcons.Pencil) { room.open(Guest.Somebody(one.ref), details = true) },
-    MenuItem("再想想", GlassIcons.Refresh, "她翻翻有关的话", act = think).takeIf { seesPeople && !one.isGroup },
-    MenuItem("移走", GlassIcons.Trash, isDanger = true, opensGroup = true) {
+    MenuItem("编辑资料", GlassIcons.Pencil) { room.open(Guest.Somebody(one.ref), details = true) },
+    MenuItem("重新整理", GlassIcons.Refresh, act = think).takeIf { seesPeople && !one.isGroup },
+    MenuItem("删除", GlassIcons.Trash, isDanger = true, opensGroup = true) {
         room.close()
         when (one) {
             is Someone.One -> vm.people.removePerson(one.person)
@@ -122,8 +122,8 @@ private fun PeopleList(people: PeopleState, seesPeople: Boolean, now: Long, room
         }
     }
     Hair(Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
-    Door("介绍一个人", null, GlassIcons.Plus) { room.open(Guest.New(null)) }
-    Door("她怎么找人", mannersSay(people.rules), GlassIcons.Bell) { room.open(Guest.Manners) }
+    Door("添加联系人", null, GlassIcons.Plus) { room.open(Guest.New(null)) }
+    Door("主动联系设置", mannersSay(people.rules), GlassIcons.Bell) { room.open(Guest.Manners) }
 }
 
 private fun rowsOf(people: PeopleState, seesPeople: Boolean): List<PeopleRow> {
@@ -131,24 +131,24 @@ private fun rowsOf(people: PeopleState, seesPeople: Boolean): List<PeopleRow> {
     val (deciding, others) = people.people.partition { it.isYou || it.isOwner }
     return buildList {
         deciding.sortedByDescending { it.isYou }.forEach { add(known(Someone.One(it))) }
-        if (others.isNotEmpty()) add(PeopleRow.Name("认识的"))
+        if (others.isNotEmpty()) add(PeopleRow.Name("联系人"))
         others.forEach { add(known(Someone.One(it))) }
-        if (people.groups.isNotEmpty()) add(PeopleRow.Name("群"))
+        if (people.groups.isNotEmpty()) add(PeopleRow.Name("群聊"))
         people.groups.forEach { add(known(Someone.Several(it))) }
-        if (people.strangers.isNotEmpty()) add(PeopleRow.Name("还不认识的"))
+        if (people.strangers.isNotEmpty()) add(PeopleRow.Name("未登记"))
         people.strangers.forEach { add(PeopleRow.Unknown(it)) }
     }
 }
 
 private fun mannersSay(rules: ContactRules?): String? =
-    if (rules == null) null else if (!rules.on) "现在不主动找人" else Words.quietSays(rules)?.let { "$it 不打扰" }
+    if (rules == null) null else if (!rules.on) "主动联系已关闭" else Words.quietSays(rules)?.let { "$it 不打扰" }
 
 @Composable
 private fun KnownRow(one: Someone, card: ImpressionCard?, onOpen: () -> Unit, lines: () -> List<MenuItem>) {
     val wants = card?.items?.any { it.change != null } == true
-    val small = if (one.isYou) null else if (one is Someone.One && one.person.isOwner) "和你一起做主" else one.places.ifEmpty { null }
+    val small = if (one.isYou) null else if (one is Someone.One && one.person.isOwner) "共同主人" else one.places.ifEmpty { null }
     Line(
-        one.title, small, onOpen, Modifier.holdsMenu(one.title, lines), news = if (wants) "她有句话想改" else if (card?.waiting == true) "又有新的了" else null, isWarm = wants,
+        one.title, small, onOpen, Modifier.holdsMenu(one.title, lines), news = if (wants) "有修改建议" else if (card?.waiting == true) "有新记录" else null, isWarm = wants,
     ) { Bead(one) }
 }
 
@@ -156,7 +156,7 @@ private fun KnownRow(one: Someone, card: ImpressionCard?, onOpen: () -> Unit, li
 private fun UnknownRow(stranger: Stranger, now: Long, onOpen: () -> Unit) {
     val place = stranger.app ?: "别处"
     Line(
-        stranger.name ?: if (stranger.isGroup) "一个群" else "有个人",
+        stranger.name ?: if (stranger.isGroup) "群聊" else "有个人",
         Words.beside(stranger.at?.let { Words.sayDay(dayOf(it), dayOf(now)) }, "在", place, "说过话"), onOpen, isQuiet = true,
     ) { Hollow(stranger.isGroup) { Words("?", style = type.title3, color = glassColors.ink2, lines = 1) } }
 }

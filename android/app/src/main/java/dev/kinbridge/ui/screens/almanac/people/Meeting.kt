@@ -118,7 +118,7 @@ internal fun Meeting(stranger: Stranger?, people: PeopleState, now: Long, vm: Ki
             Reply(talk, stranger, people, isSending, { next, to -> talk.answers = next; talk.at = to }, ::bind, ::finish)
         }
     }
-    if (stranger == null && at != Asks.NAME) LivingGlassButton("算了", {
+    if (stranger == null && at != Asks.NAME) LivingGlassButton("取消", {
         room.close()
         room.finished(name)
     }, Modifier.padding(top = 6.dp), GlassButtonStyle.BARE)
@@ -152,7 +152,7 @@ private fun talkSoFar(stranger: Stranger?, at: Asks, answers: Answers, now: Long
             Asks.FIRST -> if (group) "没人叫我的时候，我也可以插句话吗？" else Words.beside("我可以先开口找", answers.name, "说话吗？")
         }, true))
         if (asks != at) add(Said("$asks!", when (asks) {
-            Asks.WHO -> "新认识的"
+            Asks.WHO -> "添加联系人"
             Asks.NAME -> answers.name
             Asks.WHERE -> answers.place ?: "先不说"
             else -> answers.account.ifBlank { "先不说" }
@@ -179,26 +179,26 @@ private fun Reply(
     fun Choices(content: @Composable () -> Unit) = FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) { content() }
     when (talk.at) {
         Asks.WHO -> Choices {
-            LivingGlassButton("新认识的", { onAnswer(answers, Asks.NAME) }, enabled = !isSending)
+            LivingGlassButton("添加联系人", { onAnswer(answers, Asks.NAME) }, enabled = !isSending)
             val known = { people.people.map { one -> MenuItem(if (one.isYou) "${one.name}，就是我" else one.name) { onBind(one) } } }
             LivingGlassButton("认识的人", { menus.open("是谁", known()) }, enabled = !isSending)
         }
         Asks.NAME -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Say(talk, answers.name.ifEmpty { stranger?.name.orEmpty() }, if (answers.isGroup) "群叫什么" else "怎么称呼") {
+            Say(talk, answers.name.ifEmpty { stranger?.name.orEmpty() }, if (answers.isGroup) "群聊名称" else "姓名") {
                 onAnswer(answers.copy(name = it), if (stranger == null) Asks.WHERE else Asks.FIRST)
             }
             if (stranger == null) LivingGlassSegmented(
-                listOf("一个人", "一个群"), if (answers.isGroup) 1 else 0, { talk.answers = answers.copy(isGroup = it == 1) }, Modifier.fillMaxWidth(0.62f),
+                listOf("个人", "群聊"), if (answers.isGroup) 1 else 0, { talk.answers = answers.copy(isGroup = it == 1) }, Modifier.fillMaxWidth(0.62f),
             )
         }
         Asks.WHERE -> Choices {
             for ((key, app) in Apps) LivingGlassButton(app, { onAnswer(answers.copy(app = key, account = if (answers.app == key) answers.account else ""), Asks.ACCOUNT) })
             LivingGlassButton("先不说", { onAnswer(answers.copy(app = Nowhere, account = ""), Asks.FIRST) }, style = GlassButtonStyle.BARE)
         }
-        Asks.ACCOUNT -> Say(talk, answers.account, if (answers.isGroup) "群的编号" else "账号") { onAnswer(answers.copy(account = it), Asks.FIRST) }
+        Asks.ACCOUNT -> Say(talk, answers.account, if (answers.isGroup) "群聊编号" else "账号") { onAnswer(answers.copy(account = it), Asks.FIRST) }
         Asks.FIRST -> Choices {
             LivingGlassButton("可以", { onFinish(true) }, enabled = !isSending)
-            LivingGlassButton(if (answers.isGroup) "等人叫她" else "等对方先说", { onFinish(false) }, enabled = !isSending)
+            LivingGlassButton(if (answers.isGroup) "仅被提及时回复" else "仅回复对方", { onFinish(false) }, enabled = !isSending)
         }
     }
 }
@@ -221,6 +221,6 @@ private fun Say(talk: Talk, start: String, hint: String, onSay: (String) -> Unit
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         OneLine(words, hint, { talk.typing = asks to it }, ::say, Modifier.weight(1f).focusRequester(focus), most = 60)
-        RoundKey(GlassIcons.Send, "说", ::say, isEnabled = words.isNotBlank())
+        RoundKey(GlassIcons.Send, "发送", ::say, isEnabled = words.isNotBlank())
     }
 }

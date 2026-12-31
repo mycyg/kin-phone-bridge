@@ -30,15 +30,15 @@ class AnswersTest {
         assertEquals(at("2026-12-30T03:13:30.276Z"), state.thought?.at)
         assertTrue(state.thought!!.text.startsWith("刚才把三席专家的盲审结论过了一遍"))
         assertEquals("比平时更期待，也更想动手做点什么。", state.moodSentence)
-        assertEquals(listOf("心情", "和你", "牵挂", "想做的"), state.moodGroups.map { it.name })
+        assertEquals(listOf("心情", "亲近", "牵挂", "动力"), state.moodGroups.map { it.name })
         assertEquals(state.moods.size, state.moodGroups.sumOf { it.lines.size })
         assertEquals(listOf("期待", "创作", "心情", "牵挂"), state.strongest().map { it.name })
         val hope = state.strongest().first()
         assertEquals(68 to 55, hope.value to hope.usual)
         assertEquals("期待傍晚微雨与周末里斯本行程", hope.because)
         assertNull(state.moods.single { it.name == "玩心" }.because)
-        assertEquals(listOf("下次想起" to "26 分钟后", "上次主动找你" to "今天 11:19", "上次出门逛" to "今天 09:56", "上次有新心愿" to "今天 08:21"), Words.mindLines(state, now, zone))
-        assertEquals(listOf("18 分钟前想过一遍", "7 小时前回顾过一天", "52 分钟前理过一遍记忆", null), state.beats.map { Words.beatSays(it, now, zone) })
+        assertEquals(listOf("下次思考" to "26 分钟后", "上次主动联系" to "今天 11:19", "上次自主探索" to "今天 09:56", "上次产生心愿" to "今天 08:21"), Words.mindLines(state, now, zone))
+        assertEquals(listOf("18 分钟前主动思考过", "7 小时前回顾过今天", "52 分钟前整理过记忆", null), state.beats.map { Words.beatSays(it, now, zone) })
         assertNull(Words.nowSays(state))
     }
 
@@ -115,7 +115,7 @@ class AnswersTest {
 
     @Test fun everyEntryStandsOnItsOwnDay() {
         val days = read("calendar").days
-        assertEquals(listOf("核对工作室 UI 烟熏玻璃对比度与动效参数", "温室传感器持续丢数 · 等你点头", "给温室传感器换一颗新 CR2032 低温电池", "傍晚转小雨，出门带深绿折叠伞"),
+        assertEquals(listOf("核对工作室 UI 烟熏玻璃对比度与动效参数", "温室传感器持续丢数 · 等待审批", "给温室传感器换一颗新 CR2032 低温电池", "傍晚转小雨，出门带深绿折叠伞"),
             days.on(today, zone).filter { !it.allDay }.map { it.title })
         val battery = days.items.single { it.ref.raw == "cal_2" }
         assertEquals(DayKind.DAILY, battery.kind)
@@ -143,7 +143,7 @@ class AnswersTest {
             {"id":"c","kind":"something_new","at":"2026-12-30T21:00:00","title":"新的一种"},
             {"id":"d","kind":"diary","at":"2026-12-30"},{"id":"e","at":"2026-12-30","title":"{\"a\":1}"}]}""").days.items.associateBy { it.ref.raw }
         assertTrue(items.getValue("a").idle)
-        assertEquals("这次跳过", items.getValue("a").note)
+        assertEquals("已跳过本次", items.getValue("a").note)
         assertNull(items.getValue("b").note)
         assertNull(items.getValue("c").kind)
         assertEquals("新的一种", items.getValue("c").title)
@@ -261,8 +261,8 @@ class AnswersTest {
         assertEquals(listOf(true, false), plan.steps.map { it.done })
         assertEquals(listOf(WishKind.MAKE to WishState.WANTED, WishKind.FIND_OUT to WishState.UNDER_WAY), days.wishes.map { it.kind to it.state })
         assertEquals("整理一份能直接试听的雨声/风声调色板" to "做一个四季风声与雨滴频率对照卡片", days.wishes.first().let { it.title to it.text })
-        assertEquals(listOf("想做出来", "正在做"), days.wishes.map { Words.wishSays(it) })
-        assertEquals("温室树莓派采样补丁等你点头", days.worries.single().title)
+        assertEquals(listOf("想创作", "进行中"), days.wishes.map { Words.wishSays(it) })
+        assertEquals("温室树莓派采样补丁等待审批", days.worries.single().title)
         val routine = section("calendar", """{"items":[],"routines":[{"id":"r","title":"浇花","rule":"FREQ=WEEKLY;BYDAY=MO,TH;BYHOUR=9","active":true,"nextAt":"2026-12-31T01:00:00.000Z","skippedAt":1}]}""").days.routines.single()
         assertEquals("每周一、四 09:00", routine.rhythm)
         assertEquals(at("2026-12-31T01:00:00Z"), routine.next)
@@ -276,7 +276,7 @@ class AnswersTest {
         val cards = shelf.creations.first()
         assertEquals("四季光色与雨滴折射卡片集", cards.title)
         assertEquals("网页" to "season-palette-cards.html", cards.files.single().let { it.kind.word to it.name })
-        assertEquals("她在外面逛，找「雾天里的灯塔」", Words.outingSays(shelf.outNow.single()))
+        assertEquals("正在探索「雾天里的灯塔」", Words.outingSays(shelf.outNow.single()))
         assertEquals("梳理 WebGL2 光学玻璃与弹簧参数参考", shelf.outings.first().title)
         assertEquals(OutingEnd.DONE, shelf.outings.first().end)
         assertEquals(OutingPace.SOMETIMES, shelf.exploring?.pace)
@@ -297,7 +297,7 @@ class AnswersTest {
         assertEquals("还有 5 天", Words.letterSays(shut, now, zone))
         assertEquals("写给下一个放晴的周末，届时拆封。", shut.hint)
         assertNull(open.sealedUntil)
-        assertTrue(Words.letterSays(open, now, zone)!!.endsWith("拆开的"))
+        assertTrue(Words.letterSays(open, now, zone)!!.endsWith("已拆封"))
         assertNull(open.text)
         val opened = state.withLetter("let_02", Fixtures.raw("letters-read"), zone)
         assertEquals("愿你在下一个晴朗的傍晚读到这封信时，手边刚好有一杯热茶，窗外刚好起风。", opened.shelf.letters.last().text)
@@ -323,15 +323,15 @@ class AnswersTest {
         assertEquals(listOf("温室自动化小组"), chat.chats)
         assertEquals(FileKind.PATCH, chat.files.single().kind)
         assertEquals("Maya 确认仪表盘告警阈值为 4.5°C", chat.notes.single().text)
-        assertEquals("14 分钟前看过", Words.archiveSays(memory.wechatLink!!, now, zone))
+        assertEquals("14 分钟前同步", Words.archiveSays(memory.wechatLink!!, now, zone))
         assertEquals(6, memory.wechatLink!!.openChats)
-        assertEquals("会收起来两条，合起来一条", Words.nightSays(memory.tidyUp!!))
+        assertEquals("预计归档 2 条，合并 1 条", Words.nightSays(memory.tidyUp!!))
         assertEquals(listOf(TidyReason.EXPIRED, TidyReason.ALIKE), memory.tidyUp!!.letGo.map { it.why })
         assertEquals(listOf("微信", "飞书"), memory.elsewhere.map { it.app })
         assertTrue(memory.elsewhere.all { it.byKin && it.arrived })
         assertEquals(listOf("她", "对方"), memory.elsewhere.first().let { listOf(it, it.copy(byKin = false)) }.map(Words::speaker))
         val dream = section("recall", """{"memories":[{"text":"楼梯自己调音","basis":"imagined"}]}""", query = mapOf("query" to "")).memory.found.single()
-        assertEquals("梦里的", dream.from)
+        assertEquals("梦境内容", dream.from)
     }
 
     @Test fun whatSheHadInMind() {
@@ -339,7 +339,7 @@ class AnswersTest {
         assertEquals(42L, recalled.turn)
         assertEquals(2, recalled.memories.size)
         assertEquals(RecalledSpan(0, 18, Ref("mem_01")), recalled.spans.first())
-        assertEquals(listOf("说这句时用到的", "当时一起想起的"), recalled.memories.map { it.tier?.word })
+        assertEquals(listOf("直接引用", "上下文联想"), recalled.memories.map { it.tier?.word })
         assertTrue(recalled.memories.first().run { mayCorrect && mayQuiet && mayForget && mayLeaveOut && !leftOut && memory.treasured })
     }
 
@@ -352,13 +352,13 @@ class AnswersTest {
         assertEquals("温室自动化小组", people.groups.single().name)
         val card = people.impressions.getValue("person:person_a")
         assertEquals(listOf("你", "Maya", "Liam"), people.people.map(Words::personName))
-        assertEquals(listOf("知道的事", "喜欢的", "记着的日子"), ImpressionGroup.entries.filter { card.of(it).isNotEmpty() }.map { it.word })
-        assertEquals("想改成「偏好暗色烟熏玻璃界面、PC Studio 空间层次与克制细腻的物理弹簧动效」", Words.suggestionSays(card.of(ImpressionGroup.LIKES).single().change!!))
+        assertEquals(listOf("事实记录", "习惯偏好", "重要日期"), ImpressionGroup.entries.filter { card.of(it).isNotEmpty() }.map { it.word })
+        assertEquals("建议修改为「偏好暗色烟熏玻璃界面、PC Studio 空间层次与克制细腻的物理弹簧动效」", Words.suggestionSays(card.of(ImpressionGroup.LIKES).single().change!!))
         assertEquals(day("2027-01-03"), card.of(ImpressionGroup.DATES).single().until)
         assertTrue(people.impressions.getValue("person:maya").waiting)
         val retire = section("impressions", """{"person":{"personId":"a","items":[{"id":"x","bucket":"odd","text":"早起","pendingSuggestion":{"action":"retire","reason":"很久没提了"}}]}}""")
             .people.impressions.getValue("a").items.single()
-        assertEquals("想拿掉这句", Words.suggestionSays(retire.change!!))
+        assertEquals("建议移除此条", Words.suggestionSays(retire.change!!))
         assertEquals("很久没提了", retire.change?.because)
         assertEquals(ImpressionGroup.KNOWN, retire.group)
     }
@@ -366,17 +366,17 @@ class AnswersTest {
     @Test fun whetherSheMaySpeakFirst() {
         val people = read("people", "contact").people
         fun says(who: String, from: PeopleState = people) = from.reachOf(Ref(who))?.let { Words.reachSays(it, now) }
-        assertEquals("她可以先开口，今天还能找 2 次。", says("person:person_a"))
-        assertEquals("她可以先开口，今天还能找 4 次。", says("person:maya"))
-        assertEquals("没让她先开口。", says("person:liam"))
+        assertEquals("可以主动联系，今日剩余 2 次。", says("person:person_a"))
+        assertEquals("可以主动联系，今日剩余 4 次。", says("person:maya"))
+        assertEquals("未开启主动联系。", says("person:liam"))
         assertNull(says("nobody"))
-        assertEquals("23:00 到 08:00", Words.quietSays(people.rules!!))
-        assertEquals("送到了", Words.deliverySays(people.deliveries.single(), now, zone))
-        assertEquals("她先开口", people.deliveries.single().kind?.word)
+        assertEquals("23:00 至 08:00", Words.quietSays(people.rules!!))
+        assertEquals("已送达", Words.deliverySays(people.deliveries.single(), now, zone))
+        assertEquals("主动联系", people.deliveries.single().kind?.word)
         fun told(reason: String) = section("contact", """{"rules":{"enabled":true,"maxPerDay":4},"people":{"a":{"name":"A"}},"status":{"a":{"state":"waiting","reason":"$reason"}},"activity":{"a":{"reached":["2026-12-30T01:00:00Z"]}}}""")
             .people.let { says("a", it) }
-        assertEquals("安静的时候，先不打扰。", told("quiet-hours"))
-        assertEquals("她可以先开口，今天还能找 3 次。", told("some-new-reason"))
+        assertEquals("当前为免打扰时段。", told("quiet-hours"))
+        assertEquals("可以主动联系，今日剩余 3 次。", told("some-new-reason"))
     }
 
     // 工作室
@@ -385,8 +385,8 @@ class AnswersTest {
         val work = read("orchestrator-quota", "work").work
         assertEquals(listOf(2, 2, 1, 1), TaskGroup.entries.map { work.of(it).size })
         val (greenhouse, lease) = work.of(TaskGroup.NEEDS_YOU)
-        assertEquals("Codex 等你点头", greenhouse.line)
-        assertEquals("三个人都写完了，等你揭开", lease.line)
+        assertEquals("Codex 等待审批", greenhouse.line)
+        assertEquals("三位帮手全部已完成，等待揭晓", lease.line)
         assertEquals("第 14 条写着续租后物业费涨幅随 CPI 浮动，需要我把上限条款草拟进回复邮件吗？", lease.questions.single().text)
         assertEquals(TaskTone.WARM, greenhouse.tone)
         assertEquals("5 小时", Words.taskTime(greenhouse, now, zone))
@@ -396,8 +396,8 @@ class AnswersTest {
         assertEquals("37%", Words.percent(photos.measure!!))
         assertEquals("已整理 1,210 张照片，共 3,310 张", photos.line)
         val lisbon = work.of(TaskGroup.DONE).single()
-        assertEquals("做完了" to "已整理四天行程", lisbon.line to lisbon.gist)
-        assertEquals("检查过了", Words.gateSays(lisbon))
+        assertEquals("已完成" to "已整理四天行程", lisbon.line to lisbon.gist)
+        assertEquals("已通过检查", Words.gateSays(lisbon))
         assertEquals("12月28日", Words.taskTime(lisbon, now, zone))
         assertEquals("上季度电费账单核对归档", work.of(TaskGroup.AWAY).single().title)
         assertEquals(greenhouse, work.foremost)
@@ -406,7 +406,7 @@ class AnswersTest {
 
     @Test fun seatsSayWhatTheyMayDoAndWhatIsLeft() {
         val seats = read("orchestrator-quota", "work").work.tasks.first { it.ref.raw == "work_greenhouse" }.seats
-        assertEquals(listOf("Kin 总指挥", "Claude Code 先问 Kin", "Codex 先问你", "Antigravity 在这儿放手做", "Gemini 在这儿放手做，还剩 18%"), seats.map { Words.helperSays(it, now, zone) })
+        assertEquals(listOf("Kin 总指挥", "Claude CodeKin 预审", "Codex 逐项审批", "Antigravity 工作区自动", "Gemini 工作区自动，剩余 18%"), seats.map { Words.helperSays(it, now, zone) })
         assertEquals(listOf("K", "C", "X", "A", "G"), seats.map { it.helper.letter })
         assertEquals("Antigravity 正在用昨晚低温日志回放验证这个补丁", seats.single { it.busy != null }.busy!!.says)
         val later = read("work", "orchestrator-quota").work.tasks.first { it.ref.raw == "work_greenhouse" }.seats
@@ -437,18 +437,18 @@ class AnswersTest {
 
     @Test fun aConfidentialTaskKeepsItsWordsToItself() {
         val task = read("hot-screen").work.tasks.single { it.confidential }
-        assertEquals("一件私密的事", task.title)
-        assertEquals("有件事等你点头", task.line)
+        assertEquals("私密任务", task.title)
+        assertEquals("有 1 项操作等待审批", task.line)
         assertEquals(TaskGroup.NEEDS_YOU, task.group)
         val told = section("work", """{"work":[{"id":"t","label":"给医生的信","tainted":"wechat-sensitive","state":"done","result":"写好了","files":[{"path":"letter.md"}],"progress":"3 / 4"}]}""").work.tasks.single()
         assertFalse(told.toString().contains("信") || told.toString().contains("letter") || told.toString().contains("写好了"))
-        assertEquals("做完了", told.line)
+        assertEquals("已完成", told.line)
     }
 
     @Test fun theHotScreenOnlyMovesTasksItKnows() {
         val full = read("orchestrator-quota", "work")
         val again = read("hot-screen", from = full).work
-        assertEquals("Codex 等你点头", again.tasks.first { it.ref.raw == "work_greenhouse" }.line)
+        assertEquals("Codex 等待审批", again.tasks.first { it.ref.raw == "work_greenhouse" }.line)
         assertNotNull(again.tasks.first { it.ref.raw == "work_greenhouse" }.approvals.single().command)
         assertNotNull(again.tasks.find { it.ref.raw == "work_lisbon" })
         val answered = section("studioActive", """[{"id":"work_greenhouse","label":"x","state":"running","needsApproval":false,"asks":[]}]""", full).work.tasks
@@ -456,7 +456,7 @@ class AnswersTest {
         assertEquals(5, answered.first { it.ref.raw == "work_greenhouse" }.seats.size)
         // Its answers are still sealed, and only you can open them.
         assertEquals(TaskGroup.NEEDS_YOU, answered.first { it.ref.raw == "work_lease_review" }.group)
-        assertEquals("Kin 想问你一件事", section("studioActive", """[{"id":"n","label":"新的一件","state":"running","needsApproval":true,"asks":[{"id":"q","kind":"question"}]}]""").work.tasks.single().line)
+        assertEquals("Kin 有待你回复", section("studioActive", """[{"id":"n","label":"新的一件","state":"running","needsApproval":true,"asks":[{"id":"q","kind":"question"}]}]""").work.tasks.single().line)
     }
 
     @Test fun theRoomShowsAnswersTogetherThenWhatWasSaid() {
@@ -472,7 +472,7 @@ class AnswersTest {
         assertTrue(answers.complete)
         assertEquals(listOf("Claude Code", "Codex", "Gemini"), answers.answers.map { it.by?.name })
         val claims = answers.weave!!.claims
-        assertEquals(listOf("都这么说", "说法不一", "只有 Gemini 提到"), claims.map { Words.stanceSays(it) })
+        assertEquals(listOf("达成共识", "存在分歧", "仅 Gemini 提及"), claims.map { Words.stanceSays(it) })
         val quote = claims.first().quotes.first()
         assertTrue(answers.answers.first { it.seq == quote.seq }.text!!.contains(quote.text))
         assertEquals(1, answers.weave!!.open.size)
@@ -522,16 +522,16 @@ class AnswersTest {
         assertEquals(listOf(9L), next.work.room!!.events.map { it.seq })
         val decided = section("work/room", """{"generation":2,"events":[{"seq":10,"kind":"status","specialistId":"kin-approver","message":"allow","approval":{"reviewer":"human","decision":"allow","action":"ssh_exec"}}]}""", next, query)
         val decision = decided.work.room!!.events.last().decision!!
-        assertEquals("你点头了", Words.verdictSays(decision))
+        assertEquals("你已批准", Words.verdictSays(decision))
         assertNull(decision.what)
     }
 
     @Test fun whatLiesBesideTheRoom() {
         val room = read("work", "work-room", "steward-checkpoints", "steward-goal", "skills-recipes", "work-output").openRoom()!!
         assertEquals("应用这个补丁之前", room.checkpoints.single().text)
-        assertEquals("动了一个文件，多 8 行，少 1 行", Words.changeSays(room.change!!))
+        assertEquals("改动 1 个文件，新增 8 行，删除 1 行", Words.changeSays(room.change!!))
         assertEquals(Goal("连续 2 小时零丢数且回放测试全绿", GoalState.WORKING, 2, null, atMost = 8), room.goal)
-        assertEquals("看过两次，还没到", Words.goalSays(room.goal!!))
+        assertEquals("已检查 2 次，尚未达成", Words.goalSays(room.goal!!))
         assertEquals("先回放，再重启", room.recipes.single().title)
         assertTrue(room.output!!.text.contains("Replaying 14,400 samples"))
         assertEquals("允许读取温室项目目录", read("work").work.tasks.first().rules.single().text)
@@ -551,21 +551,21 @@ class AnswersTest {
     @Test fun whatStandsBesideTheConversation() {
         val link = ConnectivitySnapshot(isValidatedInternet = true, macOnline = true, lastCheckedMs = 1)
         val broken = listOf(link.copy(isValidatedInternet = false), link.copy(lastCheckedMs = 0), link.copy(macOnline = false))
-        assertEquals(listOf(null, "在写"), listOf(false, true).map { Words.chatSays(it, link) })
-        assertEquals(listOf("没有网", "找 Kin 中", null), broken.map { Words.chatSays(false, it) })
+        assertEquals(listOf(null, "回复中"), listOf(false, true).map { Words.chatSays(it, link) })
+        assertEquals(listOf("无网络", "连接中", null), broken.map { Words.chatSays(false, it) })
         assertNull(Words.connection(link))
-        assertEquals(listOf("没有网，先看上次的", "找 Kin 中", "家里的电脑歇着，先看上次的"), broken.map { Words.connection(it) })
+        assertEquals(listOf("当前无网络，先看缓存内容", "连接中", "家里电脑离线，先看缓存内容"), broken.map { Words.connection(it) })
         assertEquals("12月30日 周三", Words.sayDateLine(now, zone))
     }
 
     @Test fun whatCameOfThinkingSomebodyOver() {
         fun says(raw: String) = Words.refreshSays(payload(raw).parseImpressionRefresh("a"), "Maya")
-        assertEquals("Maya 的理好了", says("""{"ok":true,"refreshed":["a"]}"""))
-        assertEquals("Maya 的理好了", says("""{"ok":true,"refreshed":["a"],"batchesRun":2}"""))
-        assertEquals("Maya 没理成，再试一次", says("""{"ok":true,"failed":["a"],"details":{"a":{"reason":"TIMEOUT_42"}}}"""))
-        assertEquals("还有一些没理完，再理一次", says("""{"ok":true,"hasMore":true,"batchesRun":3}"""))
-        assertEquals("都是最新的", says("""{"ok":true,"skipped":["a"]}"""))
-        assertEquals("她在重新想想", Words.refreshSays(ImpressionRefreshUi(running = true)))
+        assertEquals("Maya 已更新", says("""{"ok":true,"refreshed":["a"]}"""))
+        assertEquals("Maya 已更新", says("""{"ok":true,"refreshed":["a"],"batchesRun":2}"""))
+        assertEquals("Maya 整理失败，请重试", says("""{"ok":true,"failed":["a"],"details":{"a":{"reason":"TIMEOUT_42"}}}"""))
+        assertEquals("还有未整理完的内容，请继续", says("""{"ok":true,"hasMore":true,"batchesRun":3}"""))
+        assertEquals("均已是最新", says("""{"ok":true,"skipped":["a"]}"""))
+        assertEquals("正在整理印象", Words.refreshSays(ImpressionRefreshUi(running = true)))
         assertNull(Words.refreshSays(ImpressionRefreshUi()))
     }
 
@@ -573,8 +573,8 @@ class AnswersTest {
 
     @Test fun theHouse() {
         val house = read("health", "channels", "rhythm").house
-        assertEquals("都好" to "刚刚看过", Words.healthSays(house.health!!, now, zone) to Words.checkedSays(house.health!!, now, zone))
-        assertEquals("都连着", Words.channelsSay(house))
+        assertEquals("运行正常" to "刚刚检查过", Words.healthSays(house.health!!, now, zone) to Words.checkedSays(house.health!!, now, zone))
+        assertEquals("均已连接", Words.channelsSay(house))
         assertEquals(AppLink.CONNECTED to AppLink.CONNECTED, house.wechat to house.feishu)
         assertEquals(Voice(true, true, VoiceTone.STELLA, hasDeepSeekKey = true), house.voice)
         assertEquals(Pace.EVEN, house.pace)
@@ -591,7 +591,7 @@ class AnswersTest {
         assertEquals("who has no rule in a task goes by the general one", listOf(true, true),
             listOf(arrayOf("work", "orchestrator-config"), arrayOf("orchestrator-config", "work")).map { null !in codexAt(it) })
         val asleep = section("health", """{"frozen":{"since":"2026-12-30T01:00:00Z","until":"2026-12-31T00:00:00Z"},"problems":[{"key":"k","title":"手机连不上","todo":"看看网络"}]}""").house.health!!
-        assertEquals("歇着，明天 08:00 醒", Words.healthSays(asleep, now, zone))
+        assertEquals("已暂停，明天 08:00 恢复", Words.healthSays(asleep, now, zone))
         assertEquals("看看网络", asleep.troubles.single().advice)
         assertNull(section("rhythm", """{"preset":"turbo"}""").house.pace)
         assertEquals(AppLink.OFF, section("channels", """{"feishu":null}""").house.feishu)

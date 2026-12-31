@@ -78,7 +78,7 @@ internal fun RhythmPage(house: HouseState, s: SettingsState, sky: SkyNow?, link:
                 val paces = listOf(Pace.LIVELY, Pace.EVEN, Pace.SPARING)
                 val rhythm = house.rhythms[pace]
                 Column(Modifier.fillMaxWidth().padding(top = 6.dp).foundAs(Find.PACE)) {
-                    LineWords("多久想起你一次", if (pace == Pace.OWN) "现在是在电脑上自己定的" else rhythm?.let(::sayPace))
+                    LineWords("后台思考频率", if (pace == Pace.OWN) "已在电脑端自定义" else rhythm?.let(::sayPace))
                     LivingGlassSegmented(paces.map { it.word }, paces.indexOf(pace), { vm.house.setPace(paces[it]) }, Modifier.padding(top = 12.dp))
                     if (rhythm != null) {
                         Beats(beatsOf(rhythm), s, sky, Modifier.padding(top = 14.dp))
@@ -89,13 +89,13 @@ internal fun RhythmPage(house: HouseState, s: SettingsState, sky: SkyNow?, link:
                     house.answers?.let { way ->
                         Hair()
                         SwitchLine(
-                            "可以晚点再回你", way == AnswerWay.AS_SHE_LIKES, { vm.house.setAnswers(if (it) AnswerWay.AS_SHE_LIKES else AnswerWay.ALWAYS) },
-                            Modifier.foundAs(Find.ANSWERS), note = "闲聊时，她会等一等再回",
+                            "允许延迟回复", way == AnswerWay.AS_SHE_LIKES, { vm.house.setAnswers(if (it) AnswerWay.AS_SHE_LIKES else AnswerWay.ALWAYS) },
+                            Modifier.foundAs(Find.ANSWERS),
                         )
                     }
                     house.tires?.let { tires ->
                         Hair()
-                        SwitchLine("让她会累", tires, vm.house::setTires, Modifier.foundAs(Find.TIRES), note = "忙久了，话会少一点")
+                        SwitchLine("启用精力消耗", tires, vm.house::setTires, Modifier.foundAs(Find.TIRES))
                     }
                     Hair()
                 }

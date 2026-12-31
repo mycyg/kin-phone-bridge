@@ -26,7 +26,7 @@ class SwarmNowWidget : KinWidget() {
     override fun Content(picture: WidgetPicture) {
         val look = picture.look
         val task = picture.snapshot.task
-        if (task == null) return Box(GlanceModifier.fillMaxSize().opens("studio"), Alignment.Center) { Spoken("工作室里很安静", look.ink2, 1) }
+        if (task == null) return Box(GlanceModifier.fillMaxSize().opens("studio"), Alignment.Center) { Spoken("暂无进行中的任务", look.ink2, 1) }
         val footer = studioCountsFooter(task)
         val scale = androidx.glance.LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
         val statusHeight = maxOf(WidgetLayoutMetrics.STUDIO_STATUS_ROW_DP * scale, if (task.letter != null) 26f else 0f)
@@ -70,7 +70,7 @@ class SwarmNowWidget : KinWidget() {
 
 internal fun studioCountsFooter(task: WidgetTask): String? {
     val parts = buildList {
-        if (task.activeTaskCount > 1) add("${task.activeTaskCount} 件事在进行")
+        if (task.activeTaskCount > 1) add("${task.activeTaskCount} 项任务进行中")
         if (task.activeSpecialistCount > 0) add("${task.activeSpecialistCount} 位帮手在忙")
     }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")

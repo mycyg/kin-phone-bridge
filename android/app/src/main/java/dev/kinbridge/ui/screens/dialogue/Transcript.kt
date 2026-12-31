@@ -169,7 +169,7 @@ private fun BeforeLine(before: Before, isEmpty: Boolean, onOlder: () -> Unit) {
     when (before) {
         Before.READS -> Waiting(Modifier.padding(bottom = 26.dp), lines = 2)
         Before.FAILED -> Box(Modifier.fillMaxWidth(), Alignment.Center) { Again(onOlder) }
-        Before.ASLEEP -> Quiet("再往前的，等家里的电脑醒了再看")
+        Before.ASLEEP -> Quiet("电脑上线后可查看更早的对话")
         else -> if (isEmpty) Quiet("还没说过话，从哪儿说起都行。")
     }
 }

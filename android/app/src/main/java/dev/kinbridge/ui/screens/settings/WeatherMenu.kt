@@ -36,7 +36,7 @@ internal val WeatherSlug?.sign: ImageVector
 internal fun weatherLines(held: WeatherSlug?, outside: WeatherSlug?, hold: (WeatherSlug?) -> Unit): List<MenuItem> {
     fun one(weather: WeatherSlug) =
         MenuItem(slugToWeather35(weather), weather.sign, isChosen = weather == held, keepsOpen = true) { hold(weather) }
-    val real = MenuItem("和外面一样", outside.sign, detail = outside?.let(::slugToWeather35), isChosen = held == null, keepsOpen = true) { hold(null) }
+    val real = MenuItem("跟随实时天气", outside.sign, detail = outside?.let(::slugToWeather35), isChosen = held == null, keepsOpen = true) { hold(null) }
     val plain = PlainWeather.mapIndexed { at, weather -> one(weather).copy(opensGroup = at == 0) }
     val kinds = WeatherKind.entries.mapIndexed { at, kind ->
         MenuItem(kind.label, kind.sign, detail = held?.takeIf { it in kind.steps }?.let(::slugToWeather35), opensGroup = at == 0, within = kind.steps.map(::one))

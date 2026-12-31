@@ -22,15 +22,15 @@ enum class StudioGroup { WAITING, RUNNING, DONE, ARCHIVED }
 
 /** The pages of 设置, in the order of its list. The names are the only ones they have. */
 enum class HousePage(val label: String) {
-    HERSELF("她是谁"),
-    RHYTHM("作息"),
-    PLACE("景和天气"),
-    COLOUR("颜色和玻璃"),
-    CHATS("聊天软件和声音"),
-    RELAY("怎么连上她"),
-    HEALTH("健康"),
-    PHONE("手机上的健康"),
-    PRIVACY("手机上的隐私"),
+    HERSELF("人设与功能"),
+    RHYTHM("作息与回复"),
+    PLACE("场景与天气"),
+    COLOUR("外观与材质"),
+    CHATS("通道与语音"),
+    RELAY("中继连接"),
+    HEALTH("状态与休眠"),
+    PHONE("后台保活与权限"),
+    PRIVACY("数据同步与隐私"),
     COMPANION("陪伴设备");
 
     companion object {
@@ -603,7 +603,7 @@ enum class ReachReason {
     val clock: ZoneId? = null,
 )
 enum class DeliveryKind { REPLY, CONTACT, CHIME, RELAY, REMINDER, NOTICE }
-enum class DeliveryState { ARRIVED, WAITING, UNSURE, FAILED, CALLED_OFF, TAKEN_BACK }
+enum class DeliveryState { ARRIVED, WAITING, UNSURE, REVIEW, FAILED, CALLED_OFF, TAKEN_BACK }
 @Immutable data class Delivery(
     val ref: Ref, val kind: DeliveryKind?, val to: String, val text: String?, val app: String?, val at: Long?, val state: DeliveryState?,
     val notBefore: Long?, val checkAt: Long?,

@@ -187,7 +187,7 @@ internal fun ApartRound(
             else SealedAnswers(round, frost, quotas, isAsked, ::open)
         }
         if (round.sealed) {
-            if (round.complete) LivingGlassButton("揭开看看", ::open, Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 50.dp), GlassButtonStyle.KEY, enabled = !isAsked)
+            if (round.complete) LivingGlassButton("揭晓结果", ::open, Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 50.dp), GlassButtonStyle.KEY, enabled = !isAsked)
         } else if (weave != null && stage == Stage.OPEN) ComesInBelow(wasThere, onBelow) { Meeting(round, weave, chosen, isFresh, belt) { chosen = it } }
         SideEffect { wasThere = false }
     }
@@ -269,13 +269,13 @@ private fun FrostPane(
     Box(Modifier.fillMaxSize().answerGlass()) {
         Frost(
             frost, LocalPlaceNow.current.season, Modifier.fillMaxSize(), written, crown, index + 1, from, across,
-            sealedWords = listOfNotNull(who?.name, says ?: if (isWriting) "还在写" else "写完了，还封着").joinToString("，"),
+            sealedWords = listOfNotNull(who?.name, says ?: if (isWriting) "作答中" else "已完成，等待揭晓").joinToString("，"),
         ) { }
         Column(Modifier.padding(start = 12.dp, top = 12.dp, end = 8.dp), Arrangement.spacedBy(6.dp)) {
             if (who != null) {
                 FaceOf(who, left = left, isBusy = isWriting)
                 Words(who.name, style = type.label, lines = 1)
-            } else Words(if (isWriting) "还在写" else "写完了", style = type.label, color = colors.ink2, lines = 1)
+            } else Words(if (isWriting) "作答中" else "已完成", style = type.label, color = colors.ink2, lines = 1)
             if (says != null) Words(says, style = type.small, color = colors.ink2, lines = 1)
         }
     }
@@ -397,7 +397,7 @@ private fun AnswerPane(
                 text, type.body.copy(fontSize = 15.5.sp, lineHeight = 25.sp), if (isLong) Modifier.heightIn(max = 330.dp).endsSoftly() else Modifier,
                 if (quotes != null && quotes.isEmpty()) glassColors.ink3 else glassColors.ink, quotes.orEmpty(),
             ) else answer.missing()?.let { Words(it, color = glassColors.ink2) }
-            if (isLong) LivingGlassButton("读全文", onRead, Modifier.offset(x = (-14).dp), GlassButtonStyle.BARE)
+            if (isLong) LivingGlassButton("阅读全文", onRead, Modifier.offset(x = (-14).dp), GlassButtonStyle.BARE)
         }
     }
     Box(
@@ -405,7 +405,7 @@ private fun AnswerPane(
             .answerGlass(isFront = belt.front == index)
             .holdsMenu(Words.beside(by.name, "的回答"), menu)
             .pointerInput(index, belt) { detectTapGestures { if (belt.front != index) belt.turnTo(index) } }
-            .semantics { if (count > 1) customActions = listOf(CustomAccessibilityAction("拿到前面来") { belt.turnTo(index); true }) },
+            .semantics { if (count > 1) customActions = listOf(CustomAccessibilityAction("置顶") { belt.turnTo(index); true }) },
     ) {
         if (frost == null) words()
         else Frost(frost, LocalPlaceNow.current.season, Modifier.fillMaxSize(), 1f, 46.dp, index + 1) { words() }
@@ -492,8 +492,8 @@ private fun Meeting(round: RoomItem.Answers, weave: Weave, chosen: String?, isFr
         if (belt.front !in by) by.firstOrNull()?.let(belt::turnTo)
     }
     Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
-        Words("想到一起的地方", Modifier.padding(bottom = 14.dp), type.title3.copy(fontSize = 21.sp, lineHeight = 28.sp))
+        Words("共识", Modifier.padding(bottom = 14.dp), type.title3.copy(fontSize = 21.sp, lineHeight = 28.sp))
         Threads(strands, ties, chosen, ::light, onPick = { _, strand -> belt.turnTo(strand) }, isFresh = isFresh)
-        if (open != null) Words("还没说清：$open", Modifier.padding(top = 6.dp), type.label, glassColors.ink2)
+        if (open != null) Words("待确认：$open", Modifier.padding(top = 6.dp), type.label, glassColors.ink2)
     }
 }

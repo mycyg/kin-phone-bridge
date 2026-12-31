@@ -55,14 +55,14 @@ internal fun StoryRow(
     Column(modifier.fillMaxWidth()) {
         Row((if (isNaming) Modifier else Modifier.holdsMenu(name, menu)).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).glassClickable(14.dp, !isNaming, toggle).semantics { stateDescription = if (isOpen) "展开着" else "收着" }
+                Modifier.weight(1f).glassClickable(14.dp, !isNaming, toggle).semantics { stateDescription = if (isOpen) "已展开" else "已收起" }
                     .heightIn(min = 56.dp).padding(horizontal = 6.dp, vertical = 10.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 bead?.invoke()
                 Column(Modifier.weight(1f)) {
                     val style = if (bead == null) type.body.copy(fontWeight = FontWeight.Medium) else voice
-                    if (isNaming) Rewriting(name, "给这件事改个名", style, onName) else Words(name, style = style)
+                    if (isNaming) Rewriting(name, "重命名事件", style, onName) else Words(name, style = style)
                     if (under.isNotEmpty()) Words(under, Modifier.padding(top = 1.dp), type.small.withNumerals(), colors.ink2, 1)
                 }
                 standing?.let { StandingSign(it) }

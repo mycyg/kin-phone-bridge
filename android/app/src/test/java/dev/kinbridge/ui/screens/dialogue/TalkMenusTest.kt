@@ -23,8 +23,8 @@ class TalkMenusTest {
 
     @Test fun whatThereIsNothingOfIsNotOffered() {
         assertTrue(linesToBring(KinUiState(), {}, null).isEmpty())
-        assertEquals(listOf("找任何东西"), linesToBring(KinUiState(), {}, {}).map { it.label })
-        assertEquals(listOf("别处说过的一句"), linesToBring(state, {}, null).map { it.label })
+        assertEquals(listOf("全局搜索"), linesToBring(KinUiState(), {}, {}).map { it.label })
+        assertEquals(listOf("其他对话"), linesToBring(state, {}, null).map { it.label })
     }
 
     @Test fun oneSeesWhoSaidItAndSheReadsThatItWasHer() {
@@ -38,15 +38,15 @@ class TalkMenusTest {
 
     @Test fun aTaskThatIsPrivateStaysWhereItIs() {
         val all = read("work")
-        val offered = linesToBring(all, {}, null).firstOrNull { it.label == "工作室里的一件事" }?.within.orEmpty().map { it.label }
+        val offered = linesToBring(all, {}, null).firstOrNull { it.label == "工作室任务" }?.within.orEmpty().map { it.label }
         assertTrue(offered.isNotEmpty())
         assertTrue(all.work.tasks.filter { it.confidential || it.away || it.takenBack }.none { it.title in offered })
     }
 
     @Test fun theTalkOffersWhatItCanDoNow() {
         fun labels(talk: DialogueState) = linesOfTheTalk(state.copy(dialogue = talk), {}, {}, {}).map { it.label }
-        assertEquals(listOf("悄悄话", "别处说过的", "放大"), labels(DialogueState(detent = DialogueDetent.HALF)))
+        assertEquals(listOf("悄悄话", "其他对话", "放大"), labels(DialogueState(detent = DialogueDetent.HALF)))
         assertEquals(listOf("缩小"), labels(DialogueState(detent = DialogueDetent.FULL, shutterActive = true)))
-        assertFalse("别处说过的" in linesOfTheTalk(KinUiState(), {}, {}, {}).map { it.label })
+        assertFalse("其他对话" in linesOfTheTalk(KinUiState(), {}, {}, {}).map { it.label })
     }
 }

@@ -41,7 +41,7 @@ class DeedsTest {
         }
         override suspend fun take(id: String) = kept.remove(id) != null
         val wishes get() = state.value.days.wishes.map { it.ref.raw }
-        fun remove(id: String, about: String = id) = deeds.later(deed(id, about), "收起来了")
+        fun remove(id: String, about: String = id) = deeds.later(deed(id, about), "已归档")
         fun deed(id: String, about: String = id, anew: (suspend () -> Ask)? = null) = Deed(about, sends("desires/archive") { known("id", id) }, listOf(reads("home")), anew = anew) { it.without(id) }
     }
     private companion object {
@@ -53,7 +53,7 @@ class DeedsTest {
     @Test fun shownAtOnceAndSentOnceAfterSixSeconds() = house { house ->
         house.remove("a")
         assertEquals(listOf("b"), house.wishes)
-        assertEquals("收起来了" to 6_000L, house.state.value.offers.single().let { it.text to it.until })
+        assertEquals("已归档" to 6_000L, house.state.value.offers.single().let { it.text to it.until })
         assertEquals("in safety from the first moment", listOf("a"), house.kept.values.map { it.body!!.str("id") })
         assertEquals(6_000L, house.savedUntil)
         advanceTimeBy(5_999)
@@ -127,16 +127,16 @@ class DeedsTest {
         house.remove("a")
         advanceTimeBy(6_001)
         assertEquals(listOf("a", "b"), house.wishes)
-        assertEquals("没成，再试一次", house.state.value.error)
+        assertEquals("操作失败，请重试", house.state.value.error)
         assertEquals(1, house.kept.size)
         assertEquals("a host in trouble is not asked again", emptyList<String>(), house.read)
         house.trouble = IOException("timeout")
         house.deeds.act(house.deed("a"))
-        assertEquals("没连上，过一会儿再试", house.state.value.error)
+        assertEquals("连接失败，请稍后重试", house.state.value.error)
         house.trouble = RelayException.Conflict("{}")
         house.known = { it.without("b") }
         house.deeds.act(house.deed("a"))
-        assertEquals("刚刚有变动，看一眼再试", house.state.value.error)
+        assertEquals("内容刚有更新，请刷新后重试", house.state.value.error)
         assertEquals("what it has become is read", listOf("a"), house.wishes)
     }
 
@@ -191,17 +191,17 @@ class DeedsTest {
         house.deeds.appLeft()
         advanceTimeBy(6001)
         assertEquals(1, house.kept.size)
-        assertEquals("它已经不在了", house.state.value.error)
+        assertEquals("该内容已不存在", house.state.value.error)
         assertEquals(listOf("a", "b"), house.wishes)
     }
 
     @Test fun whatTakesLongerThanTheRelayWaitsIsNoFailure() = house { house ->
         house.trouble = RelayException.HttpError(504, """{"error":"relay_timeout"}""")
         house.deeds.act(house.deed("a", about = Slow.TIDY_MEMORY))
-        assertEquals(listOf("还没忙完，过一会儿再来看"), house.said)
+        assertEquals(listOf("正在处理，请稍后查看"), house.said)
         assertNull(house.state.value.error)
         house.deeds.act(house.deed("a"))
-        assertEquals("家里的电脑没应声，过一会儿再试", house.state.value.error)
+        assertEquals("家里电脑无响应，请稍后重试", house.state.value.error)
     }
 
     @Test fun aReadingThatCannotBeUnderstoodLeavesWhatWasDone() = house { house ->

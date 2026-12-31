@@ -13,7 +13,7 @@ object WidgetPrivacyFilter {
         if (tainted || text.isNullOrBlank() || containsSensitiveRef(text)) fallback else text.trim()
 
     fun redactStudioTitle(title: String?, tainted: Boolean) =
-        if (tainted) "工作室有件私密的事等你点头" else redactText(title, false, "有一项任务等待确认")
+        if (tainted) "工作室有一项私密任务等待审批" else redactText(title, false, "有一项任务等待审批")
 
     // Drop private branches before flattening labels, so a parent flag also protects every child.
     internal fun clean(node: JsonElement): JsonElement = when (node) {

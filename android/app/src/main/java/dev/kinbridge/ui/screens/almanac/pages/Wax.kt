@@ -50,7 +50,7 @@ import dev.kinbridge.ui.theme.LivingGlassColors
 import kotlinx.coroutines.launch
 
 /** The letter pressed into the wax: hers bears her own. */
-internal fun sealOf(isHers: Boolean) = if (isHers) "K" else "封"
+internal fun sealOf(isHers: Boolean) = if (isHers) "K" else "封存"
 
 /** Molten and set again: red all through, dark at its rim, with the light on it from the upper left. */
 private class WaxPainter(colors: LivingGlassColors, private val size: Size) {
@@ -185,8 +185,8 @@ internal fun WaxKey(seal: String, isTaken: Boolean, may: () -> Boolean, onHot: (
             }
             .semantics {
                 role = Role.Button
-                contentDescription = "按住，把信封上"
-                onClick("封上") { if (!isTaken && mayNow()) taken(); true }
+                contentDescription = "长按封存"
+                onClick("封存") { if (!isTaken && mayNow()) taken(); true }
             },
         Alignment.Center,
     ) {

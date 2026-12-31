@@ -136,12 +136,12 @@ internal fun YearField(
             "一年的颜色", "${shown.season.season.label}，${Words.sayHour(shown.hour)}",
             when (hand.how) {
                 YearHand.How.NOW -> "现在"
-                YearHand.How.PASSING -> "松手就能留下"
+                YearHand.How.PASSING -> "松开保存"
                 YearHand.How.OFFERED -> ""
             },
             key = {
                 Arrives(hand.how == YearHand.How.OFFERED) {
-                    LivingGlassButton("留下这个颜色", {
+                    LivingGlassButton("保存颜色", {
                         val taken = hand.moment ?: return@LivingGlassButton
                         hand.rest()
                         onKeep(wornAt(taken, place, latest))
@@ -164,7 +164,7 @@ private fun Field(place: YearPlace, now: YearMoment, hand: YearHand, kept: Colou
             .fillMaxWidth()
             .height(FieldHeight)
             .semantics {
-                contentDescription = "一年的颜色，按住它，走过钟点和季节"
+                contentDescription = "长按预览不同季节和时段的配色"
                 stateDescription = (hand.moment ?: now).let { "${it.season.season.label}，${Words.sayHour(it.hour)}" }
             }
             .pointerInput(hand) {

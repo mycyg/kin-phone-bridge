@@ -77,9 +77,9 @@ internal fun RoutineCard(
     val lines: List<Any> = routines + listOfNotNull(open?.takeIf { it.one == null })
     Column(modifier.fillMaxWidth().panel().padding(start = 18.dp, top = 10.dp, end = 8.dp, bottom = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            CardName("固定的事", Modifier.weight(1f))
-            RoundKey(GlassIcons.Plus, "添一件固定的事", {
-                menus.open("添一件", listOf(MenuItem("固定的事", GlassIcons.Refresh, "每天，或每周的哪几天", act = ::begin)) + begins())
+            CardName("例行事项", Modifier.weight(1f))
+            RoundKey(GlassIcons.Plus, "添加例行事项", {
+                menus.open("添加事项", listOf(MenuItem("例行事项", GlassIcons.Refresh, act = ::begin)) + begins())
             })
         }
         LivingRows(lines, { (it as? Routine)?.ref ?: "new" }) { line ->
@@ -99,7 +99,7 @@ internal fun RoutineCard(
                 }
             }
         }
-        if (isKnown && lines.isEmpty()) Words("每天、每周都要的事，记一次就好。", Modifier.padding(end = 12.dp, bottom = 8.dp), type.label, glassColors.ink2)
+        if (isKnown && lines.isEmpty()) Words("暂无例行事项", Modifier.padding(end = 12.dp, bottom = 8.dp), type.label, glassColors.ink2)
     }
 }
 
@@ -108,11 +108,11 @@ private fun RoutineLine(one: Routine, now: Long, zone: ZoneId, deeds: RoutineDee
     val colors = glassColors
     val lines = {
         listOfNotNull(
-            MenuItem(if (one.skipped) "下次不跳过了" else "跳过下一次", GlassIcons.Earlier) { deeds.skip(one) }.takeIf { one.on || one.skipped },
+            MenuItem(if (one.skipped) "取消跳过" else "跳过下一次", GlassIcons.Earlier) { deeds.skip(one) }.takeIf { one.on || one.skipped },
             // A rhythm only she can write stays hers.
-            MenuItem("改一改", GlassIcons.Pencil, act = onChange).takeIf { one.beat != null },
+            MenuItem("编辑", GlassIcons.Pencil, act = onChange).takeIf { one.beat != null },
             MenuItem("问问 Kin", GlassIcons.Presence) { deeds.talk(one) },
-            MenuItem("移走", GlassIcons.Trash, isDanger = true) { deeds.remove(one) },
+            MenuItem("删除", GlassIcons.Trash, isDanger = true) { deeds.remove(one) },
         )
     }
     Row(
@@ -157,7 +157,7 @@ private fun FixingForm(now: Fixing, recipients: List<Recipient>, onChange: (Fixi
     val often = Words.sayBeat(now.days)
     val hour = Words.sayHour(now.at.minuteOfDay / 60f)
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-        OneLine(now.title, "固定要做什么？", { onChange(now.copy(title = it)) }, ::keep, Modifier.focusRequester(focus))
+        OneLine(now.title, "例行事项名称", { onChange(now.copy(title = it)) }, ::keep, Modifier.focusRequester(focus))
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
             Choice(often, "哪几天") {
                 menus.open("哪几天") {
@@ -172,12 +172,12 @@ private fun FixingForm(now: Fixing, recipients: List<Recipient>, onChange: (Fixi
                     }
                 }
             }
-            Choice(hour, "几点") { asksForHour = true }
-            Choice(Words.beside("给", recipientName(now.whom, recipients)), "给谁") { menus.open("给谁", recipientLines(now.whom, recipients) { onChange(latest[0].copy(whom = it)) }) }
+            Choice(hour, "提醒时间") { asksForHour = true }
+            Choice(Words.beside("给", recipientName(now.whom, recipients)), "提醒对象") { menus.open("提醒对象", recipientLines(now.whom, recipients) { onChange(latest[0].copy(whom = it)) }) }
         }
-        Box { Keep(if (now.one == null) "记下" else "改好了", isReady = now.title.isNotBlank(), onNever = onNever, onKeep = ::keep) }
+        Box { Keep("保存", isReady = now.title.isNotBlank(), onNever = onNever, onKeep = ::keep) }
     }
-    if (asksForHour) PickHour("几点", now.at, { asksForHour = false }) { if (it != null) onChange(latest[0].copy(at = it)) }
+    if (asksForHour) PickHour("提醒时间", now.at, { asksForHour = false }) { if (it != null) onChange(latest[0].copy(at = it)) }
 }
 
 /** 每天, 工作日, 周末, 每周一、三. */

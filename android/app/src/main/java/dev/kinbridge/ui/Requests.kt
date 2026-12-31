@@ -1126,7 +1126,7 @@ internal object Progress {
     ) }
     /** What stands by itself. */
     private val sentences by lazy { signs(
-        """^(?:waiting for|awaiting|needs?|requires?|requesting) (?:your |user |human )?(?:approval|permission|confirmation|review)\b|^(?:approval|permission|confirmation) (?:is )?(?:needed|required|requested)\b""" to "等你点头",
+        """^(?:waiting for|awaiting|needs?|requires?|requesting) (?:your |user |human )?(?:approval|permission|confirmation|review)\b|^(?:approval|permission|confirmation) (?:is )?(?:needed|required|requested)\b""" to "等待审批",
         """^(?:waiting|idle|sleeping|paused)\b""" to "正在等", """\bretrying\b|^(?:reconnecting|trying again)\b""" to "正在再试一次", """^connecting\b""" to "正在连接",
         """^(?:thinking|reasoning|pondering|considering|reflecting)\b""" to "正在想", """^(?:planning|updat\w+ (?:the |my )?(?:plan|todos?|todo list)|creating (?:a |the )?plan)\b""" to "正在想怎么做",
         """^(?:working|processing|running|executing|in progress|busy)(?: on it)?$""" to "正在做", """^(?:searching the web|web search)\b""" to "正在上网查",

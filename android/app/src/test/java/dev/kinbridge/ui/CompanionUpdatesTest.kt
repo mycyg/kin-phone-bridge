@@ -51,7 +51,7 @@ class CompanionUpdatesTest {
 
     @Test fun lastNightAndArchiveKeepTheHostsDate() {
         val run = """{"examined":7,"archived":3,"synthesized":1,"summary":"整理好了"}"""
-        assertEquals("上次看过 7 条记忆，收起 3 条，合成 1 条，整理好了", payload("""{"run":$run}""").sleepSummary())
+        assertEquals("上次检查 7 条记忆，归档 3 条，合并 1 条，整理好了", payload("""{"run":$run}""").sleepSummary())
         assertEquals(payload(run).sleepSummary(), payload("""{"run":$run}""").sleepSummary())
         val archive = payload("""{"items":[{"archive_id":"a","archived_at":"2026-01-01T00:00:00Z","restorable":true,"content":"初雪"}]}""")
         assertEquals(1767225600000L, archive.sleepArchive(Fixtures.zone).single().archivedAt)

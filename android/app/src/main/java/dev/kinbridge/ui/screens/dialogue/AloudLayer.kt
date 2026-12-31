@@ -240,7 +240,7 @@ private fun Bead(phase: Aloud, room: Room, isPainted: Boolean, share: () -> Floa
             .semantics {
                 contentDescription = "Kin"
                 role = Role.Button
-                onClick(if (phase == Aloud.LISTENS) "我说完了" else "让她停下") { onTap(); true }
+                onClick(if (phase == Aloud.LISTENS) "我说完了" else "停止回复") { onTap(); true }
             },
     )
 }
@@ -272,7 +272,7 @@ private fun Caption(ear: Ear, phase: Aloud, onEnd: () -> Unit, modifier: Modifie
             val isOn = phase == Aloud.LISTENS || phase == Aloud.SPEAKS || phase == Aloud.THINKS
             Box(
                 Modifier.size(48.dp).graphicsLayer { alpha = if (isOn) 1f else 0.4f }.glassKey(colors, 24.dp).glassClickable(24.dp, isOn, ear::tap)
-                    .semantics { contentDescription = if (isMine) "我说完了" else "让她停下" },
+                    .semantics { contentDescription = if (isMine) "我说完了" else "停止回复" },
                 Alignment.Center,
             ) { GlassIcon(if (isMine) GlassIcons.Check else GlassIcons.Stop, colors.ink, 20.dp) }
             BasicText(

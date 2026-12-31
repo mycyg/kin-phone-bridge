@@ -54,7 +54,7 @@ internal fun MindCard(thought: String?, since: String?, isRead: Boolean, onTalk:
 @Composable
 private fun TalkKey(onTalk: () -> Unit) {
     Box(Modifier.glassClickable(24.dp, onClick = onTalk).height(48.dp), Alignment.Center) {
-        Box(Modifier.height(32.dp).glassKey(glassColors, 16.dp).padding(horizontal = 16.dp), Alignment.Center) { Words("聊聊", style = type.label.onLight(), lines = 1) }
+        Box(Modifier.height(32.dp).glassKey(glassColors, 16.dp).padding(horizontal = 16.dp), Alignment.Center) { Words("和她聊聊", style = type.label.onLight(), lines = 1) }
     }
 }
 

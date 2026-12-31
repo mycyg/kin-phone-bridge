@@ -170,7 +170,7 @@ private fun rememberDeeds(vm: KinViewModel, panes: Panes, settings: SettingsStat
             },
             finish = { item ->
                 vm.days.finish(item, true)
-                notices.offer("做完了") { vm.days.finish(item, false) }
+                notices.offer("已完成") { vm.days.finish(item, false) }
             },
             letGo = { vm.days.letGo(it.ref) },
             release = { thing ->

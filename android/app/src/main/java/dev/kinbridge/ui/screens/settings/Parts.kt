@@ -230,7 +230,7 @@ internal fun SearchField(asked: String, hint: String, onAsk: (String) -> Unit, m
                     if (asked.isEmpty()) Words(hint, style = words, color = colors.ink2, lines = 1)
                     field()
                 }
-                if (asked.isNotEmpty()) RoundKey(GlassIcons.Close, "不找了", {
+                if (asked.isNotEmpty()) RoundKey(GlassIcons.Close, "取消", {
                     onAsk("")
                     focus.clearFocus()
                 })

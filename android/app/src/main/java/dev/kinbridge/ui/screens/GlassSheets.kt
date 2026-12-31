@@ -69,10 +69,10 @@ internal val type @Composable get() = LivingGlassTheme.typography
 
 internal val LinkState.label
     get() = when (this) {
-        LinkState.PHONE_OFFLINE -> "没有网，先看上次的"
-        LinkState.VPS_UNREACHABLE -> "找 Kin 中"
-        LinkState.MAC_OFFLINE -> "家里的电脑歇着，先看上次的"
-        LinkState.ONLINE -> "连着 Kin"
+        LinkState.PHONE_OFFLINE -> "当前无网络，先看缓存内容"
+        LinkState.VPS_UNREACHABLE -> "连接中"
+        LinkState.MAC_OFFLINE -> "家里电脑离线，先看缓存内容"
+        LinkState.ONLINE -> "已连接 Kin"
     }
 
 @Composable

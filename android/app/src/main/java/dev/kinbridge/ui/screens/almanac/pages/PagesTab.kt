@@ -130,7 +130,7 @@ internal fun PagesTab(state: KinUiState, vm: KinViewModel) {
             item("head", "head") {
                 ShelfHead(kind, shown.size, { state.kindsToChoose(kind, began, ::choose) }, Modifier.arrives(0)) {
                     KindKey(kind, state, places, { open(Opened.Ways, WaysKey) }, pick, vm)
-                    LivingGlassButton("写一封信", { open(Opened.Writing, WriteKey) }, Modifier.unfolds(places.of(WriteKey)), icon = GlassIcons.Letter)
+                    LivingGlassButton("写时光信", { open(Opened.Writing, WriteKey) }, Modifier.unfolds(places.of(WriteKey)), icon = GlassIcons.Letter)
                 }
             }
             val out = state.shelf.outNow.filter { it.kind.isSeenAt(kind) }
@@ -148,7 +148,7 @@ internal fun PagesTab(state: KinUiState, vm: KinViewModel) {
                 LivingGlassButton("加载更早", vm::loadOlderDiary)
             }
             if (shown.isEmpty()) item("nothing", "nothing") {
-                if (wanted.isNotBlank()) Empty("没有这样的表情。") else NothingHere(kind, state.connectivity.linkState, { open(Opened.Writing, WriteKey) }, pick)
+                if (wanted.isNotBlank()) Empty("未找到相关表情") else NothingHere(kind, state.connectivity.linkState, { open(Opened.Writing, WriteKey) }, pick)
             }
         }
         when (val what = opened) {
@@ -208,8 +208,8 @@ private fun LazyListScope.stickers(
 ) {
     if (all > ManyStickers) item("search", "search") {
         Row(Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically) {
-            Field(wanted, "找一张表情", Modifier.weight(1f), onChange = search)
-            if (wanted.isNotEmpty()) RoundKey(GlassIcons.Close, "不找了", { search("") })
+            Field(wanted, "搜索表情", Modifier.weight(1f), onChange = search)
+            if (wanted.isNotEmpty()) RoundKey(GlassIcons.Close, "取消", { search("") })
         }
     }
     if (shown.isNotEmpty()) item(StickersKey, StickersKey) {

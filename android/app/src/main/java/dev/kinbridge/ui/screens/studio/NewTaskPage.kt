@@ -113,7 +113,7 @@ internal fun NewTaskPage(work: WorkState, plan: Plan, desk: RoomDesk, onKeep: (S
         modifier.fillMaxSize().padding(bottom = (keyboard + 8.dp).coerceAtLeast(space.dockTop + AboveTheDock)).panel(30.dp).clip(RoundedCornerShape(30.dp)).then(mists.paint())
             .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }.semantics { paneTitle = "新任务" },
     ) {
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 6.dp), Arrangement.End) { RoundKey(GlassIcons.Close, "关上", onBack) }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 6.dp), Arrangement.End) { RoundKey(GlassIcons.Close, "关闭", onBack) }
         val who: @Composable (Modifier) -> Unit = { place ->
             Column(place.verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
                 // With the keyboard up there is room for the balls only.
@@ -131,7 +131,7 @@ internal fun NewTaskPage(work: WorkState, plan: Plan, desk: RoomDesk, onKeep: (S
             val choices = dev.kinbridge.ui.attachmentMenu(desk.files)
             val menus = LocalMenus.current
             dev.kinbridge.ui.AttachmentStrip(desk.files)
-            dev.kinbridge.ui.glass.LivingGlassButton("带上材料", { menus.open("带上材料", choices) }, enabled = !isGoing && !desk.files.uploading)
+            dev.kinbridge.ui.glass.LivingGlassButton("添加附件", { menus.open("添加附件", choices) }, enabled = !isGoing && !desk.files.uploading)
             Where(plan, work, isGoing)
             Say(plan, work, field, isGoing, ::write, ::start, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp))
         }
@@ -153,16 +153,16 @@ private fun Where(plan: Plan, work: WorkState, isShut: Boolean) {
     val lit = plan.chosenOf(work.crew)
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 20.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Row(Modifier.glassWell(colors, 22.dp).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Choice("临时沙箱", plan.place == null, "一个新的文件夹，外面的都不会动") { if (!isShut) { plan.place = null; plan.hasCopies = false } }
-            Choice(plan.place?.name ?: "选择项目", plan.place != null, "在哪个文件夹里做", opens = true) {
-                if (!isShut) menus.open("在哪儿做") { placesMenu(plan, work) }
+            Choice("临时沙箱", plan.place == null, "使用临时工作目录") { if (!isShut) { plan.place = null; plan.hasCopies = false } }
+            Choice(plan.place?.name ?: "选择项目", plan.place != null, "选择工作目录", opens = true) {
+                if (!isShut) menus.open("工作目录") { placesMenu(plan, work) }
             }
         }
         val says = when {
-            work.crew?.together == false -> "工作室还没开"
-            lit.isEmpty() -> if (work.crew == null) "" else "没点的话，Kin 来挑人"
+            work.crew?.together == false -> "工作室未启用"
+            lit.isEmpty() -> if (work.crew == null) "" else "由 Kin 分配帮手"
             lit.size == 1 -> Words.beside(lit[0].helper.name, "已激活")
-            else -> "${lit.size} 位专家已激活"
+            else -> "${lit.size} 位帮手已激活"
         }
         Words(says, Modifier.weight(1f), type.label.copy(textAlign = TextAlign.End), colors.ink2, 2)
     }
@@ -170,8 +170,8 @@ private fun Where(plan: Plan, work: WorkState, isShut: Boolean) {
 
 private fun placesMenu(plan: Plan, work: WorkState): List<MenuItem> = work.places.map { place ->
     MenuItem(place.name, GlassIcons.Folder, isChosen = plan.place?.ref == place.ref) { plan.place = place }
-}.ifEmpty { listOf(MenuItem("还没有做过事的文件夹", detail = "先在电脑上选一次", isEnabled = false)) } +
-    if (work.crew?.apart == true && plan.place != null) listOf(MenuItem("另抄一份来改", GlassIcons.Copy, "原来的先不动", isChosen = plan.hasCopies, opensGroup = true, keepsOpen = true) { plan.hasCopies = !plan.hasCopies }) else emptyList()
+}.ifEmpty { listOf(MenuItem("暂无可用项目", detail = "请先在电脑端选择项目", isEnabled = false)) } +
+    if (work.crew?.apart == true && plan.place != null) listOf(MenuItem("在副本中编辑", GlassIcons.Copy, isChosen = plan.hasCopies, opensGroup = true, keepsOpen = true) { plan.hasCopies = !plan.hasCopies }) else emptyList()
 
 @Composable
 private fun Choice(label: String, isChosen: Boolean, about: String, opens: Boolean = false, onPress: () -> Unit) {
@@ -209,19 +209,19 @@ private fun Say(plan: Plan, work: WorkState, field: FocusRequester, isGoing: Boo
             lines = 6, isClosed = isGoing, options = KeyboardOptions(KeyboardCapitalization.Sentences),
         )
         Grows(plan.name != null) {
-            Along(GlassIcons.Pencil, "不起名字了", { plan.name = null }) {
-                Writing(plan.name.orEmpty(), { plan.name = it.take(80) }, type.body, "给它起个名字", "名字", Modifier.weight(1f).padding(vertical = 10.dp))
+            Along(GlassIcons.Pencil, "取消命名", { plan.name = null }) {
+                Writing(plan.name.orEmpty(), { plan.name = it.take(80) }, type.body, "输入任务名称", "名称", Modifier.weight(1f).padding(vertical = 10.dp))
             }
         }
         Grows(plan.isApart) {
-            Along(GlassIcons.Apart, "不用各写各的了", { plan.isApart = false }) { Words("先各写各的，写完一起揭开", Modifier.weight(1f), type.body, lines = 1) }
+            Along(GlassIcons.Apart, "取消独立作答", { plan.isApart = false }) { Words("独立作答", Modifier.weight(1f), type.body, lines = 1) }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Besides(plan, isGoing)
             HowFar(plan, isGoing)
             Spacer(Modifier.weight(1f))
             val shown = animateFloatAsState(if (isGoing) 0.55f else 1f, tween(240), label = "going")
-            SendKey("交给他们", plan.text.isNotBlank() && work.crew?.together != false, onGo, Modifier.graphicsLayer { alpha = shown.value }, isEnabled = !isGoing)
+            SendKey("开始任务", plan.text.isNotBlank() && work.crew?.together != false, onGo, Modifier.graphicsLayer { alpha = shown.value }, isEnabled = !isGoing)
         }
     }
 }
@@ -239,11 +239,11 @@ private fun Along(icon: ImageVector, about: String, onRemove: () -> Unit, conten
 @Composable
 private fun Besides(plan: Plan, isShut: Boolean) {
     val menus = LocalMenus.current
-    RoundKey(GlassIcons.Plus, "还要说清楚什么", {
-        menus.open("还要说清楚什么") {
+    RoundKey(GlassIcons.Plus, "更多选项", {
+        menus.open("更多选项") {
             listOf(
-                MenuItem("起个名字", GlassIcons.Pencil, "不起也行，会从你的话里取", isEnabled = plan.name == null) { plan.name = "" },
-                MenuItem("先各写各的", GlassIcons.Apart, "写完一起揭开", isChosen = plan.isApart) { plan.isApart = !plan.isApart },
+                MenuItem("设置任务名称", GlassIcons.Pencil, isEnabled = plan.name == null) { plan.name = "" },
+                MenuItem("独立作答", GlassIcons.Apart, isChosen = plan.isApart) { plan.isApart = !plan.isApart },
             )
         }
     }, isEnabled = !isShut)
@@ -254,14 +254,14 @@ private fun Besides(plan: Plan, isShut: Boolean) {
 private fun HowFar(plan: Plan, isShut: Boolean) {
     val menus = LocalMenus.current
     val colors = glassColors
-    val says = plan.tier?.word ?: "跟平时一样"
+    val says = plan.tier?.word ?: "使用默认权限"
     Row(
         Modifier.glassClickable(22.dp, !isShut) {
-            menus.open("动手之前") {
-                listOf(MenuItem("跟平时一样", detail = "照设置里各自的规矩", isChosen = plan.tier == null) { plan.tier = null }) +
+            menus.open("操作权限") {
+                listOf(MenuItem("使用默认权限", isChosen = plan.tier == null) { plan.tier = null }) +
                     Tier.entries.mapIndexed { at, tier -> MenuItem(tier.word, detail = tier.note, isChosen = plan.tier == tier, opensGroup = at == 0) { plan.tier = tier } }
             }
-        }.semantics(mergeDescendants = true) { contentDescription = "动手之前，$says" }.heightIn(min = 44.dp).padding(horizontal = 10.dp),
+        }.semantics(mergeDescendants = true) { contentDescription = "操作权限，$says" }.heightIn(min = 44.dp).padding(horizontal = 10.dp),
         Arrangement.spacedBy(5.dp), Alignment.CenterVertically,
     ) {
         Words(says, style = type.label, color = colors.ink2, lines = 1)

@@ -83,7 +83,7 @@ internal fun ColumnScope.Inside(leaf: Leaf, now: Long, vm: KinViewModel, takesRe
         }
         is Leaf.Glimpsed -> {
             PageTitle(leaf.title(now))
-            val excuse = remember { vm.state.value.connectivity.linkState.excuse("再翻开看") }
+            val excuse = remember { vm.state.value.connectivity.linkState.excuse("查看详情") }
             if (excuse != null) Quiet(excuse, Modifier.padding(PaneSide, 8.dp))
         }
         is Leaf.StickerSheet, is Leaf.Herself -> Unit
@@ -121,8 +121,8 @@ private fun TraitPage(trait: Trait, now: Long, isDoubted: Boolean, takeBack: (St
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
         Row(Modifier.padding(PaneSide, 10.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
-            Field(why, "哪里不像，不写也行", Modifier.weight(1f).focusRequester(focus)) { why = it }
-            LivingGlassButton("收回", { takeBack(why) })
+            Field(why, "原因（可选）", Modifier.weight(1f).focusRequester(focus)) { why = it }
+            LivingGlassButton("撤销", { takeBack(why) })
         }
     }
 }

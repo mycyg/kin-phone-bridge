@@ -8,13 +8,13 @@ class AlertNotificationsTest {
     private fun alert(kind: String, hint: String? = null, tainted: Boolean = false) = AlertItemDto(alertId = "a", kind = kind, titleHint = hint, tainted = tainted)
 
     @Test fun aLockedScreenSaysThatSomethingHappenedNotWhat() {
-        assertEquals("有件事等你点头", AlertNotifications.says(alert("approval", "Codex 想重启温室")))
-        assertEquals("有件私密的事做完了", AlertNotifications.says(alert("task_done", tainted = true)))
-        assertEquals("有件私密的事做完了", AlertNotifications.says(alert("task_completed", tainted = true)))
-        assertEquals("工作室有件私密的事等你点头", AlertNotifications.says(alert("approval", tainted = true)))
+        assertEquals("有一项任务等待审批", AlertNotifications.says(alert("approval", "Codex 想重启温室")))
+        assertEquals("有一项私密任务已完成", AlertNotifications.says(alert("task_done", tainted = true)))
+        assertEquals("有一项私密任务已完成", AlertNotifications.says(alert("task_completed", tainted = true)))
+        assertEquals("工作室有一项私密任务等待审批", AlertNotifications.says(alert("approval", tainted = true)))
         assertNull(AlertNotifications.hint(alert("proactive", "小红花").copy(purpose = "period")))
         assertNull(AlertNotifications.hint(alert("proactive", "小红花").copy(cycleId = "c")))
-        assertEquals("有件事想问你", AlertNotifications.says(alert("question")))
+        assertEquals("有一项任务等待回复", AlertNotifications.says(alert("question")))
         assertEquals("Kin 有话跟你说", AlertNotifications.says(alert("proactive")))
     }
 

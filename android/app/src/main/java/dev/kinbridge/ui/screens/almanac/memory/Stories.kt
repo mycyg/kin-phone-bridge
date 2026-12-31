@@ -51,7 +51,7 @@ internal fun Stories(
     val reading = rememberReading(asked, vm, isThere = asked.isEmpty() && threads.isNotEmpty()) { vm.memories.readThreads(asked) }
     // While she cannot be asked, that is said once, by what stands above.
     if (threads.isEmpty() && link != LinkState.ONLINE) return
-    MemorySheet("来龙去脉", null, modifier) {
+    MemorySheet("事件脉络", null, modifier) {
         Sifted(threads, { it.ref.raw }) { thread, place ->
             Column {
                 if (place > 0) Hair(Modifier.padding(start = 6.dp, end = 14.dp))
@@ -59,7 +59,7 @@ internal fun Stories(
             }
         }
         if (threads.isEmpty()) Missing(reading, link, 3) {
-            Words(if (asked.isEmpty()) "一次就说完的事不会出现在这里。" else "没有跟这个有关的。", Modifier.padding(6.dp, 8.dp), quiet, glassColors.ink2)
+            Words(if (asked.isEmpty()) "暂无持续跟进的事件" else "未找到相关事件", Modifier.padding(6.dp, 8.dp), quiet, glassColors.ink2)
         }
     }
 }
@@ -78,19 +78,19 @@ private fun Story(thread: EventThread, all: ImmutableList<EventThread>, isOpen: 
         ?.let { thread.copy(course = it.course, settled = thread.settled.ifEmpty { it.settled }, open = thread.open.ifEmpty { it.open }) } ?: thread
     fun write() { if (!isOpen) toggle(); isWriting = true }
     fun menu() = listOfNotNull(
-        MenuItem("改名", GlassIcons.Pencil) { isNaming = true },
-        MenuItem("改一改", GlassIcons.Diary) { write() },
+        MenuItem("重命名", GlassIcons.Pencil) { isNaming = true },
+        MenuItem("编辑", GlassIcons.Diary) { write() },
         joining(all.filter { it.ref != thread.ref }, { it.title }) { into = it },
         MenuItem("和她聊聊", GlassIcons.Presence) { talk(thread.title) },
     )
     val colors = glassColors
     StoryRow(
         thread.title, spanOf(thread.began, thread.at, now),
-        if (whole.open.isNotEmpty()) Standing("还没完", mix(colors.lum, colors.plane, 0.25f)) else if (whole.settled.isNotEmpty()) Standing("了结了", colors.ok) else null,
+        if (whole.open.isNotEmpty()) Standing("标记为进行中", mix(colors.lum, colors.plane, 0.25f)) else if (whole.settled.isNotEmpty()) Standing("标记已结束", colors.ok) else null,
         isOpen, toggle, ::menu, isNaming, { next -> isNaming = false; next?.let { vm.memories.correctThread(thread, title = it) } },
         question = into?.let { other ->
             {
-                Question("把它并进「${other.title}」，以后只剩一件，分不开了。", "合起来", {
+                Question("把它并进「${other.title}」，以后只剩一件，分不开了。", "合并", {
                     isJoining = true
                     scope.launch { vm.memories.joinThreads(thread, other).join(); isJoining = false; into = null }
                 }, { into = null }, isBusy = isJoining)
@@ -99,7 +99,7 @@ private fun Story(thread: EventThread, all: ImmutableList<EventThread>, isOpen: 
     ) {
         val reading = rememberReading(thread.ref, vm, isThere = whole.course.isNotEmpty()) { vm.memories.readThread(thread.ref) }
         val gist = thread.text.orEmpty()
-        if (isWriting) Rewriting(gist, "改写这件事", voice, { next -> isWriting = false; next?.let { vm.memories.correctThread(thread, text = it) } })
+        if (isWriting) Rewriting(gist, "编辑事件", voice, { next -> isWriting = false; next?.let { vm.memories.correctThread(thread, text = it) } })
         else if (gist.isNotEmpty()) Words(gist, style = voice)
         val knots = remember(whole, now) { whole.knots(now) }
         if (knots.isNotEmpty()) KnotLine(knots) else if (reading.isBusy) Waiting(lines = 3) else if (reading.isLost) Again({ reading.again() })
@@ -108,7 +108,7 @@ private fun Story(thread: EventThread, all: ImmutableList<EventThread>, isOpen: 
 
 /** Which of the [others] it is the same as. */
 internal fun <T> joining(others: List<T>, name: (T) -> String, choose: (T) -> Unit): MenuItem? =
-    if (others.isEmpty()) null else MenuItem("和另一件合起来", GlassIcons.Link, within = others.map { MenuItem(name(it)) { choose(it) } })
+    if (others.isEmpty()) null else MenuItem("合并至其他事件", GlassIcons.Link, within = others.map { MenuItem(name(it)) { choose(it) } })
 
 /** 昨天到今天, or only the one day. */
 internal fun spanOf(from: Long?, until: Long?, now: Long): String {

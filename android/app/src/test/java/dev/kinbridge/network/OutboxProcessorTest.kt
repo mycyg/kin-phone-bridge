@@ -121,7 +121,7 @@ class OutboxProcessorTest {
         val failed = checkNotNull(store.get(id))
         assertEquals(2, failed.attemptCount)
         assertEquals("QUEUED", failed.status)
-        assertEquals("没连上，过一会儿再试", failed.lastError)
+        assertEquals("连接失败，请稍后重试", failed.lastError)
         assertEquals(draft, failed.payloadJson)
         processor.flushPending()
         assertEquals(2, ids.size)
@@ -136,7 +136,7 @@ class OutboxProcessorTest {
         val processor = OutboxProcessor(store) { throw RelayException.MacOffline(90.0) }
         val id = processor.enqueueAndSend("DIARY_REPLY", "diary/reply", draft, existingRequestId = "draft-1")
         assertEquals("draft-1", id)
-        assertEquals("家里的电脑没应声，过一会儿再试", store.get(id)?.lastError)
+        assertEquals("家里电脑无响应，请稍后重试", store.get(id)?.lastError)
         assertEquals(draft, store.get(id)?.payloadJson)
     }
 
@@ -155,7 +155,7 @@ class OutboxProcessorTest {
         processor.retryItem(id)
         assertEquals(1, attempts)
         assertEquals("CONFLICT", store.get(id)?.status)
-        assertEquals("刚刚有变动，看一眼再试", item.lastError)
+        assertEquals("内容刚有更新，请刷新后重试", item.lastError)
         assertEquals(draft, item.payloadJson)
         assertEquals(3, item.expectedGeneration)
         assertEquals(5, item.expectedSeatRev)

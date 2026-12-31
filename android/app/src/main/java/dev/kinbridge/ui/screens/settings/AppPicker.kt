@@ -63,7 +63,7 @@ internal fun rememberPhoneApps(): List<PhoneApp>? {
 /** Which apps never count: those that are switched on here are left out of what she is told, already on the phone. */
 @Composable
 internal fun AppPicker(apps: List<PhoneApp>?, left: ImmutableSet<String>, leaveOut: (String, Boolean) -> Unit, close: () -> Unit) {
-    Sheet("不算进去的应用", close, scroll = false) {
+    Sheet("排除应用列表", close, scroll = false) {
         if (apps == null) Waiting(lines = 8) else AppList(apps, left, leaveOut)
     }
 }
@@ -75,9 +75,9 @@ private fun ColumnScope.AppList(apps: List<PhoneApp>, left: ImmutableSet<String>
     val ordered = remember(apps) { apps.sortedByDescending { it.id in left } }
     val found = remember(ordered, asked) { ordered.filter { it.name.contains(asked.trim(), ignoreCase = true) } }
     val list = rememberLazyListState()
-    Note("打开的，手机上就先剔掉，她连名字都看不到。")
-    SearchField(asked, "找一个应用", { asked = it })
-    if (found.isEmpty()) return Empty("手机上没有叫这个名字的。")
+    Note("所选应用的名称和使用记录不会上传")
+    SearchField(asked, "搜索应用", { asked = it })
+    if (found.isEmpty()) return Empty("未找到相关应用")
     LazyColumn(Modifier.weight(1f).fadesAtItsEnds(list), list, PaddingValues(bottom = 18.dp)) {
         items(found, key = { it.id }) { app -> AppLine(app, app.id in left, Modifier.animateItem()) { leaveOut(app.id, it) } }
     }

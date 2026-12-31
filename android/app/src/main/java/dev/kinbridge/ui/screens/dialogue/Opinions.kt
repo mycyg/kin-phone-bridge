@@ -85,32 +85,32 @@ internal fun Opinions(vm: KinViewModel, selection: JsonObject, crew: Crew?, clos
         delay(2000)
         act("status", running)
     }
-    GlassSheet("听听别人怎么说", close) {
+    GlassSheet("征求意见", close) {
         crew?.helpers?.filter { it.ready }?.forEach { member ->
             LivingGlassButton("问问" + member.helper.name, { act("start", expert = member.helper.ref.raw) }, enabled = !busy)
         }
         if (!busy && !problem && rows.isEmpty() && crew?.helpers.orEmpty().none { it.ready })
-            Words("现在没有能问的帮手", style = type.body)
-        if (problem) LivingGlassButton("没读到，再试一次", { act("list") })
+            Words("暂无可用帮手", style = type.body)
+        if (problem) LivingGlassButton("读取失败，请重试", { act("list") })
         rows.forEach { row ->
             val name = crew?.helpers?.find { it.helper.ref.raw == row.str("specialistId") }?.helper?.name ?: "帮手"
             val approval = row.obj("approval")
             val state = row.str("state")
             Words(name + " · " + when {
-                approval.isNotEmpty() -> "等你点头"
-                state == "completed" -> "说完了"
-                state == "running" -> "正在想"
-                state == "cancelled" -> "停下了"
-                else -> "没读到"
+                approval.isNotEmpty() -> "等待审批"
+                state == "completed" -> "已完成"
+                state == "running" -> "分析中"
+                state == "cancelled" -> "已停止"
+                else -> "读取失败"
             }, style = type.body)
             if (approval.isNotEmpty()) {
-                LivingGlassButton("同意", { act("approve", row, allow = true) })
-                LivingGlassButton("不同意", { act("approve", row, allow = false) })
+                LivingGlassButton("允许", { act("approve", row, allow = true) })
+                LivingGlassButton("拒绝", { act("approve", row, allow = false) })
             }
-            if (state == "running") LivingGlassButton("停下", { act("cancel", row) })
+            if (state == "running") LivingGlassButton("停止分析", { act("cancel", row) })
             row.str("summary")?.let { Words(plain(it), style = type.body) }
-            if (row.flag("truncated")) LivingGlassButton("接着看", { act("output", row) })
-            if (state == "completed" && !row.flag("delivered")) LivingGlassButton("告诉她", { act("tell", row) })
+            if (row.flag("truncated")) LivingGlassButton("查看详情", { act("output", row) })
+            if (state == "completed" && !row.flag("delivered")) LivingGlassButton("告诉 Kin", { act("tell", row) })
         }
     }
 }

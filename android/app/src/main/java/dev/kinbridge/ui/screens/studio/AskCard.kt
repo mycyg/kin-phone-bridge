@@ -169,7 +169,7 @@ internal fun AskCard(
             }
             is Asked.Word -> {
                 val question = asked.question
-                Column(words) { AskHead(question.by, question.text ?: Words.beside(question.by.name, "想问你一件事"), null, left, others, onNext) }
+                Column(words) { AskHead(question.by, question.text ?: Words.beside(question.by.name, "有待你回复"), null, left, others, onNext) }
                 Picks(question) { choice -> answer(true) { onPick(choice) } }
             }
         }
@@ -195,10 +195,10 @@ private fun AskHead(by: Helper?, says: String, then: String?, left: Float?, othe
 @Composable
 private fun NodKeys(approval: Approval, isRead: Boolean, onVerdict: (Verdict) -> Unit, onExplain: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = if (approval.command == null) 14.dp else if (isOnItsSide()) 0.dp else 6.dp), Arrangement.spacedBy(8.dp)) {
-        LivingGlassButton("不行", { onVerdict(Verdict.NO) }, Modifier.weight(1f).heightIn(min = 50.dp))
+        LivingGlassButton("拒绝", { onVerdict(Verdict.NO) }, Modifier.weight(1f).heightIn(min = 50.dp))
         // The bright key is for what one has been able to read.
         if (isRead) SplitKey(approval, onVerdict, onExplain, Modifier.weight(1.75f))
-        else LivingGlassButton("不看也允许", { onVerdict(Verdict.ONCE) }, Modifier.weight(1.75f).heightIn(min = 50.dp))
+        else LivingGlassButton("允许", { onVerdict(Verdict.ONCE) }, Modifier.weight(1.75f).heightIn(min = 50.dp))
     }
 }
 
@@ -218,11 +218,11 @@ private fun WhatWillRun(command: String, standsOpen: Boolean, modifier: Modifier
     }
     Column(Modifier.bringIntoViewRequester(view)) {
         Row(
-            modifier.glassClickable(14.dp) { isOpen = !isOpen }.semantics { stateDescription = if (isOpen) "展开着" else "收着" }.heightIn(min = 48.dp).padding(start = 6.dp, end = 14.dp),
+            modifier.glassClickable(14.dp) { isOpen = !isOpen }.semantics { stateDescription = if (isOpen) "已展开" else "已收起" }.heightIn(min = 48.dp).padding(start = 6.dp, end = 14.dp),
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
             GlassIcon(GlassIcons.ChevronRight, colors.ink2, Modifier.width(14.dp).graphicsLayer { rotationZ = turn.value })
-            Words("到底会执行什么", style = type.label, color = colors.ink2, lines = 1)
+            Words("执行详情", style = type.label, color = colors.ink2, lines = 1)
         }
         Grows(isOpen) { CodeWell(command, Modifier.padding(top = 2.dp, bottom = 8.dp).semantics { contentDescription = "会执行 $command" }, wraps = true, most = if (isLying) Dp.Infinity else if (standsOpen) 130.dp else 170.dp) }
     }
@@ -235,17 +235,17 @@ private fun SplitKey(approval: Approval, onVerdict: (Verdict) -> Unit, onExplain
     val colors = glassColors
     Row(modifier.heightIn(min = 50.dp).lightBelow(), Arrangement.spacedBy(1.5.dp)) {
         Box(Modifier.weight(1f).heightIn(min = 50.dp).solidHalf(isFirst = true) { onVerdict(Verdict.ONCE) }.padding(horizontal = 10.dp), Alignment.Center) {
-            Words("允许这一次", style = type.body.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center), color = colors.onSolid, lines = 2)
+            Words("允许一次", style = type.body.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center), color = colors.onSolid, lines = 2)
         }
         Box(
             Modifier.width(50.dp).heightIn(min = 50.dp).solidHalf(isFirst = false) {
                 val forTheTask = when {
-                    approval.mayAllowForTask -> MenuItem("这件事里都允许", GlassIcons.Check, "同样的事不再问") { onVerdict(Verdict.FOR_THE_TASK) }
-                    approval.asksEachTime -> MenuItem("这件事里都允许", GlassIcons.Check, "这一步每次都得问", isEnabled = false)
+                    approval.mayAllowForTask -> MenuItem("本任务内不再询问", GlassIcons.Check) { onVerdict(Verdict.FOR_THE_TASK) }
+                    approval.asksEachTime -> MenuItem("本任务内不再询问", GlassIcons.Check, "此操作需要逐次审批", isEnabled = false)
                     else -> null
                 }
-                menus.open("别的回答", listOfNotNull(forTheTask, MenuItem("不行，说说原因", GlassIcons.Reply, opensGroup = forTheTask != null, act = onExplain)))
-            }.semantics { contentDescription = "别的回答" },
+                menus.open("更多选项", listOfNotNull(forTheTask, MenuItem("拒绝并说明原因", GlassIcons.Reply, opensGroup = forTheTask != null, act = onExplain)))
+            }.semantics { contentDescription = "更多选项" },
             Alignment.Center,
         ) { GlassIcon(GlassIcons.ChevronDown, colors.onSolid, 17.dp) }
     }
@@ -279,7 +279,7 @@ private fun Modifier.lightBelow(): Modifier {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Picks(question: Question, onPick: (String) -> Unit) {
-    val choices = remember(question) { listOfNotNull(question.asksFor?.let { "可以，${it.word}吧" }) + choicesIn(question.text) }
+    val choices = remember(question) { listOfNotNull(question.asksFor?.let { "允许，${it.word}" }) + choicesIn(question.text) }
     if (choices.isEmpty()) return Spacer(Modifier.height(2.dp))
     FlowRow(Modifier.fillMaxWidth().padding(start = 42.dp, top = 13.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         choices.forEach { choice -> LivingGlassButton(choice, { onPick(choice) }, Modifier.heightIn(min = 48.dp)) }

@@ -68,7 +68,7 @@ internal enum class Corner { FILES, TRAIL, WORDS, GOAL, RECIPES, RULES }
 internal fun ResultsSheet(task: WorkTask, room: Room?, corner: Corner, run: Ref?, from: Unfold?, vm: KinViewModel, deeds: TaskDeeds, onOpen: (WorkFile) -> Unit, close: () -> Unit) {
     LaunchedEffect(task.ref) { vm.tasks.readPoints(task) }
     Sheet("结果", close, from = from) {
-        if (task.files.isEmpty()) Hint(if (task.running) "还在做，做出来的东西会放在这里" else "这次没有留下文件", Modifier.padding(vertical = 6.dp))
+        if (task.files.isEmpty()) Hint(if (task.running) "任务进行中" else "暂无文件", Modifier.padding(vertical = 6.dp))
         Column(Modifier.fillMaxWidth()) {
             task.files.forEachIndexed { index, file ->
                 if (index > 0) Hair()
@@ -80,10 +80,10 @@ internal fun ResultsSheet(task: WorkTask, room: Room?, corner: Corner, run: Ref?
         if (points.isNotEmpty()) Trail(task, room, points, vm, startsOpen = corner == Corner.TRAIL)
         Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             val stretches = remember(room?.events, task.busy) { stretchesOfWork(task, room) }
-            Drawer("帮手的原话", stretches.isNotEmpty(), corner == Corner.WORDS) { Originals(task, room, stretches, run, vm) }
-            Drawer("一直做到……", task.running || room?.goal != null, corner == Corner.GOAL, room?.goal?.let(Words::goalSays)) { Until(task, room?.goal, vm) }
-            Drawer("存成做法", room?.recipes?.isNotEmpty() == true, corner == Corner.RECIPES) { Recipes(task, room?.recipes.orEmpty(), vm) }
-            Drawer("放行过的命令", task.rules.isNotEmpty(), corner == Corner.RULES, Words.howMany(task.rules.size, "条")) { Rules(task) { deeds.forgetRules(task) } }
+            Drawer("帮手原文", stretches.isNotEmpty(), corner == Corner.WORDS) { Originals(task, room, stretches, run, vm) }
+            Drawer("目标模式", task.running || room?.goal != null, corner == Corner.GOAL, room?.goal?.let(Words::goalSays)) { Until(task, room?.goal, vm) }
+            Drawer("保存为技能", room?.recipes?.isNotEmpty() == true, corner == Corner.RECIPES) { Recipes(task, room?.recipes.orEmpty(), vm) }
+            Drawer("已放行规则", task.rules.isNotEmpty(), corner == Corner.RULES, Words.howMany(task.rules.size, "条")) { Rules(task) { deeds.forgetRules(task) } }
         }
         task.where?.let { Words(it, Modifier.padding(top = 4.dp), type.label, glassColors.ink3) }
     }
@@ -103,7 +103,7 @@ private fun PartTitle(title: String) = Words(title, Modifier.padding(top = 10.dp
 @Composable
 private fun Trail(task: WorkTask, room: Room?, points: List<Checkpoint>, vm: KinViewModel, startsOpen: Boolean) {
     var chosen by remember { mutableStateOf(if (startsOpen) points.firstOrNull()?.ref else null) }
-    PartTitle("走过的路")
+    PartTitle("历史快照")
     Column(Modifier.fillMaxWidth()) {
         points.forEach { point ->
             val isOpen = chosen == point.ref
@@ -145,16 +145,16 @@ private fun WayBack(task: WorkTask, room: Room?, point: Checkpoint, vm: KinViewM
     Column(Modifier.fillMaxWidth().padding(start = 30.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp)) {
         when {
             change == null -> if (isFailed) Again({ tries++ }) else Waiting(lines = 1)
-            change.files == 0 -> Hint("那之后还没动过什么")
+            change.files == 0 -> Hint("暂无变动")
             else -> {
-                Words("回到这里，会收回那之后的改动：${Words.changeSays(change)}。", style = type.label, color = glassColors.ink2)
+                Words("恢复快照会撤销后续改动。${Words.changeSays(change)}。", style = type.label, color = glassColors.ink2)
                 val isBusy = task.busy.isNotEmpty()
-                LivingGlassButton(if (isBusy) "等他们停下来才能回去" else "回到这里", {
+                LivingGlassButton(if (isBusy) "请先停止正在运行的任务" else "恢复到此快照", {
                     vm.tasks.goBack(task, point)?.let { job ->
                         onDone()
                         scope.launch {
                             job.join()
-                            if (vm.state.value.work.room?.before != null) notices.offer("回到那时候了") { vm.tasks.undoGoBack(task) }
+                            if (vm.state.value.work.room?.before != null) notices.offer("已恢复快照") { vm.tasks.undoGoBack(task) }
                         }
                     }
                 }, enabled = !isBusy)
@@ -169,7 +169,7 @@ internal data class WorkStretch(val run: Ref, val by: Helper, val says: String?,
 internal fun stretchesOfWork(task: WorkTask, room: Room?): List<WorkStretch> {
     val told = room?.events.orEmpty().filter { it.run != null && it.by != null && it.weave == null }
         .map { WorkStretch(it.run!!, it.by!!, it.text?.lineSequence()?.firstOrNull { line -> line.isNotBlank() }?.trim(), it.at) }
-    val running = task.busy.mapNotNull { busy -> busy.run?.let { WorkStretch(it, busy.helper, "正在做", busy.since) } }
+    val running = task.busy.mapNotNull { busy -> busy.run?.let { WorkStretch(it, busy.helper, "进行中", busy.since) } }
     return (running + told.asReversed()).distinctBy { it.run }
 }
 
@@ -210,10 +210,10 @@ private fun Original(task: WorkTask, room: Room?, run: Ref, vm: KinViewModel) {
     Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
         when {
             output == null -> if (isRead) Again({ tries++ }) else Waiting(lines = 3)
-            output.isBlank() -> Hint("还没有写下什么")
+            output.isBlank() -> Hint("暂无输出")
             else -> {
                 CodeWell(output.trimEnd(), wraps = true)
-                if (room.outputNext != null) LivingGlassButton("再往下看", { vm.tasks.moreOutput(task) })
+                if (room.outputNext != null) LivingGlassButton("加载更多", { vm.tasks.moreOutput(task) })
             }
         }
     }
@@ -226,8 +226,7 @@ private fun Until(task: WorkTask, goal: Goal?, vm: KinViewModel) {
     when {
         isWriting -> UntilField(goal, { isWriting = false }) { text, most -> vm.tasks.setGoal(task, text, most); isWriting = false }
         goal == null -> {
-            Hint("说好做到什么为止，他们会自己接着做，做到了再告诉你。")
-            LivingGlassButton("定一个", { isWriting = true })
+            LivingGlassButton("设置目标", { isWriting = true })
         }
         else -> {
             Words(goal.text, style = type.voiceM)
@@ -235,10 +234,10 @@ private fun Until(task: WorkTask, goal: Goal?, vm: KinViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (goal.state != GoalState.REACHED) {
                     val isResting = goal.state == GoalState.RESTING
-                    LivingGlassButton(if (isResting) "接着盯" else "先停一停", { vm.tasks.restGoal(task, !isResting) })
+                    LivingGlassButton(if (isResting) "继续跟踪" else "暂停跟踪", { vm.tasks.restGoal(task, !isResting) })
                 }
-                LivingGlassButton("改一改", { isWriting = true })
-                LivingGlassButton("不盯了", { vm.tasks.dropGoal(task) })
+                LivingGlassButton("编辑", { isWriting = true })
+                LivingGlassButton("取消目标", { vm.tasks.dropGoal(task) })
             }
         }
     }
@@ -248,16 +247,16 @@ private fun Until(task: WorkTask, goal: Goal?, vm: KinViewModel) {
 private fun UntilField(goal: Goal?, onBack: () -> Unit, onSet: (String, Int) -> Unit) {
     var text by remember { mutableStateOf(goal?.text.orEmpty()) }
     var most by remember { mutableIntStateOf(goal?.atMost ?: 12) }
-    Field(text, "做到什么为止，说清楚一点", multi = true) { text = it }
+    Field(text, "达成条件", multi = true) { text = it }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Words("最多看几次", Modifier.weight(1f), type.label, glassColors.ink2)
-        StepKey(GlassIcons.Minus, "少一次", most > 1) { most-- }
+        Words("最大检查次数", Modifier.weight(1f), type.label, glassColors.ink2)
+        StepKey(GlassIcons.Minus, "减少一次", most > 1) { most-- }
         Words(most.toString(), Modifier.padding(horizontal = 6.dp), type.body.withNumerals(), lines = 1)
-        StepKey(GlassIcons.Plus, "多一次", most < 50) { most++ }
+        StepKey(GlassIcons.Plus, "增加一次", most < 50) { most++ }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LivingGlassButton("就到这里", { onSet(text, most) }, enabled = text.isNotBlank())
-        LivingGlassButton("算了", onBack)
+        LivingGlassButton("保存目标", { onSet(text, most) }, enabled = text.isNotBlank())
+        LivingGlassButton("取消", onBack)
     }
 }
 
@@ -272,7 +271,7 @@ private fun Recipes(task: WorkTask, recipes: List<Recipe>, vm: KinViewModel) {
                 Words(one.title)
                 one.text?.let { Hint(it, lines = 3) }
             }
-            if (one.ready) LivingGlassButton("存下来", { vm.tasks.keepRecipe(task, one) })
+            if (one.ready) LivingGlassButton("保存", { vm.tasks.keepRecipe(task, one) })
         }
     }
 }
@@ -280,8 +279,7 @@ private fun Recipes(task: WorkTask, recipes: List<Recipe>, vm: KinViewModel) {
 @Composable
 private fun Rules(task: WorkTask, onForget: () -> Unit) {
     task.rules.forEach { Words(it.text, style = type.label, color = glassColors.ink) }
-    Hint("做完之前，同样的事不再问你")
-    LivingGlassButton("都收回", onForget)
+    LivingGlassButton("全部撤销", onForget)
 }
 
 /** A file on a pane of its own, there at once: what is in it comes after. */

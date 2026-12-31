@@ -47,13 +47,13 @@ import kotlinx.coroutines.launch
  * @property isNeeded whether anything that is switched on asks for it.
  */
 internal enum class Leave(val label: String, val without: String) {
-    NOTICES("通知", "她发来的话，你会看不到"),
-    AWAKE("省电时别停掉 Kin", "手机一省电，她的话就会晚到"),
-    NEARBY("附近的蓝牙设备", "连不上陪伴设备和手表"),
-    WHERE("在哪里", "你说了让她知道在哪里，可手机没答应"),
-    WHERE_EXACTLY("准确的位置", "现在只说得出个大概"),
-    WHERE_ALWAYS("没开着的时候也知道在哪里", "只有打开 Kin 时才知道"),
-    APPS("看得到用了哪些应用", "她不知道你在用什么"),
+    NOTICES("通知", "无法接收消息通知"),
+    AWAKE("允许后台运行", "省电限制可能延迟消息"),
+    NEARBY("附近设备", "无法连接陪伴设备和手表"),
+    WHERE("位置权限", "位置共享需要定位权限"),
+    WHERE_EXACTLY("精确定位", "当前仅可获取粗略位置"),
+    WHERE_ALWAYS("后台定位", "仅在使用 Kin 时获取位置"),
+    APPS("应用使用统计", "无法同步应用使用时长"),
     ;
 
     fun isGiven(given: PermissionStatusSummary): Boolean = when (this) {
@@ -113,7 +113,7 @@ private fun Leave.ask(context: Context, actions: PermissionActions, given: Permi
     Leave.APPS -> OemIntents.openUsageAccessSettings(context)
 }
 
-/** 手机上的健康: what Android has to allow so that she can reach you. What is missing comes first; when nothing is, one sentence says so. */
+/** 后台保活与权限: what Android has to allow so that she can reach you. What is missing comes first; when nothing is, one sentence says so. */
 @Composable
 internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, back: () -> Unit) {
     val context = LocalContext.current
@@ -134,24 +134,28 @@ internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, b
     HousePane(HousePage.PHONE.label, back) {
         Column(Modifier.foundAs(Find.MISSING).padding(top = 6.dp, bottom = 14.dp), Arrangement.spacedBy(4.dp)) {
             Words(
-                if (late) "后台同步晚了。" else if (missing.isEmpty()) "都好，她随时找得到你。" else "还差${Words.howMany(missing.size, "样")}，她才找得到你。",
+                if (late) "后台同步已延迟" else if (missing.isEmpty()) "各项权限已就绪" else "缺少 ${missing.size} 项必要权限",
                 style = type.title2.copy(fontSize = 23.sp, lineHeight = 32.sp),
             )
             busy.forEach { Note(it) }
         }
-        if (late) DoorLine("看看自启动", { OemIntents.openAutostart(context) }, note = "已经错过两次同步了")
-        if (s.telemetryEnabled) DailyHealth()
+        if (late) DoorLine("检查自启动设置", { OemIntents.openAutostart(context) })
+        if (s.telemetryEnabled) {
+            GroupName("健康数据同步")
+            DailyHealth()
+        }
         if (s.telemetryEnabled && s.watchLiveHr) SwitchLine("同步手表心率", heart, {
             heart = it
             prefs.shareHeartRate = it
-        }, note = "只同步手表传来的读数")
+        })
         if (s.locationMode != LocationMode.OFF && Leave.WHERE.isGiven(given)) {
             val scope = rememberCoroutineScope()
             val menus = LocalMenus.current
+            GroupName("常用地点")
             listOf("home" to "家", "office" to "工作地点").forEach { (tag, label) ->
                 var saved by remember(tag) { mutableStateOf(prefs.place(tag)) }
                 DoorLine(label, {
-                    menus.open("把这里记作$label", listOf(200, 500, 1000).map { radius ->
+                    menus.open("将当前位置设为$label", listOf(200, 500, 1000).map { radius ->
                         MenuItem("附近 $radius 米", isChosen = saved?.metres == radius) {
                             scope.launch {
                                 val device = dev.kinbridge.telemetry.DeviceStateCollector.collect(context, false)
@@ -162,28 +166,29 @@ internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, b
                                 }
                             }
                         }
-                    } + listOfNotNull(saved?.let { MenuItem("忘掉", isDanger = true) { prefs.forgetPlace(tag); saved = null } }))
-                }, note = saved?.let { "附近 ${it.metres} 米" } ?: "记下现在的位置")
+                    } + listOfNotNull(saved?.let { MenuItem("删除地点", isDanger = true) { prefs.forgetPlace(tag); saved = null } }))
+                }, note = saved?.let { "附近 ${it.metres} 米" } ?: "使用当前位置")
             }
         }
         missing.forEach { leave ->
             Hair()
-            Line(leave.label, note = leave.without + "。") { LivingGlassButton("去打开", { ask(leave) }) }
+            Line(leave.label, note = leave.without + "。") { LivingGlassButton("前往设置", { ask(leave) }) }
         }
         Part(Modifier.foundAs(Find.CHIMES)) {
-            GroupName("怎么叫你")
-            DoorLine("她主动说话的时候", { OemIntents.openChannelSettings(context, "kin_proactive") })
+            GroupName("通知频道")
+            DoorLine("主动消息", { OemIntents.openChannelSettings(context, "kin_proactive") })
             Hair()
-            DoorLine("有事等你点头的时候", { OemIntents.openChannelSettings(context, "kin_studio_approval") })
+            DoorLine("任务审批", { OemIntents.openChannelSettings(context, "kin_studio_approval") })
             if (s.companionFeatureEnabled) {
                 Hair()
-                DoorLine("陪伴设备开着的时候", { OemIntents.openChannelSettings(context, "kin_companion_ble") })
+                DoorLine("陪伴设备", { OemIntents.openChannelSettings(context, "kin_companion_ble") })
             }
         }
         Hair()
-        DoorLine("别让手机关掉她", { OemIntents.openAutostart(context) }, note = OemIntents.recentsLockHint())
+        GroupName("后台保活")
+        DoorLine("自启动与省电白名单", { OemIntents.openAutostart(context) }, note = OemIntents.recentsLockHint())
         Hair()
-        Fold("别的允许", Modifier.padding(top = 6.dp).showsWhatOpens()) {
+        Fold("全部系统权限", Modifier.padding(top = 6.dp).showsWhatOpens()) {
             (Leave.entries - missing.toSet()).forEach { leave ->
                 Row(
                     Modifier.fillMaxWidth().glassClickable(16.dp) {
@@ -193,10 +198,10 @@ internal fun PhonePage(s: SettingsState, busy: List<String>, vm: KinViewModel, b
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                 ) {
                     Words(leave.label, Modifier.weight(1f), lineName)
-                    Note(if (leave.isGiven(given)) "给了" else "没给")
+                    Note(if (leave.isGiven(given)) "已授权" else "未授权")
                 }
             }
-            DoorLine("系统里的 Kin", { OemIntents.openAppDetails(context) })
+            DoorLine("打开应用设置", { OemIntents.openAppDetails(context) })
         }
     }
 }
@@ -227,8 +232,8 @@ private fun DailyHealth() {
         if (!it) TelemetryWorker.retryRevocation(context, location = false, health = false, daily = true)
     }, isEnabled = client != null || enabled, note = when {
         client == null -> "未安装 Health Connect，当前仅可同步手表心率"
-        enabled && !hasData -> "选一选，哪些记录可以让她知道"
-        enabled && background !in granted -> "只能在 Kin 打开时读取，按你允许的项目同步"
+        enabled && !hasData -> "请选择允许同步的健康数据"
+        enabled && background !in granted -> "仅在使用 Kin 时读取已授权的数据"
         else -> "从 Health Connect 读取你允许的步数、睡眠、心率、血氧和运动"
     })
     if (enabled && client != null && !granted.containsAll(requested)) {
@@ -236,7 +241,7 @@ private fun DailyHealth() {
             granted = it
             if ((it - background).isNotEmpty()) TelemetryWorker.syncNow(context)
         }
-        LivingGlassButton("选择允许的项目", {
+        LivingGlassButton("选择授权项目", {
             try { request.launch(requested) }
             catch (e: RuntimeException) {
                 android.util.Log.w("KinHealth", "无法打开健康权限设置", e)

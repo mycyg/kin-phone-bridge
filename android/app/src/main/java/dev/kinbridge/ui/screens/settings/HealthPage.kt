@@ -63,7 +63,7 @@ internal fun HealthPage(house: HouseState, now: NowState, isLooking: Boolean, li
                 Part(Modifier.foundAs(Find.REST).padding(top = 0.dp)) { Rest(health.asleep, { vm.house.rest(it) }) { vm.house.wake() } }
                 if (health.recovered.isNotEmpty()) {
                     Hair()
-                    Fold("刚好起来的", Modifier.padding(top = 6.dp).showsWhatOpens(), value = Words.howMany(health.recovered.size, "件")) { health.recovered.forEach { Note(it) } }
+                    Fold("已恢复", Modifier.padding(top = 6.dp).showsWhatOpens(), value = Words.howMany(health.recovered.size, "件")) { health.recovered.forEach { Note(it) } }
                 }
             }
         }
@@ -75,12 +75,11 @@ private fun HowSheIs(health: Health, now: NowState, isLooking: Boolean, modifier
     val minute = LocalMinute.current
     val count = health.troubles.size
     val title = when {
-        health.asleep != null -> "她歇着"
-        count == 0 -> "她都好"
-        count == 1 -> "有一件事要看看"
-        else -> "有${Words.howMany(count, "件事")}要看看"
+        health.asleep != null -> "已暂停"
+        count == 0 -> "运行正常"
+        else -> "有 $count 项异常"
     }
-    val under = if (isLooking) "正在从头看一遍" else listOfNotNull(Words.nowSays(now, health).takeIf { health.asleep == null }, Words.checkedSays(health, minute)).joinToString("，")
+    val under = if (isLooking) "正在检查" else listOfNotNull(Words.nowSays(now, health).takeIf { health.asleep == null }, Words.checkedSays(health, minute)).joinToString("，")
     Column(modifier.fillMaxWidth().padding(top = 10.dp, bottom = 20.dp), Arrangement.spacedBy(18.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
             Ring(count, health.asleep != null, isLooking)
@@ -89,7 +88,7 @@ private fun HowSheIs(health: Health, now: NowState, isLooking: Boolean, modifier
                 Note(under)
             }
         }
-        LivingGlassButton(if (isLooking) "正在看" else "看一遍", look, Modifier.fillMaxWidth(), enabled = !isLooking)
+        LivingGlassButton(if (isLooking) "检查中" else "立即检查", look, Modifier.fillMaxWidth(), enabled = !isLooking)
     }
 }
 
@@ -133,7 +132,7 @@ private fun Ring(troubles: Int, isAsleep: Boolean, isLooking: Boolean) {
 
 /** What it is, then what one can do about it, each a sentence. */
 internal fun Trouble.says(): String =
-    listOfNotNull(text, advice).map { it.trim().trimEnd('。') }.filter(String::isNotEmpty).ifEmpty { listOf("过一会儿再看看") }.joinToString("") { "$it。" }
+    listOfNotNull(text, advice).map { it.trim().trimEnd('。') }.filter(String::isNotEmpty).ifEmpty { listOf("请稍后重试") }.joinToString("") { "$it。" }
 
 /** What is wrong, since when, and what one can do about it. */
 @Composable
@@ -154,22 +153,22 @@ private fun Rest(asleep: Asleep?, rest: (Long?) -> Unit, wake: () -> Unit) {
     val menus = LocalMenus.current
     val haptics = rememberLivingGlassHaptics()
     val until = asleep?.until
-    val name = if (asleep == null) "让她歇一会儿" else if (until == null) "歇到你叫醒她" else "歇到${Words.sayWhen(until, now)}"
+    val name = if (asleep == null) "暂停后台" else if (until == null) "已暂停，等待手动恢复" else "暂停至${Words.sayWhen(until, now)}"
     val left = until?.takeIf { it > now }?.let { "还有 ${Words.countdown(it - now).run { "$n $unit" }}。" }.orEmpty()
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        LineWords(name, if (asleep == null) "除了和你聊天，别的都先停下。" else left + "聊天照常，别的都停着。", Modifier.weight(1f))
-        if (asleep != null) LivingGlassButton("叫醒她", {
+        LineWords(name, if (asleep == null) null else left + "暂停期间仍可聊天", Modifier.weight(1f))
+        if (asleep != null) LivingGlassButton("恢复运行", {
             haptics.click()
             wake()
         }, style = GlassButtonStyle.SOLID)
-        else LivingGlassButton("歇一会儿", {
-            menus.open("歇多久") {
+        else LivingGlassButton("暂停后台", {
+            menus.open("暂停时长") {
                 val moment = System.currentTimeMillis()
                 val morning = nextMorning(moment)
                 listOf(
                     MenuItem("30 分钟") { rest(moment + 30 * Minute) },
-                    MenuItem("到明天早上", detail = "${Words.sayWhen(morning, moment)} 醒") { rest(morning) },
-                    MenuItem("直到我叫") { rest(null) },
+                    MenuItem("暂停至${Words.sayWhen(morning, moment)}") { rest(morning) },
+                    MenuItem("手动恢复前") { rest(null) },
                 )
             }
         }, icon = GlassIcons.Moon)

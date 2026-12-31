@@ -104,18 +104,17 @@ internal fun ColourPage(s: SettingsState, sky: SkyNow?, vm: KinViewModel, back: 
                         }
                     },
                     onTake = {
-                        replace(it, "留下了")
+                        replace(it, "已保存")
                         taken++
                     }, onTry = vm::previewColour, onKeep = ::keep,
-                ) else OwnColour(colour, s, onDrop = { if (swatchOf(colour) == null) replace(it, "换好了") else keep(it) }, onTry = vm::previewColour, onKeep = ::keep)
+                ) else OwnColour(colour, s, onDrop = { if (swatchOf(colour) == null) replace(it, "已更新") else keep(it) }, onTry = vm::previewColour, onKeep = ::keep)
             }
         }
         BelowTheFold {
             Part(Modifier.foundAs(Find.GLASS)) { GlassKinds(s.sceneId, s.surfaceMode) { mode -> keep { copy(surfaceMode = mode) } } }
             Hair()
             SwitchLine(
-                "少动一点", s.reducedMotion, { on -> keep { copy(reducedMotion = on) } }, Modifier.foundAs(Find.STILL).padding(vertical = 6.dp),
-                note = "窗外停成一张画，光还随钟点变",
+                "减少动态效果", s.reducedMotion, { on -> keep { copy(reducedMotion = on) } }, Modifier.foundAs(Find.STILL).padding(vertical = 6.dp),
             )
             Part(Modifier.foundAs(Find.ICON)) { IconOnTheScreen(s.launcherSeason) { season -> keep { copy(launcherSeason = season) } } }
         }
@@ -165,7 +164,7 @@ private fun TwoWays(colour: ColourConfig, s: SettingsState, taken: Int, modifier
                     scaleX = welcome.value
                     scaleY = welcome.value
                 })
-                Words(if (way == ColourWay.AUTO) "跟着窗外" else "自己选", Modifier.padding(top = 10.dp), lineName, lines = 1)
+                Words(if (way == ColourWay.AUTO) "跟随场景" else "自定义颜色", Modifier.padding(top = 10.dp), lineName, lines = 1)
                 Words(if (way == ColourWay.AUTO) autoWords(colour) else colourName(colour), style = lineNote.copy(textAlign = TextAlign.Center), color = colors.ink2, lines = 2)
             }
         }
@@ -189,16 +188,16 @@ private fun FromOutside(
     val moment = remember(today.toLocalDate(), hour, s.sceneId) { YearMoment.of(today.toLocalDate(), hour, s.sceneId.season) }
     YearField(place, moment, colour, onPass, onTake)
     Column(Modifier.padding(top = 12.dp)) {
-        SwitchLine("随钟点变", colour.hour, { onKeep(colour.copy(hour = it)) }, note = "早晚偏暖，夜里偏凉")
+        SwitchLine("跟随时间变化", colour.hour, { onKeep(colour.copy(hour = it)) })
         Hair()
-        SwitchLine("随天气变", colour.weather, { onKeep(colour.copy(weather = it)) }, note = "阴天会灰一点")
+        SwitchLine("跟随天气变化", colour.weather, { onKeep(colour.copy(weather = it)) })
         Hair()
         val base = SeasonPalettes.of(s.sceneId.season)
         val ribbon = rememberRibbon(s.sceneId.season) { share ->
             OklchColorMath.makePalette(base, ColourConfig(strength = 30.0 + 110.0 * share)).lum.toComposeColor()
         }
         ColourStrip(
-            "浓淡", colour.strength.toFloat(), 30f..140f, strengthWord(colour.strength), ribbon,
+            "色彩浓淡", colour.strength.toFloat(), 30f..140f, strengthWord(colour.strength), ribbon,
             onLive = { onTry(colour.copy(strength = it.toInt().toDouble())) },
             onDone = { onKeep(colour.copy(strength = if (it in 96f..104f) 100.0 else it.toInt().toDouble())) },
             modifier = Modifier.padding(top = 12.dp).foundAs(Find.TINT),

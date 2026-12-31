@@ -38,25 +38,25 @@ internal fun Cards(page: Page, height: Dp, panes: Panes, deeds: PageDeeds) {
 
 private fun Card.menu(page: Page, panes: Panes, deeds: PageDeeds): List<MenuItem> = when (this) {
     Card.NEXT -> listOfNotNull(
-        MenuItem("看看后面的", GlassIcons.Almanac) { panes.open(Pane.NEXT) },
+        MenuItem("查看更多", GlassIcons.Almanac) { panes.open(Pane.NEXT) },
         page.ahead.next?.let { MenuItem("和她聊聊", GlassIcons.Presence) { deeds.ahead.talkOf(it.title) } },
-        page.ahead.next?.takeIf { it.canBeDone }?.let { MenuItem("做完了", GlassIcons.Check) { deeds.finish(it) } },
-        MenuItem("看看天色", GlassIcons.Cloud, opensGroup = true) { panes.open(Pane.SKY, panes.placeOf(Pane.NEXT)) },
+        page.ahead.next?.takeIf { it.canBeDone }?.let { MenuItem("标为已完成", GlassIcons.Check) { deeds.finish(it) } },
+        MenuItem("查看天气", GlassIcons.Cloud, opensGroup = true) { panes.open(Pane.SKY, panes.placeOf(Pane.NEXT)) },
         MenuItem("打开日历册", GlassIcons.Almanac) { deeds.openDays(AlmanacTab.DAYS, null) },
     )
-    Card.MIND -> listOf(MenuItem("读完整的", GlassIcons.File) { panes.open(Pane.MIND) }, MenuItem("和她聊聊", GlassIcons.Presence) { deeds.talk(page.asksForMore()) })
+    Card.MIND -> listOf(MenuItem("阅读全文", GlassIcons.File) { panes.open(Pane.MIND) }, MenuItem("和她聊聊", GlassIcons.Presence) { deeds.talk(page.asksForMore()) })
     Card.MOOD -> moodMenu(panes, panes.placeOf(Pane.MOOD), deeds)
     Card.YOU -> {
         val you = page.her.you
         val isAway = you?.resting == true
         listOfNotNull(
-            MenuItem("看看为什么", GlassIcons.Heart) { panes.open(Pane.YOU) },
-            if (you == null || isAway) null else MenuItem("不太对", GlassIcons.Pencil) { panes.open(Pane.YOU, isCorrecting = true) },
-            if (you == null) null else MenuItem(if (isAway) "接着猜我" else "今天别猜我", GlassIcons.Mist, opensGroup = true) { deeds.notToday(!isAway) },
+            MenuItem("查看依据", GlassIcons.Heart) { panes.open(Pane.YOU) },
+            if (you == null || isAway) null else MenuItem("修正", GlassIcons.Pencil) { panes.open(Pane.YOU, isCorrecting = true) },
+            if (you == null) null else MenuItem(if (isAway) "恢复状态推测" else "今天暂停状态推测", GlassIcons.Mist, opensGroup = true) { deeds.notToday(!isAway) },
         )
     }
 }
 
 /** Her mood is told in two places, and both can be asked. */
 internal fun moodMenu(panes: Panes, from: Unfold, deeds: PageDeeds): List<MenuItem> =
-    listOf(MenuItem("看看为什么", GlassIcons.Heart) { panes.open(Pane.MOOD, from) }, MenuItem("问问她", GlassIcons.Presence) { deeds.talk("你今天心情怎么样，说给我听听。") })
+    listOf(MenuItem("查看依据", GlassIcons.Heart) { panes.open(Pane.MOOD, from) }, MenuItem("问问 Kin", GlassIcons.Presence) { deeds.talk("你今天心情怎么样，说给我听听。") })

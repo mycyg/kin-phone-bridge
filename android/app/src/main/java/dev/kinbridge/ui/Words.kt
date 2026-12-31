@@ -402,22 +402,21 @@ object Words {
 
     /** What the host's own sentences call things, in our words. Only expressions that cannot mean anything else. */
     private val ours = listOf(
-        trace("席", "为专家分配席位") to "叫帮手过来", trace("准", "准备上下文") to "备好要用的东西",
-        trace("盲", """(?:独立|并行)?盲[审评](?:已?完成|结束)\s*(\d+|[二两三四五六七八九十])\s*席位?""") to "$1个人都写完了",
-        trace("霜", "等待?你?(?:来)?拂[去开]霜雾(?:揭晓|揭开)?(?:结论|结果|答案)?") to "等你揭开",
+        trace("席", "为专家分配席位") to "分配协作帮手", trace("准", "准备上下文") to "准备任务上下文",
+        trace("盲", """(?:独立|并行)?盲[审评](?:已?完成|结束)\s*(\d+|[二两三四五六七八九十])\s*席位?""") to "$1 位帮手已完成作答",
+        trace("霜", "等待?你?(?:来)?拂[去开]霜雾(?:揭晓|揭开)?(?:结论|结果|答案)?") to "等待揭晓结果",
         trace("席", "([二两三四五六七八九十])席位?(?:专家)?的?(?=意见|看法|说法|方案|回答)") to "$1位帮手的",
         trace("席", "([二两三四五六七八九十])席位?(?:专家)?(?![之地话])") to "$1位帮手", trace("席", """(\d+)\s*席位?(?:专家)?""") to "$1 位帮手",
         trace("席专", "(?:协作|专家)?席位(?:专家)?|(?<=[位名请叫给为向由让]|外部)专家") to "帮手",
         trace("盲", "(?:独立|并行)(?=盲[审评])") to "",
         trace("盲", "(?<=[$HAN])的?盲[审评](?=结论|结果|答案|意见)") to "的", trace("盲", "盲[审评](?=结论|结果|答案|意见)") to "",
-        trace("盲", "盲[审评](?=诊断|分析|判断)") to "各自的", trace("盲", "盲[审评](?:已?完成|结束)") to "都答完了",
-        trace("盲", "(?<=[$HAN])的?盲[审评](?=$|[，。；、！？」』）)\\s])") to "的回答", trace("盲", "盲[审评]") to "各自作答",
-        trace("形", """形成\s*(?=\d+\s*条(?:共识|分歧|独见))""") to "", trace("识", """(\d+)\s*条共识""") to "$1 条都这么说",
-        trace("歧", """(\d+)\s*条分歧""") to "$1 条说法不一", trace("独", "独见") to "只有一个人提到",
-        trace("确", "(?<=任务|请求|审批|操作|件事|[项条个])(?:正在)?(?:等待|需要|等你|待)确认(?=$|[，。；、）])") to "等你点头",
-        trace("待", "待处理") to "还没处理", trace("归", "已归档") to "收好了",
-        trace("等", "等待(?:重启|部署|执行|运行|发布|删除|写入|安装|合并|合入)确认|等待允许") to "等你点头",
-        trace("时", "时光信") to "信", trace("集", "手作集") to "手作", trace("探", "出门探索") to "出门逛", trace("例", "例行(?=安排|内容|要|已|更新)") to "固定的事",
+        trace("盲", "盲[审评](?=诊断|分析|判断)") to "各自的", trace("盲", "盲[审评](?:已?完成|结束)") to "已完成独立作答",
+        trace("盲", "(?<=[$HAN])的?盲[审评](?=$|[，。；、！？」』）)\\s])") to "的回答", trace("盲", "盲[审评]") to "独立作答",
+        trace("形", """形成\s*(?=\d+\s*条(?:共识|分歧|独见))""") to "",
+        trace("独", "独见") to "独立观点",
+        trace("确", "(?<=任务|请求|审批|操作|件事|[项条个])(?:正在)?(?:等待|需要|等你|待)确认(?=$|[，。；、）])") to "等待审批",
+        trace("等", "等待(?:重启|部署|执行|运行|发布|删除|写入|安装|合并|合入)确认|等待允许") to "等待审批",
+        trace("集", "手作集") to "手作", trace("例", "例行(?=安排|内容|要|已|更新)") to "例行事项",
     )
     private fun inOurWords(text: String) = ours.fold(text) { said, (theirs, own) -> said.swap(theirs, own) }
 
@@ -575,13 +574,13 @@ object Words {
         }.trim().ifEmpty { null }
     }
 
-    enum class Doing(val failed: String) { READ("没读到，再试一次"), SAVE("没存上，再试一次"), SEND("没发出去，再试一次"), ACT("没成，再试一次") }
-    private const val notAllowed = "这一步没被允许"
-    private const val gone = "它已经不在了"
-    internal const val changed = "刚刚有变动，看一眼再试"
-    private const val noAnswer = "家里的电脑没应声，过一会儿再试"
-    private val byStatus = mapOf(401 to notAllowed, 403 to notAllowed, 404 to gone, 410 to gone, 409 to changed, 413 to "太大了，换个小一点的",
-        429 to "有点忙，过一会儿再试", 502 to noAnswer, 503 to noAnswer, 504 to noAnswer)
+    enum class Doing(val failed: String) { READ("读取失败，请重试"), SAVE("保存失败，请重试"), SEND("发送失败，请重试"), ACT("操作失败，请重试") }
+    private const val notAllowed = "无权限执行此操作"
+    private const val gone = "该内容已不存在"
+    internal const val changed = "内容刚有更新，请刷新后重试"
+    private const val noAnswer = "家里电脑无响应，请稍后重试"
+    private val byStatus = mapOf(401 to notAllowed, 403 to notAllowed, 404 to gone, 410 to gone, 409 to changed, 413 to "内容过大，请换个小一点的文件",
+        429 to "请求过于频繁，请稍后重试", 502 to noAnswer, 503 to noAnswer, 504 to noAnswer)
     /** What the host complains about, said the way one person tells another what to do. */
     private val complaints = listOf(
         "^没有这[个段条]|^找不到(?:周期|这张表情)|(?:例行|提醒)已被?删除" to gone,
@@ -594,7 +593,7 @@ object Words {
         "^找不到提醒对象「(.+)」" to "还不认识「$1」，换个人",
         "没有开定时提醒" to "家里的电脑没开定时提醒",
         """重复(?:频率|规则|星期)|每周重复|规则里缺少|\bBY[A-Z]+""" to "这样的重复还认不出，换一种试试",
-        "^(?:时间|日期)(?:写成|格式)" to "时间没写对，改一改再试",
+        "^(?:时间|日期)(?:写成|格式)" to "时间格式有误，请修改后重试",
         "写一句这张表情|^描述不能为空" to "写一句这张表情的意思",
         "只支持保存|^图片格式|有效的图片" to "这张图存不了，换 PNG、JPG、WebP 或 GIF",
         """不能超过 (\d+) MiB""" to "这张图太大了，$1 MB 以内就行",
@@ -642,33 +641,33 @@ object Words {
             is RelayException.Forbidden -> notAllowed
             is RelayException.HttpError -> byStatus[error.code] ?: doing.failed
             is dev.kinbridge.network.ReplyRejected -> "这次回复中断了，点一下重试"
-            is IOException -> "没连上，过一会儿再试"
+            is IOException -> "连接失败，请稍后重试"
             else -> doing.failed
         }
     }
     /** 连得上, 连得上，有点慢, 没连上，看看填得对不对: what trying a connection found. */
     internal fun testSays(ok: Boolean, ms: Long?, reason: String?): String =
-        if (ok) if ((ms ?: 0) >= 10_000) "连得上，有点慢" else "连得上" else "没连上，" + (human(reason) ?: "看看填得对不对")
+        if (ok) if ((ms ?: 0) >= 10_000) "连接正常，延迟较高" else "连接正常" else "连接失败，" + (human(reason) ?: "请检查配置")
 
-    private const val asleep = "家里的电脑歇着，先看上次的"
+    private const val asleep = "家里电脑离线，先看缓存内容"
     /** Right after the app was installed. */
-    const val wayUnknown = "还不知道怎么连上她"
+    const val wayUnknown = "尚未配置中继连接"
     /** Why there is nothing to be seen yet, for whoever has never seen anything here. */
     fun nothingYet(link: LinkState): String = when (link) {
-        LinkState.PHONE_OFFLINE -> "没有网，连上就好"
-        LinkState.MAC_OFFLINE -> "家里的电脑歇着，醒了就能接着用"
-        else -> "没读到，再试一次"
+        LinkState.PHONE_OFFLINE -> "当前无网络，联网后自动恢复"
+        LinkState.MAC_OFFLINE -> "家里电脑离线，恢复后可继续使用"
+        else -> "读取失败，请重试"
     }
     /** 没有网，先看上次的. Null while everything is connected. */
     fun connection(link: ConnectivitySnapshot): String? = when {
-        !link.isValidatedInternet -> "没有网，先看上次的"
-        link.lastCheckedMs == 0L -> "找 Kin 中"
+        !link.isValidatedInternet -> "当前无网络，先看缓存内容"
+        link.lastCheckedMs == 0L -> "连接中"
         !link.macOnline -> asleep
         else -> null
     }
     /** What stands beside the title of the conversation, only when it matters: 在写, 没有网. */
     fun chatSays(writing: Boolean, link: ConnectivitySnapshot): String? =
-        if (writing) "在写" else if (!link.isValidatedInternet) "没有网" else if (link.lastCheckedMs == 0L) "找 Kin 中" else null
+        if (writing) "回复中" else if (!link.isValidatedInternet) "无网络" else if (link.lastCheckedMs == 0L) "连接中" else null
 
     // Her
 
@@ -712,7 +711,7 @@ object Words {
     /** The name for a line of her mood: what its key is called, else its label. */
     internal fun feelingWord(key: String, label: String?): String? = feelingOf(key)?.word ?: dimWord(label)
 
-    private val feelingGroups = mapOf("mood" to "心情", "attachment" to "和你", "vigilance" to "牵挂", "drive" to "想做的")
+    private val feelingGroups = mapOf("mood" to "心情", "attachment" to "亲近", "vigilance" to "牵挂", "drive" to "动力")
     internal fun feelingGroup(id: String?, label: String? = null): String? = feelingGroups[id] ?: human(label)
     internal const val otherFeelings = "别的"
 
@@ -737,23 +736,23 @@ object Words {
     }
 
     private val Lane.did get() = when (this) {
-        Lane.REVIEW -> "想过一遍"
-        Lane.DAILY -> "回顾过一天"
-        Lane.ENRICHMENT -> "理过一遍记忆"
+        Lane.REVIEW -> "主动思考过"
+        Lane.DAILY -> "回顾过今天"
+        Lane.ENRICHMENT -> "整理过记忆"
         Lane.PREPARATION -> null // what was made ready, and for whom, nobody can tell
     }
     private val Lane.doing get() = when (this) {
-        Lane.REVIEW -> "正在想"
+        Lane.REVIEW -> "正在思考"
         Lane.DAILY -> "正在回顾今天"
         Lane.ENRICHMENT -> "正在整理记忆"
         Lane.PREPARATION -> "正在提前准备"
     }
-    internal val phaseWords = mapOf("awake" to "醒着", "settling" to "慢慢静下来", "resting" to "歇着", "waking" to "刚醒")
+    internal val phaseWords = mapOf("awake" to "清醒", "settling" to "渐入静谧", "resting" to "休息中", "waking" to "刚醒来")
     /** 心跳每分钟 66 下，慢慢静下来: her heart, and which part of the day it is for her. */
     fun heartSays(state: NowState): String? = listOfNotNull(state.pulse?.let { "心跳每分钟 $it 下" }, state.phase).joinToString("，").ifEmpty { null }
 
-    internal val beatWords = mapOf("ok" to "做完了", "complete" to "做完了", "running" to "正在做", "idle" to "闲着", "paused" to "先停着", "failed" to "没做成",
-        "deferred" to "过会儿再做", "waiting" to "等时机", "skipped" to "这次跳过了", "disabled" to "没开", "deepseek-foreground-priority" to "等聊完再继续")
+    internal val beatWords = mapOf("ok" to "已完成", "complete" to "已完成", "running" to "运行中", "idle" to "空闲", "paused" to "已暂停", "failed" to "执行失败",
+        "deferred" to "稍后执行", "waiting" to "等待时机", "skipped" to "已跳过", "disabled" to "未启用", "deepseek-foreground-priority" to "等待对话结束")
     /** 18 分钟前想过一遍, 正在整理记忆, 等聊完再继续: one of the things that go on in her on their own. */
     fun beatSays(beat: Beat, now: Long, zone: ZoneId = here): String? =
         if (beat.running) beat.lane.doing else beat.waits ?: beat.lane.did?.let { did -> beat.done?.let { sayAgo(it, now, zone = zone) + did } ?: beat.rest }
@@ -761,31 +760,31 @@ object Words {
     /** Two or three lines under her thought: 下次想起 and 25 分钟后, 上次主动找你 and 今天 11:02. */
     fun mindLines(state: NowState, now: Long, zone: ZoneId = here): List<Pair<String, String>> = listOfNotNull(
         // What is due already comes any moment.
-        state.nextThought?.let { "下次想起" to if (it <= now) "马上" else sayIn(it, now, zone = zone) },
-        state.reachedOut?.let { "上次主动找你" to sayWhen(it, now, zone = zone) },
-        state.wentOut?.let { "上次出门逛" to sayWhen(it, now, zone = zone) },
-        state.newWish?.let { "上次有新心愿" to sayWhen(it, now, zone = zone) },
+        state.nextThought?.let { "下次思考" to if (it <= now) "马上" else sayIn(it, now, zone = zone) },
+        state.reachedOut?.let { "上次主动联系" to sayWhen(it, now, zone = zone) },
+        state.wentOut?.let { "上次自主探索" to sayWhen(it, now, zone = zone) },
+        state.newWish?.let { "上次产生心愿" to sayWhen(it, now, zone = zone) },
     )
 
     /** 正在回你, 正在想, 歇着: what she is busy with this minute, null when with nothing. */
     fun nowSays(state: NowState, health: Health? = null): String? = when {
-        health?.asleep != null -> "歇着"
-        health?.replying == true -> "正在回你"
-        health?.delivering == true -> "正在找你说话"
-        else -> (health?.busy ?: state.beats.find { it.running }?.lane)?.doing ?: if (state.resting) "歇着" else if (state.bored) "想找点事做" else null
+        health?.asleep != null -> "已暂停"
+        health?.replying == true -> "正在回复"
+        health?.delivering == true -> "正在发送消息"
+        else -> (health?.busy ?: state.beats.find { it.running }?.lane)?.doing ?: if (state.resting) "休息中" else if (state.bored) "想找点事做" else null
     }
 
     // You
 
     /** Why a reading is what it is, in half a line; what you said yourself comes first. */
-    fun whySays(axis: OwnerAxis): String? = if (axis.yourWord) "你说的，管 6 小时" else axis.reasons.take(2).joinToString("，").ifEmpty { null }
+    fun whySays(axis: OwnerAxis): String? = if (axis.yourWord) "手动调整，6 小时内有效" else axis.reasons.take(2).joinToString("，").ifEmpty { null }
     /** 细线是你平时的样子，照过去 14 天算的。10 分钟前看的。 */
     fun ownerBasis(reading: OwnerReading, now: Long, zone: ZoneId = here): String? = listOfNotNull(
         reading.comparedDays?.takeIf { it > 0 }?.let { "细线是你平时的样子，照过去 $it 天算的。" }, reading.at?.let { "${sayAgo(it, now, zone = zone)}看的。" },
     ).joinToString("").ifEmpty { null }
     /** The sentence under your three waves. */
     fun ownerLine(reading: OwnerReading): String? =
-        if (reading.resting) "今天没猜你。" else if (reading.learning) "还在认识你，过几天就有了。" else reading.sentence
+        if (reading.resting) "今日已暂停状态推测。" else if (reading.learning) "正在熟悉你的节律，几天后生成基线。" else reading.sentence
 
     // The sky
 
@@ -913,7 +912,7 @@ object Words {
     fun cycleAct(cycle: Cycle): String = if (cycle.isPeriod) "今天来了" else "就是今天"
     /** 前几天来的 for a day before today, 不是这天来的 once one has been written down. */
     fun cycleOther(cycle: Cycle, isHere: Boolean): String =
-        if (cycle.isPeriod) if (isHere) "不是这天来的" else "前几天来的" else if (isHere) "不是这天" else "是前几天"
+        if (cycle.isPeriod) if (isHere) "更正开始日期" else "前几天来的" else if (isHere) "更正日期" else "是前几天"
     /** 12月28日来的？ while the light is being turned to the right day. */
     fun cycleGuess(cycle: Cycle, day: LocalDate, today: LocalDate): String = sayDay(day, today) + if (cycle.isPeriod) "来的？" else "？"
 
@@ -959,8 +958,8 @@ object Words {
     /** 提前 15 分钟告诉你 */
     fun leadSays(minutes: Int?, whom: String = you): String? = minutes?.takeIf { it > 0 }?.let { beside("提前 ${saySpan(it * MINUTE)}告诉", whom) }
 
-    private val dayNotes = mapOf("已暂停" to "先停着", "已提前提醒" to "已经提醒过你", "已跳过本次" to "这次跳过", "提醒任务已失效" to "这个提醒不会响了", "在做了" to "正在做",
-        "还在外面" to "她还在外面", "主动发的" to "她先开口的", "转告的" to "帮你捎的话", "还在做" to "", "做完了" to "", "重复" to "")
+    private val dayNotes = mapOf("已暂停" to "已暂停", "已提前提醒" to "已提前提醒", "已跳过本次" to "已跳过本次", "提醒任务已失效" to "此提醒已失效", "在做了" to "进行中",
+        "还在外面" to "探索中", "主动发的" to "主动发出", "转告的" to "转达消息", "还在做" to "", "做完了" to "", "重复" to "")
     internal val idleNotes = setOf("已跳过本次", "已暂停", "提醒任务已失效")
     private val noNote = pattern("""^(?:完成于|到\s|推算周期|已过推算日|每(?:天|周[一二三四五六日、]*|\s?\d+\s?(?:天|周|小时|分钟))$)""")
     private val nextStep = pattern("^下一步：(.+) · [^·]+$")
@@ -1013,15 +1012,15 @@ object Words {
     }
     /** 每天 08:30, and after a comma what is out of the ordinary: 先停着, 下次跳过. */
     fun routineSays(routine: Routine): String? =
-        listOfNotNull(routine.rhythm, if (!routine.on) "先停着" else if (routine.frozen) "她歇着，先不响" else if (routine.skipped) "下次跳过" else null).joinToString("，").ifEmpty { null }
+        listOfNotNull(routine.rhythm, if (!routine.on) "已暂停" else if (routine.frozen) "后台暂停中" else if (routine.skipped) "下次跳过" else null).joinToString("，").ifEmpty { null }
 
     /** 还有 7 天, 明天就能拆, 今天 09:00 能拆, 可以拆了, 12月27日拆开的. */
     fun letterSays(letter: Letter, now: Long, zone: ZoneId = here): String? {
         val today = dateOf(now, zone)
-        val until = letter.sealedUntil ?: return letter.opened?.let { sayDay(dateOf(it, zone), today) + "拆开的" } ?: "拆开了"
+        val until = letter.sealedUntil ?: return letter.opened?.let { sayDay(dateOf(it, zone), today) + "已拆封" } ?: "已拆封"
         if (until == Long.MAX_VALUE) return null
         val left = between(today, dateOf(until, zone))
-        return if (until <= now) "可以拆了" else if (left == 0) "今天 ${sayTime(until, zone)} 能拆" else if (left == 1) "明天就能拆" else "还有 $left 天"
+        return if (until <= now) "可以拆封了" else if (left == 0) "今天 ${sayTime(until, zone)} 可拆封" else if (left == 1) "明天可拆封" else "还有 $left 天"
     }
 
     internal const val someWish = "一个还没说出口的心愿"
@@ -1029,34 +1028,34 @@ object Words {
     fun wishSays(wish: Wish): String? = wish.kind?.takeIf { wish.state == WishState.WANTED }?.word ?: wish.state?.word
     /** 接下来，等你允许重启: the step a plan is waiting for. */
     fun planSays(plan: Plan, now: Long, zone: ZoneId = here): String? {
-        if (plan.resting) return "先停着"
+        if (plan.resting) return "已暂停"
         val step = plan.steps.find { !it.done } ?: return null
         return listOfNotNull("接下来，${step.text}", step.held ?: step.notBefore?.let { sayWhen(it, now, zone = zone) }).joinToString("，")
     }
     /** 她在外面逛，找「…」, 她在做手作，「…」: the one live line on the shelf. */
     fun outingSays(outing: OutingNow): String = when (outing.kind) {
-        OutingKind.WANDER -> "她在外面逛" + outing.title?.let { "，找「$it」" }.orEmpty()
-        OutingKind.MAKE -> "她在做手作" + outing.title?.let { "，「$it」" }.orEmpty()
+        OutingKind.WANDER -> outing.title?.let { "正在探索「$it」" } ?: "正在自主探索"
+        OutingKind.MAKE -> "正在创作手作" + outing.title?.let { "「$it」" }.orEmpty()
     }
-    /** 下次出门 1 小时后: when she may go out again. */
+    /** 下次探索 1 小时后: when she may go out again. */
     fun cadenceSays(habits: ExploreHabits, now: Long, zone: ZoneId = here): String? =
-        habits.next?.takeIf { habits.cadence == Cadence.WAITING }?.let { "下次出门 ${sayIn(it, now, zone = zone)}" } ?: habits.cadence?.word
+        habits.next?.takeIf { habits.cadence == Cadence.WAITING }?.let { "下次探索 ${sayIn(it, now, zone = zone)}" } ?: habits.cadence?.word
 
     // Pages and memories
 
     /** What a memory rests on: 梦里的, 她猜的, 亲口说的. */
-    internal val basisWords = mapOf("direct" to "亲口说的", "explicit" to "亲口说的", "observed" to "她看出来的", "inferred" to "她猜的", "internal_thought" to "她自己想的",
-        "imagined" to "梦里的", "documented" to "有记录", "log" to "有记录", "studio" to "工作室里的", "design" to "聊设计时说的", "manual" to "你记下的", "owner_edited" to "你改过的")
+    internal val basisWords = mapOf("direct" to "亲口所说", "explicit" to "亲口所说", "observed" to "观察所得", "inferred" to "推测得出", "internal_thought" to "自我思考",
+        "imagined" to "梦境内容", "documented" to "已有记录", "log" to "已有记录", "studio" to "工作室记录", "design" to "讨论设计时提到", "manual" to "手动记录", "owner_edited" to "你编辑过")
     /** 会收起来三条，合起来两条: what the night would do with her memories, or without 会 what it did. */
     fun nightSays(plan: TidyUp): String = tidied(plan.letGo.size, plan.merged.size, plan.ran)
     private fun tidied(away: Int, joined: Int, ran: Boolean): String {
-        val steps = listOfNotNull(counted("收起来", away, "条"), counted("合起来", joined, "条"))
-        return if (steps.isNotEmpty()) (if (ran) "" else "会") + steps.joinToString("，") else if (ran) "理过一遍，没什么要收的" else "没什么要收的"
+        val steps = listOfNotNull(counted("归档", away, "条"), counted("合并", joined, "条"))
+        return if (steps.isNotEmpty()) (if (ran) "" else "预计") + steps.joinToString("，") else if (ran) "整理完成，暂无需要归档的记忆" else "暂无需要整理的记忆"
     }
-    private fun counted(done: String, n: Int, measured: String): String? = if (n > 0) beside(done, howMany(n, measured)) else null
+    private fun counted(done: String, n: Int, measured: String): String? = if (n > 0) "$done $n $measured" else null
     /** 18 分钟前看过, 正在看, 没开: how it is with the old chats she may look into. */
     fun archiveSays(link: WeChatLink, now: Long, zone: ZoneId = here): String =
-        if (!link.on) "没开" else if (link.busy) "正在看" else if (!link.ready) "还没接好" else link.seenAt?.let { "${sayAgo(it, now, zone = zone)}看过" } ?: "还没看过"
+        if (!link.on) "未启用" else if (link.busy) "同步中" else if (!link.ready) "未就绪" else link.seenAt?.let { "${sayAgo(it, now, zone = zone)}同步" } ?: "尚未同步"
     /** 她 or 对方: who said it somewhere else. */
     fun speaker(turn: ElsewhereTurn): String = if (turn.byKin) she else someone
 
@@ -1069,83 +1068,83 @@ object Words {
     /** Somebody whose name nobody has told: in a sentence, and in the list of people. */
     const val thisPerson = "这个人"
     const val nameless = "还不知道名字"
-    const val namelessGroup = "还没有名字的群"
+    const val namelessGroup = "未命名群聊"
     internal const val someGroup = "群聊"
     fun personName(person: Person): String = if (person.isYou) you else person.name
 
-    /** 她可以先开口，今天还能找 2 次。 or why she does not: 安静的时候，先不打扰。 */
+    /** 可以主动联系，今日剩余 2 次。 or why she does not: 安静的时候，先不打扰。 */
     fun reachSays(reach: Reach, now: Long, zone: ZoneId = reach.clock ?: here): String {
         val reason = reach.why?.word
         return when {
             !reach.allowed -> "${ReachReason.OFF.word}。"
-            reach.why == ReachReason.ASKED_TO_WAIT && reach.waitsUntil != null -> "说好了，${sayWhen(reach.waitsUntil, now, zone = zone)} 以后再找。"
-            reach.isGroup && (reason == null || reach.why == ReachReason.PROACTIVE_OFF) -> "有人叫她，她才说话。"
+            reach.why == ReachReason.ASKED_TO_WAIT && reach.waitsUntil != null -> "已约定 ${sayWhen(reach.waitsUntil, now, zone = zone)} 之后再联系。"
+            reach.isGroup && (reason == null || reach.why == ReachReason.PROACTIVE_OFF) -> "仅在被提及时回复。"
             reason != null -> "$reason。"
-            reach.failed -> "上次没找成，过会儿再试。"
-            reach.left == null -> "她可以先开口。"
-            reach.left > 0 -> "她可以先开口，今天还能找 ${reach.left} 次。"
+            reach.failed -> "上次联系失败，稍后重试。"
+            reach.left == null -> "可以主动联系。"
+            reach.left > 0 -> "可以主动联系，今日剩余 ${reach.left} 次。"
             else -> "${ReachReason.ENOUGH_TODAY.word}。"
         }
     }
     /** 23:00 到 08:00 */
     fun quietSays(rules: ContactRules): String? = if (rules.quietFrom == null || rules.quietTo == null || rules.quietFrom == rules.quietTo) null
-        else "${sayHour(rules.quietFrom)} 到 ${sayHour(rules.quietTo)}"
+        else "${sayHour(rules.quietFrom)} 至 ${sayHour(rules.quietTo)}"
     /** 送到了, 等着发，明天 08:00 以后, 不确定送到没有: what became of something she sent. */
     fun deliverySays(delivery: Delivery, now: Long, zone: ZoneId = here): String? {
         val word = delivery.state?.word ?: return null
         return when {
-            delivery.state == DeliveryState.WAITING && delivery.notBefore != null -> "$word，${sayWhen(delivery.notBefore, now, zone = zone)} 以后"
-            delivery.state == DeliveryState.UNSURE && delivery.checkAt != null -> "$word，${sayIn(delivery.checkAt, now, zone = zone)}再看"
+            delivery.state == DeliveryState.WAITING && delivery.notBefore != null -> "$word，${sayWhen(delivery.notBefore, now, zone = zone)} 之后"
+            (delivery.state == DeliveryState.UNSURE || delivery.state == DeliveryState.REVIEW) && delivery.checkAt != null -> "$word，${sayIn(delivery.checkAt, now, zone = zone)}复查"
             else -> word
         }
     }
-    /** 想改成「…」, 想拿掉这句: what she would like to change in what she knows of somebody. */
-    fun suggestionSays(change: ImpressionChange): String? = if (change.retires) "想拿掉这句" else change.text?.let { "想改成「$it」" }
+    /** 建议修改为「…」, 想拿掉这句: what she would like to change in what she knows of somebody. */
+    fun suggestionSays(change: ImpressionChange): String? = if (change.retires) "建议移除此条" else change.text?.let { "建议修改为「$it」" }
     /** Maya 的理好了, 还有一些没理完，再理一次: after going through what she knows of somebody. */
     fun refreshSays(refresh: ImpressionRefreshUi, name: String? = null): String? = when {
-        refresh.running -> "她在重新想想"
-        refresh.failedReason != null -> beside(name ?: "这次", "没理成，再试一次")
-        refresh.hasMore -> "还有一些没理完，再理一次"
-        refresh.done -> if (name == null) "理好了" else beside(name, "的理好了")
-        refresh.message != null -> "都是最新的"
+        refresh.running -> "正在整理印象"
+        refresh.failedReason != null -> beside(name ?: "这次", "整理失败，请重试")
+        refresh.hasMore -> "还有未整理完的内容，请继续"
+        refresh.done -> if (name == null) "已整理" else beside(name, "已更新")
+        refresh.message != null -> "均已是最新"
         else -> null
     }?.let { line -> if (refresh.running || refresh.summary == null) line else "$line。${refresh.summary}" }
 
     // After something was done, some of them beside 撤销.
 
-    internal const val noted = "记下了"
-    internal const val deleted = "删掉了"
-    internal const val letGo = "放下了"
-    internal const val wishHeld = "还有事连着它，等做完再放下"
-    internal const val takenAway = "拿掉了"
-    internal const val forgotten = "忘掉了"
-    internal const val saved = "存好了"
-    internal const val recipeKept = "存成做法了"
-    internal const val sealed = "封好了"
-    internal const val corrected = "改过来了"
-    internal const val treasured = "记在心上了"
-    internal const val hushed = "不再提了"
-    internal const val unhushed = "又可以提了"
-    internal const val broughtBack = "拿回来了"
-    internal const val stopping = "正在停下来"
-    internal const val stillAtIt = "还没忙完，过一会儿再来看"
+    internal const val noted = "已保存"
+    internal const val deleted = "已删除"
+    internal const val letGo = "已放下"
+    internal const val wishHeld = "还有关联事项，完成后再放下"
+    internal const val takenAway = "已移除"
+    internal const val forgotten = "已遗忘"
+    internal const val saved = "已保存"
+    internal const val recipeKept = "已保存为技能"
+    internal const val sealed = "已封存"
+    internal const val corrected = "已修正"
+    internal const val treasured = "已记住"
+    internal const val hushed = "不再提及"
+    internal const val unhushed = "恢复提及"
+    internal const val broughtBack = "已恢复"
+    internal const val stopping = "正在停止"
+    internal const val stillAtIt = "正在处理，请稍后查看"
 
     // Why something was not even tried.
 
-    internal const val timeOver = "这个时间已经过了，选晚一点的"
-    internal const val letterDays = "选明天以后、一年以内的一天"
-    internal const val notArrived = "这句还没送到，过一会儿再看"
-    internal const val nodFirst = "这位每一步都等你点头，先点个头再说"
+    internal const val timeOver = "请选择未来的时间"
+    internal const val letterDays = "请选择明天起一年内的日期"
+    internal const val notArrived = "消息尚未送达，请稍后查看"
+    internal const val nodFirst = "此帮手需要逐项审批，请先批准本次操作"
     internal const val pickSomebody = "选一位帮手"
     internal const val pictureTooBig = "这张图太大了，换小一点的"
     internal const val notAPicture = "这张图打不开，换一张"
 
-    private val traitTidy = mapOf("empty" to "没有要理的", "waiting" to "过会儿再理", "withheld" to "先不动")
+    private val traitTidy = mapOf("empty" to "无需整理", "waiting" to "稍后整理", "withheld" to "暂未调整")
     /** 理好了，合起来一条，淡掉两条: after going through her traits. */
     internal fun traitsTidied(answer: JsonObject): String? {
         if (answer.str("state") != "complete") return traitTidy[answer.str("state")]
-        val steps = listOfNotNull(counted("合起来", answer.int("merged") ?: 0, "条"), counted("淡掉", (answer.int("fadedStale") ?: 0) + (answer.int("fadedMerged") ?: 0), "条"))
-        return if (steps.isEmpty()) "理过一遍，没什么要改的" else "理好了，" + steps.joinToString("，")
+        val steps = listOfNotNull(counted("合并", answer.int("merged") ?: 0, "条"), counted("淡化", (answer.int("fadedStale") ?: 0) + (answer.int("fadedMerged") ?: 0), "条"))
+        return if (steps.isEmpty()) "已检查，暂无需要调整的内容" else "已整理，" + steps.joinToString("，")
     }
     /** 收起来三条，合起来两条: what the night did with her memories. */
     internal fun nightTidied(answer: JsonObject): String = tidied(answer.int("archived") ?: answer.rows("archiveProposed").size, answer.int("synthesized") ?: answer.rows("synthesisProposed").size, true)
@@ -1153,14 +1152,14 @@ object Words {
     internal fun chatsRead(answer: JsonObject): String {
         val report = answer.obj("report")
         fun n(key: String) = report.int(key) ?: 0
-        return listOfNotNull(n("messagesAdded").takeIf { it > 0 }?.let { "新来 $it 句" }, counted("理出", n("eventsCreated"), "件新的事"),
-            n("eventsUpdated").takeIf { it > 0 }?.let { "${howMany(it, "件事")}有了下文" }, n("eventsClosed").takeIf { it > 0 }?.let { "${howMany(it, "件事")}了结了" })
-            .joinToString("，").ifEmpty { "看过了，没有新的" }
+        return listOfNotNull(counted("新增", n("messagesAdded"), "条消息"), counted("新建", n("eventsCreated"), "个事件"),
+            counted("更新", n("eventsUpdated"), "个事件"), counted("结束", n("eventsClosed"), "个事件"))
+            .joinToString("，").ifEmpty { "已是最新，暂无新增内容" }
     }
 
     // The studio
 
-    internal const val confidential = "一件私密的事"
+    internal const val confidential = "私密任务"
     internal const val takenBack = "（内容已撤回）"
     /** The wish under a new task that everybody answers alone first. The app has written it, so it is taken off again where one reads one's own words. */
     internal const val apart = "先各答各的，写完再一起看。"
@@ -1172,7 +1171,7 @@ object Words {
     internal fun withoutAddress(text: String): String = text.replace(toEveryone, "")
     /** The name of a task, without what a program put into it. */
     internal fun taskName(label: String?, creation: Boolean = false): String =
-        if (label == takenBack) "已经收回的事" else asWritten(label) ?: if (creation) "她自己的手作" else "还没起名字的事"
+        if (label == takenBack) "已撤回的任务" else asWritten(label) ?: if (creation) "手作任务" else "未命名任务"
 
     private val signed = pattern("""^(Kin|Claude(?: Code)?|Codex|AGY|Antigravity|Gemini|OpenAI|Opus|Astra|Neon)(?![A-Za-z])""", RegexOption.IGNORE_CASE)
     /** Whom a sentence begins with, as an id. */
@@ -1194,46 +1193,46 @@ object Words {
     /** Codex 正在读 notes.md, Codex：构建完成: what somebody says of the own work, behind the name. */
     internal fun told(name: String, says: String): String = if (says.startsWith(name)) says else if (goesOn(says)) beside(name, says) else "$name：$says"
 
-    private val runWords = mapOf("preflight" to "在准备", "queued" to "排着队", "starting" to "刚开始", "parked" to "等着回话", "ending" to "快好了", "ended" to "做完了")
-    private val runRoles = mapOf("work" to "正在做", "audit" to "正在检查", "polish" to "正在润色")
+    private val runWords = mapOf("preflight" to "准备中", "queued" to "排队中", "starting" to "启动中", "parked" to "等待回复", "ending" to "即将完成", "ended" to "已完成")
+    private val runRoles = mapOf("work" to "进行中", "audit" to "审查中", "polish" to "润色中")
     /** Codex 正在用昨晚的记录重放这个补丁: a helper at work, in one line. */
     internal fun runSays(id: String?, state: String?, role: String?, progress: String?): String {
         val name = helperName(id)
-        return runWords[state]?.let { beside(name, it) } ?: told(name, progressSays(unsigned(progress, name)) ?: runRoles[role] ?: "正在做")
+        return runWords[state]?.let { beside(name, it) } ?: told(name, progressSays(unsigned(progress, name)) ?: runRoles[role] ?: "进行中")
     }
     /** Codex 等你点头, Gemini 在等 Codex 回话: a helper that waits. Null for a wait nobody has put into words. */
     internal fun waitSays(id: String?, kind: String?, forYou: Boolean, on: String?): String? = when (kind) {
-        "permission" -> if (forYou) "等你点头" else "在等 Kin 点头"
-        "peer" -> beside("在等", helperName(on), "回话")
-        "needs" -> "在等 Kin 找材料"
+        "permission" -> if (forYou) "等待审批" else "等待 Kin 审批"
+        "peer" -> beside("等待", helperName(on), "回复")
+        "needs" -> "等待 Kin 提供材料"
         else -> null
     }?.let { beside(helperName(id), it) }
 
-    private fun people(n: Int) = howMany(n, "个人")
+    private fun people(n: Int) = howMany(n, "位帮手")
     /** 三个人都写完了: how a round of separate answers came out. */
-    private fun wrote(batch: BlindBatch) = if (batch.written == 0) "这次都没写成" else "${people(batch.written)}${if (batch.written < batch.seats) "" else "都"}写完了"
+    private fun wrote(batch: BlindBatch) = if (batch.written == 0) "本次均未完成" else "${people(batch.written)}${if (batch.written < batch.seats) "" else "全部"}已完成"
     private val waitsForYou = Regex("揭晓|揭开|霜雾")
     /** Where a task stands in its own words. Nobody waits any more for answers that have been [opened]. */
     internal fun progressOf(text: String?, opened: BlindBatch?): String? = if (opened != null && waitsForYou.containsMatchIn(text.orEmpty())) wrote(opened) else progressSays(text)
-    /** One sentence for where a task stands: Codex 等你点头, 三个人都写完了，等你揭开, Codex 正在…, 做完了. */
+    /** One sentence for where a task stands: Codex 等你点头, 三个人都写完了，等待揭晓, Codex 正在…, 做完了. */
     fun taskSays(task: WorkTask): String {
         val waiting = maxOf(task.approvals.size, task.nods)
         val ended = task.state.word.takeUnless { task.running }
         val sealed = task.sealed
         val blind = task.blind
         return when {
-            task.takenBack -> ended ?: "正在做"
-            waiting > 0 -> inARow(task.approvals.mapNotNull { it.by?.name }).ifEmpty { null }?.let { beside(it, "等你点头") }
-                ?: if (waiting == 1) "有件事等你点头" else "${howMany(waiting, "件事")}等你点头"
-            sealed != null -> wrote(sealed) + if (sealed.written == 0) "" else "，等你揭开"
-            task.questions.isNotEmpty() -> beside(task.questions.first().by.name, "想问你一件事")
+            task.takenBack -> ended ?: "进行中"
+            waiting > 0 -> inARow(task.approvals.mapNotNull { it.by?.name }).ifEmpty { null }?.let { beside(it, "等待审批") }
+                ?: "有 $waiting 项操作等待审批"
+            sealed != null -> wrote(sealed) + if (sealed.written == 0) "" else "，等待揭晓"
+            task.questions.isNotEmpty() -> beside(task.questions.first().by.name, "有待你回复")
             ended != null -> if (task.objection == null) ended else "$ended，但${task.objection!!.word}"
             blind != null -> {
                 val left = blind.seats - blind.written
-                if (left <= 0) "${people(blind.seats)}都写完了" else if (task.busy.size == left) beside(inARow(task.busy.map { it.helper.name }), "还在写") else "还有${people(left)}在写"
+                if (left <= 0) "${people(blind.seats)}均已完成" else if (task.busy.size == left) beside(inARow(task.busy.map { it.helper.name }), "作答中") else "还有${people(left)}作答中"
             }
-            task.rethinking -> "Kin 在想别的办法"
-            else -> task.busy.maxByOrNull { it.active ?: 0 }?.says ?: task.progress ?: "正在做"
+            task.rethinking -> "Kin 正在调整方案"
+            else -> task.busy.maxByOrNull { it.active ?: 0 }?.says ?: task.progress ?: "进行中"
         }
     }
     /** 检查过了, 还要改一改，退回过两次: how the check of the result went. */
@@ -1276,16 +1275,16 @@ object Words {
     /** 还剩 18%, and only below 30; 歇着，明天 02:00 回来 when it is used up. */
     fun leftWord(quota: Quota?, now: Long, zone: ZoneId = here): String? = when {
         quota == null -> null
-        quota.usedUp -> comingUp(quota.back, now, zone)?.let { "歇着，$it 回来" } ?: "歇着"
-        quota.left != null && quota.left < .3f -> "还剩 ${percent(quota.left)}"
+        quota.usedUp -> comingUp(quota.back, now, zone)?.let { "配额已用尽，$it 恢复" } ?: "配额已用尽"
+        quota.left != null && quota.left < .3f -> "剩余 ${percent(quota.left)}"
         else -> null
     }
     /** 这五个小时还剩 18%，今天 22:47 回满: every allowance of a helper, for whoever opens it to look. */
     fun leftLines(quota: Quota, now: Long, zone: ZoneId = here): List<String> =
-        quota.windows.map { "${it.span}还剩 ${percent(it.left)}" + comingUp(it.back, now, zone)?.let { back -> "，$back 回满" }.orEmpty() } +
+        quota.windows.map { "${it.span}剩余 ${percent(it.left)}" + comingUp(it.back, now, zone)?.let { back -> "，$back 重置" }.orEmpty() } +
             if (quota.usedUp) listOf(listOfNotNull(quota.limit?.word, leftWord(quota, now, zone)).joinToString("，")) else emptyList()
-    private val quotaSpans = mapOf("5h" to "这五个小时", "weekly" to "这周")
-    internal fun quotaSpan(window: String?, minutes: Long?): String = quotaSpans[window] ?: minutes?.takeIf { it > 0 }?.let { "这 ${saySpan(it * MINUTE)}" } ?: "眼下"
+    private val quotaSpans = mapOf("5h" to "近 5 小时", "weekly" to "本周")
+    internal fun quotaSpan(window: String?, minutes: Long?): String = quotaSpans[window] ?: minutes?.takeIf { it > 0 }?.let { "近 ${saySpan(it * MINUTE)}" } ?: "当前窗口"
     /** What stands under a helper's name: 先问 Kin; 在这儿放手做，还剩 18%; 总指挥. */
     fun seatSays(seat: Seat, now: Long, zone: ZoneId = here): String? {
         if (seat.leads) return "总指挥"
@@ -1297,23 +1296,23 @@ object Words {
 
     /** 都这么说, 说法不一, 只有 Gemini 提到: what a knot of the threads means. */
     fun stanceSays(claim: Claim): String? =
-        if (claim.stance == Stance.ALONE && claim.by.isNotEmpty()) beside("只有", inARow(claim.by.map { it.name }), "提到") else claim.stance?.word
+        if (claim.stance == Stance.ALONE && claim.by.isNotEmpty()) beside("仅", inARow(claim.by.map { it.name }), "提及") else claim.stance?.word
     /** 你点头了, Kin 没放行, Kin 拿不准，留给你: an answered card, folded into the record. */
     fun verdictSays(decision: Decision): String =
-        if (decision.byKin) "Kin ${decision.answer.word}" else if (decision.answer == DecisionAnswer.YES) "你点头了" else "你说了不行"
+        if (decision.byKin) "Kin ${decision.answer.word}" else if (decision.answer == DecisionAnswer.YES) "你已批准" else "你已拒绝"
     /** 应用这个补丁之前: a point in time a task can go back to. */
-    internal fun pointSays(label: String?): String = if (label == "before restore") "上次回去之前" else plainly(label) ?: "那时的样子"
+    internal fun pointSays(label: String?): String = if (label == "before restore") "上次恢复之前" else plainly(label) ?: "历史快照"
     /** 动了一个文件，多 8 行，少 1 行 */
-    fun changeSays(change: Change): String = if (change.files == 0) "和那时一样" else listOfNotNull(beside("动了", howMany(change.files, "个文件")),
-        change.added.takeIf { it > 0 }?.let { "多 $it 行" }, change.removed.takeIf { it > 0 }?.let { "少 $it 行" }).joinToString("，")
+    fun changeSays(change: Change): String = if (change.files == 0) "暂无变动" else listOfNotNull("改动 ${change.files} 个文件",
+        change.added.takeIf { it > 0 }?.let { "新增 $it 行" }, change.removed.takeIf { it > 0 }?.let { "删除 $it 行" }).joinToString("，")
     /** 看过两次，还没到: how the goal of 一直做到…… is going. */
     fun goalSays(goal: Goal): String = when (goal.state) {
-        GoalState.REACHED -> "做到了"
-        GoalState.RESTING -> "先停着"
-        GoalState.WORKING -> if (goal.looked > 0) beside("看过", howMany(goal.looked, "次"), "，还没到") else "刚开始盯着"
+        GoalState.REACHED -> "已达成目标"
+        GoalState.RESTING -> "已暂停跟踪"
+        GoalState.WORKING -> if (goal.looked > 0) "已检查 ${goal.looked} 次，尚未达成" else "已开始跟踪"
     }
     /** 可以跑一条命令: something you allowed for the whole of a task. */
-    internal fun allowSays(summary: String?, tool: String?): String = human(summary) ?: toolDoes(tool)?.let { "可以$it" } ?: "放行过的一件事"
+    internal fun allowSays(summary: String?, tool: String?): String = human(summary) ?: toolDoes(tool)?.let { "允许$it" } ?: "已放行规则"
 
     // What she and the helpers reach for
 
@@ -1346,8 +1345,8 @@ object Words {
         "subagent" to Tool(Sort.HAND) { "叫了个帮手" },
         "send_message" to Tool(Sort.HAND) { "给帮手捎了句话" },
         "kin_work_tell" to Tool(Sort.HAND) { "给帮手捎了句话" },
-        "kin_work_stop" to Tool(Sort.HAND) { "叫停了一个帮手" },
-        "kin_work_answer" to Tool(Sort.HAND) { if (it.flag("allow")) "替你点了头" else "替你说了不行" },
+        "kin_work_stop" to Tool(Sort.HAND) { "停止了一个帮手" },
+        "kin_work_answer" to Tool(Sort.HAND) { if (it.flag("allow")) "替你批准了" else "替你拒绝了" },
         "kin_calendar" to Tool(Sort.GLANCE) { "翻了翻日历册" },
         "kin_work" to Tool(Sort.GLANCE) { "看了看工作室" },
         "list_agents" to Tool(Sort.GLANCE) { "看了看帮手们在忙什么" },
@@ -1383,7 +1382,7 @@ object Words {
     }
 
     private val helpersDo = mapOf("work_host_find" to "找电脑里的材料", "work_host_read" to "看电脑里的材料", "work_stage_file" to "备材料", "work_stage_note" to "写任务的来龙去脉",
-        "work_recall_memory" to "翻以前的记忆", "work_read_wechat_context" to "翻 微信 里的话", "work_search_files" to "找文件", "work_exec_command" to "跑一条命令",
+        "work_recall_memory" to "翻以前的记忆", "work_read_wechat_context" to "翻 微信里的话", "work_search_files" to "找文件", "work_exec_command" to "跑一条命令",
         "work_call_specialist" to "叫帮手", "work_room_relay" to "传话", "work_room_post" to "说进展", "work_room_status" to "看大家的进展", "work_run_gate" to "检查做得对不对",
         "work_each" to "请大家各答各的", "work_read_run" to "看大家的回答", "work_board" to "看做到哪儿了", "write" to "写文件", "write_file" to "写文件", "read_image" to "看图片", "view_image" to "看图片",
         "update_plan" to "理一理要做的几步", "todo_write" to "理一理要做的几步", "task" to "叫帮手", "agent" to "叫帮手")
@@ -1396,26 +1395,26 @@ object Words {
 
     // The house
 
-    internal const val someTrouble = "有件事要看看"
+    internal const val someTrouble = "有 1 项异常需要检查"
     /** 都好, 有几件事要看看, 歇着，明天 08:00 醒. */
     fun healthSays(health: Health, now: Long, zone: ZoneId = here): String = when {
-        health.asleep != null -> health.asleep.until?.let { "歇着，${sayWhen(it, now, zone = zone)} 醒" } ?: "歇着，等你叫醒她"
-        health.troubles.isEmpty() -> "都好"
-        else -> health.troubles.singleOrNull()?.title ?: "有几件事要看看"
+        health.asleep != null -> health.asleep.until?.let { "已暂停，${sayWhen(it, now, zone = zone)} 恢复" } ?: "已暂停，等待手动恢复"
+        health.troubles.isEmpty() -> "运行正常"
+        else -> health.troubles.singleOrNull()?.title ?: "有多项异常需要检查"
     }
     /** 3 分钟前看过: when it was last looked after, whoever did it. */
-    fun checkedSays(health: Health, now: Long, zone: ZoneId = here): String? = health.looked?.let { "${sayAgo(it, now, zone = zone)}看过" }
+    fun checkedSays(health: Health, now: Long, zone: ZoneId = here): String? = health.looked?.let { "${sayAgo(it, now, zone = zone)}检查过" }
     /** 都连着, 飞书 要重新扫码: how the chats are, in one line for the list of settings. */
     fun channelsSay(house: HouseState): String {
         val told = listOf("微信" to house.wechat, "飞书" to house.feishu).mapNotNull { (name, link) -> link?.takeUnless { it == AppLink.OFF }?.let { name to it.word } }
-        if (told.isEmpty()) return "还没接上"
-        if (told.size == 2 && told[0].second == told[1].second) return "都${told[0].second}"
+        if (told.isEmpty()) return "未连接"
+        if (told.size == 2 && told[0].second == told[1].second) return "均${told[0].second}"
         // Where one of them is not well, that one is named.
         val unwell = told.filter { it.second != AppLink.CONNECTED.word }
         return (if (told.size == 2 && unwell.size == 1) unwell else told).joinToString("，") { (name, word) -> "$name $word" }
     }
     /** 很快, 不慢, 有点慢, 很慢: how long she takes to answer. Never in seconds. */
-    fun paceWord(ms: Long): String? = if (ms < 0) null else if (ms < 3_000) "很快" else if (ms < 10_000) "不慢" else if (ms < 30_000) "有点慢" else "很慢"
+    fun paceWord(ms: Long): String? = if (ms < 0) null else if (ms < 3_000) "很快" else if (ms < 10_000) "较快" else if (ms < 30_000) "较慢" else "很慢"
 
     private val modelId = pattern("""^[a-z](?:[\w.:-]|/(?!/)){1,59}$""", RegexOption.IGNORE_CASE)
     private val modelEdition = pattern("""-(?:latest|preview|\d{8})$""")
@@ -1435,14 +1434,14 @@ object Words {
     fun folderWord(path: String?): String? = path?.takeIf(rooted::containsMatchIn)?.split('\\', '/')?.lastOrNull(String::isNotEmpty)?.replace('_', ' ')?.trim()
         ?.takeIf { aFolder.matches(it) && !nobodyNamedIt.matches(it) }
     /** 在「greenhouse-pi」里做, 在临时沙箱里做: where a task works. Null for a place nobody could read out. */
-    fun folderSays(path: String?): String? = folderWord(path)?.let { "在「$it」里做" } ?: if (path == "临时工作区") "在临时沙箱里做" else null
+    fun folderSays(path: String?): String? = folderWord(path)?.let { "目录「$it」" } ?: if (path == "临时工作区") "临时沙箱" else null
 
     /** 微信, 飞书, 这里: where something was said. */
     fun app(id: String?): String? = when (id?.substringBefore(':')) {
         "wechat" -> "微信"
         "feishu" -> "飞书"
         "app" -> "这里"
-        "group" -> "群里"
+        "group" -> "群聊"
         else -> null
     }
 }
@@ -1451,116 +1450,117 @@ object Words {
 
 val DayKind.word get() = when (this) {
     DayKind.REMINDER -> "提醒"
-    DayKind.ROUTINE -> "固定的事"
-    DayKind.DAILY -> "要做的事"
-    DayKind.CYCLE -> "隔段时间的事"
-    DayKind.HELD -> "晚点回"
-    DayKind.WAITING -> "等着发"
-    DayKind.LETTER -> "信"
-    DayKind.DARKROOM -> "封着的日记"
+    DayKind.ROUTINE -> "例行事项"
+    DayKind.DAILY -> "待办事项"
+    DayKind.CYCLE -> "周期事项"
+    DayKind.HELD -> "稍后回复"
+    DayKind.WAITING -> "待发送"
+    DayKind.LETTER -> "时光信"
+    DayKind.DARKROOM -> "封存日记"
     DayKind.REVIEW -> "再想想"
-    DayKind.STEP -> "计划里的一步"
+    DayKind.STEP -> "计划步骤"
     DayKind.PLAN -> "计划"
-    DayKind.WORK -> "工作室里的事"
+    DayKind.WORK -> "工作室任务"
     DayKind.WISH -> "心愿"
-    DayKind.PROMISE -> "约好的"
-    DayKind.SENT -> "她发出的"
+    DayKind.PROMISE -> "约定"
+    DayKind.SENT -> "已发出"
     DayKind.DIARY -> "日记"
-    DayKind.DREAM -> "梦"
-    DayKind.OUTING -> "逛逛"
+    DayKind.DREAM -> "梦境"
+    DayKind.OUTING -> "探索"
     DayKind.CREATION -> "手作"
-    DayKind.SPAN -> "连着几天"
+    DayKind.SPAN -> "多日日程"
     DayKind.ANNIVERSARY -> "纪念日"
 }
 val Author.word get() = when (this) { Author.YOU -> "你记的"; Author.KIN -> "她记的" }
-val WishKind.word get() = when (this) { WishKind.REACH_OUT -> "想找你"; WishKind.FIND_OUT -> "想弄明白"; WishKind.MAKE -> "想做出来" }
-val WishState.word get() = when (this) { WishState.WANTED -> "想做"; WishState.WAITING -> "等时机"; WishState.UNDER_WAY -> "正在做" }
+val WishKind.word get() = when (this) { WishKind.REACH_OUT -> "想找你"; WishKind.FIND_OUT -> "想了解"; WishKind.MAKE -> "想创作" }
+val WishState.word get() = when (this) { WishState.WANTED -> "想做"; WishState.WAITING -> "等待时机"; WishState.UNDER_WAY -> "进行中" }
 val OwnerAxisName.word get() = when (this) { OwnerAxisName.ENERGY -> "精力"; OwnerAxisName.COMPANY -> "陪伴"; OwnerAxisName.LOAD -> "负荷" }
-val OwnerBand.word get() = when (this) { OwnerBand.LOW -> "低"; OwnerBand.STEADY -> "平稳"; OwnerBand.HIGH -> "高" }
+val OwnerBand.word get() = when (this) { OwnerBand.LOW -> "偏低"; OwnerBand.STEADY -> "平稳"; OwnerBand.HIGH -> "偏高" }
 val PageKind.word get() = when (this) {
     PageKind.CREATION -> "手作"
-    PageKind.OUTING -> "逛逛"
-    PageKind.STICKER -> "表情"
+    PageKind.OUTING -> "探索"
+    PageKind.STICKER -> "表情包"
     PageKind.DIARY -> "日记"
-    PageKind.LETTER -> "信"
-    PageKind.DREAM -> "梦"
+    PageKind.LETTER -> "时光信"
+    PageKind.DREAM -> "梦境"
     PageKind.NOTE -> "便签"
-    PageKind.TRAIT -> "性子"
+    PageKind.TRAIT -> "性格"
 }
 fun OutingEnd.word(kind: OutingKind): String = when (kind) {
-    OutingKind.WANDER -> when (this) { OutingEnd.DONE -> "带回来了"; OutingEnd.PARTLY -> "还没逛完"; OutingEnd.STOPPED -> "半路回来了"; OutingEnd.FAILED -> "没找到" }
-    OutingKind.MAKE -> when (this) { OutingEnd.DONE -> "做好了"; OutingEnd.PARTLY -> "还没做完"; OutingEnd.STOPPED -> "半路停下了"; OutingEnd.FAILED -> "没做成" }
+    OutingKind.WANDER -> when (this) { OutingEnd.DONE -> "探索完成"; OutingEnd.PARTLY -> "部分完成"; OutingEnd.STOPPED -> "已中断"; OutingEnd.FAILED -> "未找到结果" }
+    OutingKind.MAKE -> when (this) { OutingEnd.DONE -> "已完成"; OutingEnd.PARTLY -> "未完成"; OutingEnd.STOPPED -> "已中断"; OutingEnd.FAILED -> "制作失败" }
 }
-val OutingPace.word get() = when (this) { OutingPace.BY_MOOD -> "随心情"; OutingPace.SELDOM -> "偶尔出门"; OutingPace.SOMETIMES -> "隔三差五"; OutingPace.OFTEN -> "常常出门" }
-val Cadence.word get() = when (this) { Cadence.WAITING -> "过会儿再出门"; Cadence.READY -> "随时能出门" }
-val TraitState.word get() = when (this) { TraitState.SETTLED -> "就是这样"; TraitState.FORMING -> "还不太确定"; TraitState.UNSURE -> "等你看看" }
-val WeChatState.word get() = when (this) { WeChatState.ONGOING -> "还没完"; WeChatState.WAITING -> "等着"; WeChatState.SETTLED -> "了结了"; WeChatState.AWAY -> "收起来的" }
-val TidyReason.word get() = when (this) { TidyReason.EXPIRED -> "过了时候"; TidyReason.SAME -> "重复了"; TidyReason.ALIKE -> "差不多的" }
-val ImpressionGroup.word get() = when (this) { ImpressionGroup.KNOWN -> "知道的事"; ImpressionGroup.LIKES -> "喜欢的"; ImpressionGroup.DATES -> "记着的日子"; ImpressionGroup.LATELY -> "最近" }
+val OutingPace.word get() = when (this) { OutingPace.BY_MOOD -> "随心情"; OutingPace.SELDOM -> "偶尔探索"; OutingPace.SOMETIMES -> "适中频率"; OutingPace.OFTEN -> "高频探索" }
+val Cadence.word get() = when (this) { Cadence.WAITING -> "冷却中"; Cadence.READY -> "随时可出发" }
+val TraitState.word get() = when (this) { TraitState.SETTLED -> "已稳定"; TraitState.FORMING -> "观察中"; TraitState.UNSURE -> "待你确认" }
+val WeChatState.word get() = when (this) { WeChatState.ONGOING -> "进行中"; WeChatState.WAITING -> "待跟进"; WeChatState.SETTLED -> "已结束"; WeChatState.AWAY -> "已归档" }
+val TidyReason.word get() = when (this) { TidyReason.EXPIRED -> "已过期"; TidyReason.SAME -> "内容重复"; TidyReason.ALIKE -> "内容相近" }
+val ImpressionGroup.word get() = when (this) { ImpressionGroup.KNOWN -> "事实记录"; ImpressionGroup.LIKES -> "习惯偏好"; ImpressionGroup.DATES -> "重要日期"; ImpressionGroup.LATELY -> "近期动态" }
 val ReachReason.word get() = when (this) {
-    ReachReason.OFF -> "她现在不主动找人"
-    ReachReason.PROACTIVE_OFF -> "没让她先开口"
-    ReachReason.NOT_ACQUAINTED -> "还没聊过"
-    ReachReason.QUIET_HOURS -> "安静的时候，先不打扰"
-    ReachReason.ASKED_TO_WAIT -> "说好了先别找"
-    ReachReason.WAITING_FOR_REPLY -> "等着回话"
-    ReachReason.JUST_TALKED -> "刚聊过"
-    ReachReason.ENOUGH_TODAY -> "今天找过好几次了"
-    ReachReason.PAUSED -> "那边出了点状况，先停着"
-    ReachReason.NOTHING_TO_SAY -> "暂时没什么要说的"
-    ReachReason.STILL_THINKING -> "还在想要不要说"
-    ReachReason.ON_ITS_WAY -> "有句话正在路上"
-    ReachReason.LET_IT_BE -> "想了想，没说"
-    ReachReason.LISTENING -> "先听着"
-    ReachReason.NOTHING_NEW -> "群里没什么新的"
-    ReachReason.NOT_WRITTEN -> "话没写成"
-    ReachReason.THEY_SPOKE -> "对方刚说了话，先听着"
+    ReachReason.OFF -> "当前未开启主动联系"
+    ReachReason.PROACTIVE_OFF -> "未开启主动联系"
+    ReachReason.NOT_ACQUAINTED -> "尚未互动过"
+    ReachReason.QUIET_HOURS -> "当前为免打扰时段"
+    ReachReason.ASKED_TO_WAIT -> "已约定暂不打扰"
+    ReachReason.WAITING_FOR_REPLY -> "等待对方回复"
+    ReachReason.JUST_TALKED -> "刚刚聊过"
+    ReachReason.ENOUGH_TODAY -> "今日主动次数已达上限"
+    ReachReason.PAUSED -> "通道异常，已暂停"
+    ReachReason.NOTHING_TO_SAY -> "暂无需要主动说的事"
+    ReachReason.STILL_THINKING -> "正在判断是否发消息"
+    ReachReason.ON_ITS_WAY -> "消息正在发送"
+    ReachReason.LET_IT_BE -> "考虑后决定暂不发送"
+    ReachReason.LISTENING -> "选择先观察"
+    ReachReason.NOTHING_NEW -> "群聊暂无新消息"
+    ReachReason.NOT_WRITTEN -> "草稿生成失败"
+    ReachReason.THEY_SPOKE -> "对方刚发来消息，先等待"
 }
 val DeliveryState.word get() = when (this) {
-    DeliveryState.ARRIVED -> "送到了"
-    DeliveryState.WAITING -> "等着发"
-    DeliveryState.UNSURE -> "不确定送到没有"
-    DeliveryState.FAILED -> "没送到"
-    DeliveryState.CALLED_OFF -> "没发"
-    DeliveryState.TAKEN_BACK -> "收回了"
+    DeliveryState.ARRIVED -> "已送达"
+    DeliveryState.WAITING -> "待发送"
+    DeliveryState.UNSURE -> "送达状态未知"
+    DeliveryState.REVIEW -> "需确认送达"
+    DeliveryState.FAILED -> "发送失败"
+    DeliveryState.CALLED_OFF -> "已取消"
+    DeliveryState.TAKEN_BACK -> "已撤回"
 }
 val DeliveryKind.word get() = when (this) {
-    DeliveryKind.REPLY -> "回话"
-    DeliveryKind.CONTACT -> "她先开口"
-    DeliveryKind.CHIME -> "插了句话"
-    DeliveryKind.RELAY -> "捎的话"
+    DeliveryKind.REPLY -> "回复"
+    DeliveryKind.CONTACT -> "主动联系"
+    DeliveryKind.CHIME -> "群聊插话"
+    DeliveryKind.RELAY -> "转达消息"
     DeliveryKind.REMINDER -> "提醒"
     DeliveryKind.NOTICE -> "通知"
 }
-val TaskGroup.word get() = when (this) { TaskGroup.NEEDS_YOU -> "等你点头"; TaskGroup.UNDER_WAY -> "正在做"; TaskGroup.DONE -> "做完了"; TaskGroup.AWAY -> "收起来的" }
+val TaskGroup.word get() = when (this) { TaskGroup.NEEDS_YOU -> "待审批"; TaskGroup.UNDER_WAY -> "进行中"; TaskGroup.DONE -> "已完成"; TaskGroup.AWAY -> "已归档" }
 val TaskState.word get() = when (this) {
-    TaskState.RUNNING -> "正在做"
-    TaskState.DONE -> "做完了"
-    TaskState.STOPPED -> "停下了"
-    TaskState.FAILED -> "没做成"
-    TaskState.CUT_OFF -> "半路断了"
+    TaskState.RUNNING -> "进行中"
+    TaskState.DONE -> "已完成"
+    TaskState.STOPPED -> "已停止"
+    TaskState.FAILED -> "执行失败"
+    TaskState.CUT_OFF -> "已中断"
 }
 /** For the menu, where there is room to say it whole. */
-val Tier.word get() = when (this) { Tier.ASK_YOU -> "先问你"; Tier.ASK_KIN -> "先问 Kin"; Tier.FREE_HERE -> "在这儿放手做"; Tier.FREE -> "放手做" }
+val Tier.word get() = when (this) { Tier.ASK_YOU -> "逐项审批"; Tier.ASK_KIN -> "Kin 预审"; Tier.FREE_HERE -> "工作区自动"; Tier.FREE -> "完全自动" }
 /** For the row of helpers. */
 val Tier.note get() = when (this) {
-    Tier.ASK_YOU -> "每一步都等你点头"
-    Tier.ASK_KIN -> "她看过才放行"
-    Tier.FREE_HERE -> "只动这件事的文件夹"
-    Tier.FREE -> "文件夹外面也能动"
+    Tier.ASK_YOU -> "每步操作都需要你确认"
+    Tier.ASK_KIN -> "由 Kin 审核后放行"
+    Tier.FREE_HERE -> "仅可在任务目录内自动修改"
+    Tier.FREE -> "可修改工作区外的文件"
 }
-val Stance.word get() = when (this) { Stance.AGREE -> "都这么说"; Stance.DIFFER -> "说法不一"; Stance.ALONE -> "只有一个人提到"; Stance.OPEN -> "还没定" }
-val DecisionAnswer.word get() = when (this) { DecisionAnswer.YES -> "放行了"; DecisionAnswer.NO -> "没放行"; DecisionAnswer.ASKED_YOU -> "拿不准，留给你" }
+val Stance.word get() = when (this) { Stance.AGREE -> "达成共识"; Stance.DIFFER -> "存在分歧"; Stance.ALONE -> "独立观点"; Stance.OPEN -> "待定" }
+val DecisionAnswer.word get() = when (this) { DecisionAnswer.YES -> "已批准"; DecisionAnswer.NO -> "已拒绝"; DecisionAnswer.ASKED_YOU -> "交由你决定" }
 val Check.word get() = when (this) {
-    Check.PASSED -> "检查过了"
-    Check.NEEDS_CHANGES -> "还要改一改"
-    Check.CLASHED -> "改的地方撞上了"
-    Check.FAILED -> "没通过检查"
-    Check.CUT_SHORT -> "检查到一半停了"
+    Check.PASSED -> "已通过检查"
+    Check.NEEDS_CHANGES -> "需要修改"
+    Check.CLASHED -> "代码合并冲突"
+    Check.FAILED -> "检查未通过"
+    Check.CUT_SHORT -> "检查中断"
 }
-val QuotaLimit.word get() = when (this) { QuotaLimit.TOO_OFTEN -> "问得太勤了"; QuotaLimit.USED_UP -> "用完了" }
-val RecallTier.word get() = when (this) { RecallTier.USED -> "说这句时用到的"; RecallTier.BESIDE -> "当时一起想起的" }
-val AnswerEnd.word get() = when (this) { AnswerEnd.IN -> "写完了"; AnswerEnd.FAILED -> "没写成"; AnswerEnd.LATE -> "没赶上"; AnswerEnd.STOPPED -> "中途停了" }
+val QuotaLimit.word get() = when (this) { QuotaLimit.TOO_OFTEN -> "请求频率受限"; QuotaLimit.USED_UP -> "配额已用尽" }
+val RecallTier.word get() = when (this) { RecallTier.USED -> "直接引用"; RecallTier.BESIDE -> "上下文联想" }
+val AnswerEnd.word get() = when (this) { AnswerEnd.IN -> "已完成"; AnswerEnd.FAILED -> "执行失败"; AnswerEnd.LATE -> "已超时"; AnswerEnd.STOPPED -> "已中止" }
 val FileKind.word get() = when (this) {
     FileKind.PATCH -> "补丁"
     FileKind.DOCUMENT -> "文档"
@@ -1584,22 +1584,22 @@ private val FileKind.inASentence get() = when (this) {
     else -> "这个$word"
 }
 val AppLink.word get() = when (this) {
-    AppLink.CONNECTED -> "连着"
-    AppLink.REACHABLE -> "能连上"
-    AppLink.CONNECTING -> "正在连"
-    AppLink.NEEDS_LOGIN -> "要重新扫码"
-    AppLink.OFF -> "没开"
-    AppLink.FAILED -> "没连上"
+    AppLink.CONNECTED -> "已连接"
+    AppLink.REACHABLE -> "可连接"
+    AppLink.CONNECTING -> "连接中"
+    AppLink.NEEDS_LOGIN -> "需重新扫码"
+    AppLink.OFF -> "未启用"
+    AppLink.FAILED -> "连接失败"
 }
 val Feature.word get() = when (this) {
     Feature.DREAMS -> "梦境"
-    Feature.DIARY_REPLIES -> "日记回信"
-    Feature.LETTERS -> "时光信与暗房"
-    Feature.ANNIVERSARIES -> "纪念日"
-    Feature.WINDOW_NOTES -> "窗边便签"
-    Feature.CAREFUL_RECALL -> "挑着想起旧事"
-    Feature.IMPRESSIONS -> "她眼里的人"
+    Feature.DIARY_REPLIES -> "允许在日记下留言"
+    Feature.LETTERS -> "时光信"
+    Feature.ANNIVERSARIES -> "纪念日提醒"
+    Feature.WINDOW_NOTES -> "对话后生成便签"
+    Feature.CAREFUL_RECALL -> "记忆相关性重排"
+    Feature.IMPRESSIONS -> "人物印象卡"
 }
-val AnswerWay.word get() = when (this) { AnswerWay.ALWAYS -> "每次都回"; AnswerWay.AS_SHE_LIKES -> "顺着她的心情" }
+val AnswerWay.word get() = when (this) { AnswerWay.ALWAYS -> "每条必回"; AnswerWay.AS_SHE_LIKES -> "自主决定" }
 val VoiceTone.word get() = when (this) { VoiceTone.STELLA -> "海星"; VoiceTone.TIDE -> "暗潮" }
-val Pace.word get() = when (this) { Pace.LIVELY -> "勤一点"; Pace.EVEN -> "刚好"; Pace.SPARING -> "少一点"; Pace.OWN -> "自己定" }
+val Pace.word get() = when (this) { Pace.LIVELY -> "高频"; Pace.EVEN -> "均衡"; Pace.SPARING -> "省流"; Pace.OWN -> "自定义" }

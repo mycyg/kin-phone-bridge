@@ -143,11 +143,11 @@ private fun CycleSays(
         FlowRow(Modifier.padding(top = 10.dp), Arrangement.spacedBy(4.dp), Arrangement.spacedBy(4.dp)) {
             when {
                 turned != null -> {
-                    LivingGlassButton("记下", { onKeep(turned) })
-                    LivingGlassButton("算了", onNever, style = GlassButtonStyle.BARE)
+                    LivingGlassButton("保存", { onKeep(turned) })
+                    LivingGlassButton("取消", onNever, style = GlassButtonStyle.BARE)
                 }
                 offer != null -> LivingGlassButton("撤销", { if (SystemClock.uptimeMillis() - cameUp > SteppedUpMs) deeds.takeBack(offer) }, icon = GlassIcons.Undo)
-                cycle.resting -> LivingGlassButton("接着推算", { deeds.rest(cycle, false) })
+                cycle.resting -> LivingGlassButton("继续推算", { deeds.rest(cycle, false) })
                 else -> {
                     if (!isHere) LivingGlassButton(Words.cycleAct(cycle), { onKeep(today) })
                     LivingGlassButton(Words.cycleOther(cycle, isHere), onOtherDay, style = GlassButtonStyle.BARE)
@@ -158,19 +158,19 @@ private fun CycleSays(
 }
 
 private fun cycleLines(cycle: Cycle, isHere: Boolean, recipients: List<Recipient>, deeds: CycleDeeds, ask: (Question) -> Unit): List<MenuItem> {
-    val leads = listOf(MenuItem("她自己定", isChosen = cycle.leadDays == null) { deeds.change(cycle, CycleChange(lead = Lead.Hers)) }) + listOf(0, 1, 2, 3, 5).map { days ->
+    val leads = listOf(MenuItem("自动设置", isChosen = cycle.leadDays == null) { deeds.change(cycle, CycleChange(lead = Lead.Hers)) }) + listOf(0, 1, 2, 3, 5).map { days ->
         MenuItem(if (days == 0) "当天" else "提前${Words.howMany(days, "天")}", isChosen = cycle.leadDays == days) { deeds.change(cycle, CycleChange(lead = Lead.Days(days))) }
-    } + MenuItem("几点", GlassIcons.Earlier, cycle.remindAt, opensGroup = true) { ask(Question.HOUR) }
+    } + MenuItem("提醒时间", GlassIcons.Earlier, cycle.remindAt, opensGroup = true) { ask(Question.HOUR) }
     val whom = cycle.whom ?: You
     return listOfNotNull(
-        MenuItem(Words.cycleOther(cycle, isHere), GlassIcons.Almanac, "翻开这个月来选") { ask(Question.DAY) },
-        MenuItem("多久一次", GlassIcons.Refresh, "${cycle.usual} 天", opensGroup = true) { ask(Question.LENGTH) },
-        MenuItem("每次几天", GlassIcons.Ribbon, cycle.lasts?.let { "$it 天" }) { ask(Question.STAYS) }.takeIf { cycle.isPeriod },
+        MenuItem(Words.cycleOther(cycle, isHere), GlassIcons.Almanac) { ask(Question.DAY) },
+        MenuItem("周期间隔", GlassIcons.Refresh, "${cycle.usual} 天", opensGroup = true) { ask(Question.LENGTH) },
+        MenuItem("持续天数", GlassIcons.Ribbon, cycle.lasts?.let { "$it 天" }) { ask(Question.STAYS) }.takeIf { cycle.isPeriod },
         MenuItem("提前提醒", GlassIcons.Bell, Words.cycleLead(cycle).substringBefore('，'), within = leads),
-        MenuItem("给谁记的", GlassIcons.Chat, recipientName(whom, recipients), within = recipientLines(whom, recipients) { deeds.change(cycle, CycleChange(whom = it)) }),
-        MenuItem("名字和备注", GlassIcons.Pencil) { ask(Question.WORDS) },
-        MenuItem(if (cycle.resting) "接着推算" else "先停一停", if (cycle.resting) GlassIcons.Play else GlassIcons.Pause, opensGroup = true) { deeds.rest(cycle, !cycle.resting) },
-        MenuItem("删掉", GlassIcons.Trash, isDanger = true) { deeds.remove(cycle) },
+        MenuItem("记录对象", GlassIcons.Chat, recipientName(whom, recipients), within = recipientLines(whom, recipients) { deeds.change(cycle, CycleChange(whom = it)) }),
+        MenuItem("名称与备注", GlassIcons.Pencil) { ask(Question.WORDS) },
+        MenuItem(if (cycle.resting) "继续推算" else "暂停推算", if (cycle.resting) GlassIcons.Play else GlassIcons.Pause, opensGroup = true) { deeds.rest(cycle, !cycle.resting) },
+        MenuItem("删除", GlassIcons.Trash, isDanger = true) { deeds.remove(cycle) },
     )
 }
 
@@ -181,7 +181,7 @@ private fun Rounds(cycle: Cycle, deeds: CycleDeeds) {
     val longest = rounds.maxOf { it.days }.coerceAtLeast(1)
     Fold("最近几次", Modifier.padding(end = 10.dp)) {
         for (round in rounds) RoundLine(round, longest, if (cycle.isPeriod) cycle.lasts ?: 0 else 0) {
-            listOf(MenuItem(if (cycle.isPeriod) "不是这天来的" else "不是这天", GlassIcons.Undo) { deeds.strike(cycle, round.start) })
+            listOf(MenuItem(if (cycle.isPeriod) "更正开始日期" else "更正日期", GlassIcons.Undo) { deeds.strike(cycle, round.start) })
         }
         Words.cycleHabit(cycle)?.let { Words(it, style = type.small, color = glassColors.ink2) }
     }
@@ -223,21 +223,21 @@ private fun CycleAsks(question: Question, cycle: Cycle, today: LocalDate, close:
         close()
     }
     when (question) {
-        Question.DAY -> PickDay(if (cycle.isPeriod) "哪天来的" else "是哪天", today, today, close, reach = LocalDate.MIN..today, onPick = onKeep)
-        Question.LENGTH -> Sheet("多久一次", close) { Count(cycle.usual.takeIf { it > 0 } ?: 28, 7..365) { change(CycleChange(length = it)) } }
-        Question.STAYS -> Sheet("每次几天", close) { Count(cycle.lasts ?: 5, 1..30) { change(CycleChange(lasts = it)) } }
-        Question.HOUR -> PickHour("几点提醒", remember(cycle.remindAt) { runCatching { LocalTime.parse(cycle.remindAt.orEmpty()) }.getOrDefault(LocalTime.of(9, 30)) }, close) { at ->
+        Question.DAY -> PickDay(if (cycle.isPeriod) "开始日期" else "选择日期", today, today, close, reach = LocalDate.MIN..today, onPick = onKeep)
+        Question.LENGTH -> Sheet("周期间隔", close) { Count(cycle.usual.takeIf { it > 0 } ?: 28, 7..365) { change(CycleChange(length = it)) } }
+        Question.STAYS -> Sheet("持续天数", close) { Count(cycle.lasts ?: 5, 1..30) { change(CycleChange(lasts = it)) } }
+        Question.HOUR -> PickHour("提醒时间", remember(cycle.remindAt) { runCatching { LocalTime.parse(cycle.remindAt.orEmpty()) }.getOrDefault(LocalTime.of(9, 30)) }, close) { at ->
             if (at != null) deeds.change(cycle, CycleChange(at = at))
         }
-        Question.WORDS -> Sheet("名字和备注", close) {
+        Question.WORDS -> Sheet("名称与备注", close) {
             var name by remember { mutableStateOf(cycle.name) }
             var note by remember { mutableStateOf(cycle.note.orEmpty()) }
             fun keep() {
                 if (name.isNotBlank()) change(CycleChange(name = name.trim().takeUnless { it == cycle.name }, note = note.trim().takeUnless { it == cycle.note.orEmpty() }))
             }
-            OneLine(name, "名字", { name = it }, ::keep, most = 40)
-            OneLine(note, "到时候想看见的一句", { note = it }, ::keep, most = 80)
-            Keep("改好了", isReady = name.isNotBlank(), onKeep = ::keep)
+            OneLine(name, "名称", { name = it }, ::keep, most = 40)
+            OneLine(note, "提醒内容", { note = it }, ::keep, most = 80)
+            Keep("保存", isReady = name.isNotBlank(), onKeep = ::keep)
         }
     }
 }
@@ -246,7 +246,7 @@ private fun CycleAsks(question: Question, cycle: Cycle, today: LocalDate, close:
 private fun Count(value: Int, range: IntRange, onKeep: (Int) -> Unit) {
     var now by remember { mutableIntStateOf(value) }
     DayStepper("一般", now, range) { now = it }
-    Keep("改好了") { onKeep(now) }
+    Keep("保存") { onKeep(now) }
 }
 
 /** A question with a number of days for an answer. */
@@ -262,14 +262,14 @@ internal fun DayStepper(asks: String, value: Int, range: IntRange, onChange: (In
 @Composable
 internal fun Keep(words: String, isReady: Boolean = true, onNever: (() -> Unit)? = null, onKeep: () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.End), Alignment.CenterVertically) {
-        if (onNever != null) LivingGlassButton("算了", onNever, style = GlassButtonStyle.BARE)
+        if (onNever != null) LivingGlassButton("取消", onNever, style = GlassButtonStyle.BARE)
         LivingGlassButton(words, onKeep, enabled = isReady)
     }
 }
 
 /** Three questions, and it can count: when was it last, how often, how long. */
 @Composable
-internal fun NewCycle(isPeriod: Boolean, today: LocalDate, close: () -> Unit, onKeep: (CycleChange, LocalDate?) -> Unit) = Sheet(if (isPeriod) "生理期" else "隔段时间的事", close) {
+internal fun NewCycle(isPeriod: Boolean, today: LocalDate, close: () -> Unit, onKeep: (CycleChange, LocalDate?) -> Unit) = Sheet(if (isPeriod) "生理期" else "周期事项", close) {
     var name by remember { mutableStateOf(if (isPeriod) "生理期" else "") }
     var last by remember { mutableStateOf<LocalDate?>(null) }
     var length by remember { mutableIntStateOf(if (isPeriod) 28 else 30) }
@@ -283,13 +283,13 @@ internal fun NewCycle(isPeriod: Boolean, today: LocalDate, close: () -> Unit, on
     }
     if (!isPeriod) OneLine(name, "比如定期复查、猫驱虫", { name = it }, {}, most = 40)
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Words(if (isHers) "上次哪天来的" else "上次是哪天", Modifier.weight(1f))
-        Choice(last?.let { Words.sayDay(it, today) } ?: "选一天", if (isHers) "上次哪天来的" else "上次是哪天") { asksForDay = true }
+        Words(if (isHers) "上次开始日期" else "上次日期", Modifier.weight(1f))
+        Choice(last?.let { Words.sayDay(it, today) } ?: "选择日期", if (isHers) "上次开始日期" else "上次日期") { asksForDay = true }
     }
-    DayStepper("一般多久一次", length, 7..365) { length = it }
-    if (isHers) DayStepper("每次几天", stays, 1..30) { stays = it }
-    Keep("记下", isReady = name.isNotBlank(), onKeep = ::keep)
-    if (asksForDay) PickDay(if (isHers) "上次哪天来的" else "上次是哪天", last ?: today, today, { asksForDay = false }, reach = LocalDate.MIN..today) { last = it }
+    DayStepper("平均周期", length, 7..365) { length = it }
+    if (isHers) DayStepper("持续天数", stays, 1..30) { stays = it }
+    Keep("保存", isReady = name.isNotBlank(), onKeep = ::keep)
+    if (asksForDay) PickDay(if (isHers) "上次开始日期" else "上次日期", last ?: today, today, { asksForDay = false }, reach = LocalDate.MIN..today) { last = it }
 }
 
 /** A hairline between two lines of a card. */

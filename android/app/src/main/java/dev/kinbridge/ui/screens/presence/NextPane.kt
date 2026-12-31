@@ -37,9 +37,9 @@ internal val DayItem.canBeDone get() = kind == DayKind.DAILY && handles.daily !=
 private val DayItem.key get() = "${ref.raw}@$start"
 
 internal fun AheadDeeds.menuOf(item: DayItem): List<MenuItem> = listOfNotNull(
-    if (item.canBeDone) MenuItem("做完了", GlassIcons.Check) { finish(item) } else null,
+    if (item.canBeDone) MenuItem("标为已完成", GlassIcons.Check) { finish(item) } else null,
     MenuItem("和她聊聊", GlassIcons.Presence) { talkOf(item.title) },
-    MenuItem("翻到那一天", GlassIcons.Almanac, opensGroup = true) { openDay(item) },
+    MenuItem("查看当天日程", GlassIcons.Almanac, opensGroup = true) { openDay(item) },
 )
 
 /** Everything ahead, from the next hour to what she only wishes for, on one line of time. The next thing itself is the title of the pane. */
@@ -55,7 +55,7 @@ internal fun NextPane(page: Page, deeds: AheadDeeds) {
         Hint(next.wholeStory(now, zone))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LivingGlassButton("和她聊聊这个", { deeds.talkOf(next.title) }, style = GlassButtonStyle.SOLID)
-            if (next.canBeDone) LivingGlassButton("做完了", { deeds.finish(next) }, icon = GlassIcons.Check)
+            if (next.canBeDone) LivingGlassButton("标为已完成", { deeds.finish(next) }, icon = GlassIcons.Check)
         }
     }
     val row: @Composable (DayItem, Boolean) -> Unit = { item, isLast ->
@@ -74,7 +74,7 @@ internal fun NextPane(page: Page, deeds: AheadDeeds) {
     Part("心愿", days.wishes, { it.ref }) { wish, isLast -> WishRow(wish, isLast, deeds) }
     Part("挂心的事", days.worries, { it.ref }) { worry, isLast -> WorryRow(worry, isLast, deeds) }
     Part("她的打算", days.plans.filterNot { it.resting }, { it.ref }) { plan, isLast -> PlanRow(plan, isLast, now, zone) }
-    Part("工作室里", page.tasks, { it.ref }) { task, isLast ->
+    Part("工作室", page.tasks, { it.ref }) { task, isLast ->
         TimeRow(RowWords(task.title, task.line, waits = task.needsYou), isLast, onOpen = { deeds.openTask(task) })
     }
     LivingGlassButton("打开日历册", { deeds.openDay(null) }, Modifier.padding(top = 4.dp), GlassButtonStyle.BARE)

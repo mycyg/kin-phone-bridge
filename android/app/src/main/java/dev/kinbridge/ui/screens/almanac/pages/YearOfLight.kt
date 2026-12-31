@@ -104,7 +104,7 @@ internal fun YearOfLight(
     val hand = if (onChange == null) Modifier.clearAndSetSemantics { } else Modifier
         .pointerInput(named) { drawsTheDay({ isHeld = it }, ::turnTo) }
         .semantics {
-            contentDescription = "哪天拆"
+            contentDescription = "拆封日期"
             stateDescription = says
             progressBarRangeInfo = ProgressBarRangeInfo(ahead.toFloat(), 1f..YearAhead.toFloat())
             setProgress { change?.invoke(it.roundToInt().coerceIn(1, YearAhead)); true }

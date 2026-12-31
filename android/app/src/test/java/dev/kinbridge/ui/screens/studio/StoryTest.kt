@@ -90,17 +90,17 @@ class StoryTest {
     }
 
     @Test fun `an answer keeps its words when the room tells of it`() {
-        val echo = Echo.Decided(1, noon, true, "你点头了，可以重启采集服务", Ref("a"))
+        val echo = Echo.Decided(1, noon, true, "你已批准，可以重启采集服务", Ref("a"))
         val event = said(3, null, null, RoomEventKind.DECISION) { it.copy(decision = Decision(byKin = false, answer = DecisionAnswer.YES, what = null)) }
         val parts = tell(room(event), task(), listOf(echo), noon + 5 * minute, zone)
-        assertEquals(listOf("你点头了，可以重启采集服务"), parts.map { (it as Part.Decision).says })
+        assertEquals(listOf("你已批准，可以重启采集服务"), parts.map { (it as Part.Decision).says })
     }
 
     @Test fun `every echo stands for one event`() {
-        val echoes = listOf(Echo.Decided(1, noon, true, "你点头了，可以重启", Ref("a")), Echo.Decided(2, noon + 1_000, true, "你点头了，可以联网", Ref("b")))
+        val echoes = listOf(Echo.Decided(1, noon, true, "你已批准，可以重启", Ref("a")), Echo.Decided(2, noon + 1_000, true, "你已批准，可以联网", Ref("b")))
         val event = said(3, null, null, RoomEventKind.DECISION) { it.copy(decision = Decision(byKin = false, answer = DecisionAnswer.YES, what = null)) }
         val parts = tell(room(event), task(), echoes, noon + 5 * minute, zone).map { it as Part.Decision }
-        assertEquals(listOf("你点头了，可以重启" to 1L, "你点头了，可以联网" to 2L), parts.map { it.says to it.echo })
+        assertEquals(listOf("你已批准，可以重启" to 1L, "你已批准，可以联网" to 2L), parts.map { it.says to it.echo })
         assertEquals(listOf("echo-1", "echo-2"), keys(parts))
     }
 
@@ -119,11 +119,11 @@ class StoryTest {
 
     @Test fun `a finished task says what came of it`() {
         assertEquals("已整理四天行程", saysOf(task(TaskState.DONE) { it.copy(gist = "已整理四天行程") }))
-        assertEquals("没做成，网断了", saysOf(task(TaskState.FAILED) { it.copy(gist = "网断了") }))
-        assertEquals("停下了", saysOf(task(TaskState.STOPPED) { it.copy(gist = "做了一半") }))
+        assertEquals("执行失败，网断了", saysOf(task(TaskState.FAILED) { it.copy(gist = "网断了") }))
+        assertEquals("已停止", saysOf(task(TaskState.STOPPED) { it.copy(gist = "做了一半") }))
         // Whoever still waits for you comes before what is done.
         val asked = task(TaskState.DONE) { it.copy(gist = "已整理", questions = persistentListOf(Question(Ref("q"), Ref("t"), kinHelper, "发出去吗？", null))) }
-        assertEquals("Kin 想问你一件事", saysOf(asked))
+        assertEquals("Kin 有待你回复", saysOf(asked))
     }
 
     @Test fun `who waits for a nod is not said to be at work`() {
@@ -156,36 +156,36 @@ class StoryTest {
         val approval = Approval(Ref("a"), Ref("t"), codex, "Codex 想读体检报告", "会打开一个文件", Verbatim("cat report.pdf"), true)
         val task = task { it.copy(files = persistentListOf(report), result = "体检报告", progress = "正在读体检报告", approvals = persistentListOf(approval), busy = persistentListOf(Busy(codex, "Codex 正在读体检报告", noon, null))) }.hushed()
         assertFalse("体检" in task.toString() || "report" in task.toString())
-        assertEquals("一件私密的事", task.title)
+        assertEquals("私密任务", task.title)
         assertNull(task.approvals.single().command)
     }
 
     @Test fun `answers still being written are one part for all`() {
         val task = task { it.copy(batches = persistentListOf(BlindBatch(Ref("b"), 3, 1, true)), blind = BlindBatch(Ref("b"), 3, 1, true), busy = persistentListOf(Busy(claude, "Claude 在写", noon, null), Busy(gemini, "Gemini 在写", noon, null))) }
         val part = tell(room(), task, emptyList(), noon, zone).single() as Part.Writing
-        assertEquals("Claude 和 Gemini 还在写，写完一起揭开", writingSays(part))
-        assertEquals("都在写，写完一起揭开", writingSays(part.copy(written = 0)))
+        assertEquals("Claude 和 Gemini 作答中", writingSays(part))
+        assertEquals("独立作答中", writingSays(part.copy(written = 0)))
     }
 
     @Test fun `the head of a round says how far it has come`() {
         fun round(count: Int, seats: Int, sealed: Boolean) = RoomItem.Answers(Ref("b"), seats, sealed, listOf(claude, codex, gemini).take(count).mapIndexed { i, by -> said(i.toLong(), by, null) { it.copy(end = AnswerEnd.IN) } }.toImmutableList(), null)
-        assertEquals("三个人都写完了，谁也没看过谁的", roundSays(round(3, 3, true)))
-        assertEquals("还有一个人在写，写完一起揭开", roundSays(round(2, 3, true)))
-        assertEquals("同一个问题，各答各的", roundSays(round(3, 3, false)))
-        assertEquals("Claude 写完了", roundSays(round(1, 1, true)))
+        assertEquals("三位帮手已完成独立作答", roundSays(round(3, 3, true)))
+        assertEquals("还有一位帮手作答中", roundSays(round(2, 3, true)))
+        assertEquals("独立作答", roundSays(round(3, 3, false)))
+        assertEquals("Claude 已完成", roundSays(round(1, 1, true)))
     }
 
     @Test fun `an answered card is told in one line`() {
-        assertEquals("你点头了，可以重启采集服务", answeredSays(true, "Codex 想重启采集服务"))
-        assertEquals("你说了不行，先不重启采集服务", answeredSays(false, "Codex 想重启采集服务"))
-        assertEquals("你点头了，这件事里都可以", answeredSays(true, "Codex 想重启采集服务", forTask = true))
-        assertEquals("你点头了", answeredSays(true, "npm install 要联网"))
+        assertEquals("你已批准，可以重启采集服务", answeredSays(true, "Codex 想重启采集服务"))
+        assertEquals("你已拒绝，先不重启采集服务", answeredSays(false, "Codex 想重启采集服务"))
+        assertEquals("你已批准，本任务内不再询问", answeredSays(true, "Codex 想重启采集服务", forTask = true))
+        assertEquals("你已批准", answeredSays(true, "npm install 要联网"))
     }
 
     @Test fun `a question brings its own answers`() {
         assertEquals(listOf("甲", "乙"), choicesIn("你想要甲还是乙？"))
-        assertEquals(listOf("好", "先不用"), choicesIn("需要我把上限条款草拟进回复邮件吗？"))
-        assertEquals(listOf("可以", "先别"), choicesIn("我现在重启可以吗？"))
+        assertEquals(listOf("同意", "暂不"), choicesIn("需要我把上限条款草拟进回复邮件吗？"))
+        assertEquals(listOf("可以", "暂不"), choicesIn("我现在重启可以吗？"))
         assertEquals(emptyList<String>(), choicesIn("想几点出发？"))
         assertEquals(emptyList<String>(), choicesIn(null))
     }
@@ -207,10 +207,10 @@ class StoryTest {
         fun claim(stance: Stance, text: String, vararg by: Helper) = Claim(Ref("c"), stance, text, by.toList().toImmutableList(), persistentListOf())
         val all = knotOf(claim(Stance.AGREE, "读不到就马上再试，太急了。", claude, codex, gemini), seats)
         assertEquals("读不到就马上再试，太急了", all.says)
-        assertEquals("三个人都这么说", all.note)
+        assertEquals("三个人达成共识", all.note)
         assertEquals(listOf(0, 1, 2), all.by)
         assertTrue(knotOf(claim(Stance.DIFFER, "最多试几次（Claude 三次 / Codex 五次）", claude, codex), seats).note!!.endsWith("：Claude 三次、Codex 五次"))
-        assertEquals("只有 Gemini 提到", knotOf(claim(Stance.ALONE, "夜里电压会掉（独见）", gemini), seats).note)
+        assertEquals("仅 Gemini 提及", knotOf(claim(Stance.ALONE, "夜里电压会掉（独见）", gemini), seats).note)
     }
 
     @Test fun `what is left open is said without the asking`() {

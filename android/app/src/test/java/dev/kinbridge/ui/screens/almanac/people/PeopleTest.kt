@@ -24,10 +24,10 @@ class PeopleTest {
             {"text":"在学琴","pendingSuggestion":{"reason":"owner-edited-retire-suggested","action":"retire"}}
         ],"updatedOwnerEdited":2,"retiredOwnerEdited":1,"rejectedUpserts":[{}]}""")
         val card = KinUiState().withSection("impressions", data, 0).people.impressions.getValue("p")
-        assertTrue(card.items[0].change!!.because!!.contains("你改过"))
+        assertTrue(card.items[0].change!!.because!!.contains("手动编辑"))
         assertTrue(card.items[1].change!!.because!!.contains("猜测"))
-        assertTrue(card.items[2].change!!.because!!.contains("收起来"))
-        assertEquals("你改过的印象里，更新了 2 条，收起了 1 条你改过的印象，有 1 条没记下", card.summary)
+        assertTrue(card.items[2].change!!.because!!.contains("归档"))
+        assertEquals("更新了 2 条你编辑过的印象，归档了 1 条你编辑过的印象，有 1 条未保存", card.summary)
     }
 
     private val people = listOf("people", "contact", "impressions").fold(KinUiState()) { state, route ->
@@ -50,13 +50,14 @@ class PeopleTest {
         // Kin looks once more by herself: until then it can go out again. Afterwards somebody has to say what became of it.
         assertTrue(DeliveryAct.RETRY in sent(DeliveryState.UNSURE, Fixtures.now + 60_000).acts)
         assertFalse(DeliveryAct.RETRY in sent(DeliveryState.UNSURE).acts)
+        assertEquals(sent(DeliveryState.UNSURE).acts, sent(DeliveryState.REVIEW).acts)
         for (state in listOf(DeliveryState.ARRIVED, DeliveryState.CALLED_OFF, DeliveryState.TAKEN_BACK)) assertTrue(sent(state).acts.isEmpty())
     }
 
     @Test fun whatWasSentIsToldInWords() {
         val now = Fixtures.now
         for (delivery in people.deliveries + DeliveryState.entries.map(::sent)) assertTrue(deliveryLine(delivery, now), deliveryLine(delivery, now).isForPeople())
-        assertTrue(deliveryLine(sent(DeliveryState.UNSURE), now).endsWith("不确定送到没有"))
+        assertTrue(deliveryLine(sent(DeliveryState.UNSURE), now).endsWith("送达状态未知"))
     }
 
     @Test fun whatIsTypedBackToWhatWasKnownIsNoChange() {

@@ -104,7 +104,7 @@ internal fun DialogueSheet(state: KinUiState, vm: KinViewModel, chrome: State<Fl
     }
     SmallPane(doing.small, talk.recalled?.memories.orEmpty(), doing) { doing.small = null }
     val notices = Notices.current
-    Speech(talk.speech, doing::hasRead) { notices.show("没放出声音，再试一次") }
+    Speech(talk.speech, doing::hasRead) { notices.show("播放失败，请重试") }
 }
 
 /** Everything of the conversation that lasts longer than one picture of it. */
@@ -235,7 +235,7 @@ private fun KeepsUp(state: KinUiState, vm: KinViewModel, stage: Stage, aloud: St
         val isOver = stage.ear.phase == null
         if (!isOver) focus.clearFocus()
         if (isOver && wasAloud[0] && stage.ear.yours.isNotEmpty() && talk.detent == DialogueDetent.PEEK) {
-            told[0] = notices.offer("刚才说的都在对话里", "看看") { vm.setDetent(DialogueDetent.HALF) }
+            told[0] = notices.offer("刚才说的都在对话里", "查看") { vm.setDetent(DialogueDetent.HALF) }
         }
         wasAloud[0] = !isOver
     }
@@ -248,7 +248,7 @@ private fun KeepsUp(state: KinUiState, vm: KinViewModel, stage: Stage, aloud: St
         // The answer is written down a moment after its last letter.
         if (!isOver || withTimeoutOrNull(2_500) { snapshotFlow { latest.messages.lastOrNull()?.role }.first { it == "assistant" } } == null) return@LaunchedEffect
         if (latest.detent == DialogueDetent.PEEK && stage.ear.phase == null) {
-            told[0] = notices.offer("Kin 回你了", "看看") { vm.setDetent(DialogueDetent.HALF) }
+            told[0] = notices.offer("Kin 已回复", "查看") { vm.setDetent(DialogueDetent.HALF) }
         }
     }
     // What can go along with the words is read once, when there is somebody to take it.
@@ -370,7 +370,7 @@ private fun Conversation(
                         ground.isWrittenIn()
                         vm.setDetent(DialogueDetent.FULL)
                     },
-                    onPlus = { if (stage.ear.hearing != null) stage.ear.drop() else menus.open("带上点什么", choices + linesToBring(now, doing::bring, onFind)) },
+                    onPlus = { if (stage.ear.hearing != null) stage.ear.drop() else menus.open("添加附件", choices + linesToBring(now, doing::bring, onFind)) },
                     onListen = { if (stage.ear.hearing == null) stage.ear.listen() else stage.ear.finish() }, onNext = { doing.press(doing.next(now.dialogue)) },
                 )
                 }
@@ -426,9 +426,9 @@ private fun rememberLeftOver(talk: DialogueState, vm: KinViewModel, ear: Ear): L
     val leaves = remember { mutableStateListOf<String>() }
     val one = talk.voicePendingList.filter { it.id !in leaves }.minByOrNull { it.createdAtMs } ?: return null
     if (ear.isBusy) return null
-    return LeftOver("${Words.sayWhen(one.createdAtMs, System.currentTimeMillis())}说的，还没写下来", { ear.again(one.id) }) {
+    return LeftOver("${Words.sayWhen(one.createdAtMs, System.currentTimeMillis())}的录音尚未转写", { ear.again(one.id) }) {
         leaves += one.id
         // The only copy there is: it goes when nobody wants it back.
-        notices.offer("录音删掉了", onGone = { vm.deleteVoicePending(one.id) }) { leaves -= one.id }
+        notices.offer("已删除录音", onGone = { vm.deleteVoicePending(one.id) }) { leaves -= one.id }
     }
 }

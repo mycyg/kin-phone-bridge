@@ -60,7 +60,7 @@ internal fun tintOf(name: String): Color = tints[name.codePoints().toArray().fol
 
 @Composable
 internal fun Bead(id: String, name: String, isGroup: Boolean) {
-    val letter = remember(name) { name.trim().let { if (it.isEmpty()) "别" else it.substring(0, it.offsetByCodePoints(0, 1)).uppercase() } }
+    val letter = remember(name) { name.trim().let { if (it.isEmpty()) "其他" else it.substring(0, it.offsetByCodePoints(0, 1)).uppercase() } }
     PersonFace(letter, tintOf(id), size = 34.dp, isGroup = isGroup)
 }
 
@@ -86,7 +86,7 @@ internal fun WeChatPart(
             }
         }
         if (shown.isEmpty()) Missing(reading, link, 4) {
-            Empty(if (asked.isNotEmpty()) "微信 里没人说起「$asked」。" else if (filter == null) "微信 里还没有值得记的事。" else "这里还是空的。")
+            Empty(if (asked.isNotEmpty()) "微信里没人说起「$asked」。" else if (filter == null) "微信里还没有值得记的事。" else "这里还是空的。")
         }
         if (archive != null) Watching(archive, isLooking, now, vm)
     }
@@ -97,9 +97,9 @@ internal fun WeChatPart(
 private fun Watching(link: WeChatLink, isLooking: Boolean, now: Long, vm: KinViewModel) {
     Hair(Modifier.padding(start = 6.dp, top = 4.dp, end = 10.dp))
     Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val says = if (isLooking) "她在翻新来的话" else if (!link.on) "没开，要到电脑上打开" else Words.archiveSays(link, now)
+        val says = if (isLooking) "正在同步新消息" else if (!link.on) "请先在电脑端启用微信归档" else Words.archiveSays(link, now)
         Words(says, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, quiet, glassColors.ink2, 2)
-        if (link.on) LivingGlassButton("再看一遍", { vm.memories.syncWeChat() }, style = GlassButtonStyle.BARE, icon = GlassIcons.Refresh, enabled = !isLooking)
+        if (link.on) LivingGlassButton("立即同步", { vm.memories.syncWeChat() }, style = GlassButtonStyle.BARE, icon = GlassIcons.Refresh, enabled = !isLooking)
     }
 }
 
@@ -119,13 +119,13 @@ private fun EventRow(event: WeChatEvent, all: List<WeChatEvent>, isOpen: Boolean
     val whole = told?.takeIf { event.notes.isEmpty() }?.let { event.copy(notes = it.notes) } ?: event
     val isOver = event.state == WeChatState.SETTLED || event.state == WeChatState.AWAY
     fun menu() = listOfNotNull(
-        MenuItem(if (isOver) "还没完" else "了结了", GlassIcons.Check) { vm.memories.changeWeChat(event, state = if (isOver) WeChatState.ONGOING else WeChatState.SETTLED) },
-        MenuItem("改名", GlassIcons.Pencil) { isNaming = true },
-        MenuItem("补一句", GlassIcons.Pencil) { if (!isOpen) toggle(); adding = true },
-        MenuItem("改一改", GlassIcons.Diary) { if (!isOpen) toggle(); isWriting = true },
+        MenuItem(if (isOver) "标记为进行中" else "标记已结束", GlassIcons.Check) { vm.memories.changeWeChat(event, state = if (isOver) WeChatState.ONGOING else WeChatState.SETTLED) },
+        MenuItem("重命名", GlassIcons.Pencil) { isNaming = true },
+        MenuItem("补充进展", GlassIcons.Pencil) { if (!isOpen) toggle(); adding = true },
+        MenuItem("编辑", GlassIcons.Diary) { if (!isOpen) toggle(); isWriting = true },
         joining(all.filter { it.ref != event.ref }, { it.title }) { into = it },
         MenuItem("和她聊聊", GlassIcons.Presence) { talk(event.title) },
-        if (event.state == WeChatState.AWAY) null else MenuItem("收起来", GlassIcons.Away, opensGroup = true) { vm.memories.putAway(event) },
+        if (event.state == WeChatState.AWAY) null else MenuItem("归档", GlassIcons.Away, opensGroup = true) { vm.memories.putAway(event) },
     )
     val colors = glassColors
     val chats = Words.inARow(event.chats)
@@ -143,7 +143,7 @@ private fun EventRow(event: WeChatEvent, all: List<WeChatEvent>, isOpen: Boolean
         bead = { Bead(chats.ifEmpty { event.ref.raw }, chats.ifEmpty { event.title }, isGroup = true) },
         question = into?.let { other ->
             {
-                Question("把它并进「${other.title}」，以后只剩一件，分不开了。", "合起来", {
+                Question("把它并进「${other.title}」，以后只剩一件，分不开了。", "合并", {
                     isJoining = true
                     scope.launch { vm.memories.joinWeChat(other, listOf(event))?.join(); isJoining = false; into = null }
                 }, { into = null }, isBusy = isJoining)
@@ -160,16 +160,16 @@ private fun EventRow(event: WeChatEvent, all: List<WeChatEvent>, isOpen: Boolean
                 saving = false
             }
         }
-        if (adding) Rewriting("", "补一句", voice, { note ->
+        if (adding) Rewriting("", "补充进展", voice, { note ->
             adding = false
             note?.let(::append)
         })
         pending?.let { note ->
             Words(note, style = voice)
-            if (!saving) dev.kinbridge.ui.glass.LivingGlassButton("再试一次", { append(note) })
+            if (!saving) dev.kinbridge.ui.glass.LivingGlassButton("重试", { append(note) })
         }
         val gist = event.text.orEmpty()
-        if (isWriting) Rewriting(gist, "改写这件事", voice, { next -> isWriting = false; next?.let { vm.memories.changeWeChat(event, text = it) } })
+        if (isWriting) Rewriting(gist, "编辑事件", voice, { next -> isWriting = false; next?.let { vm.memories.changeWeChat(event, text = it) } })
         else if (gist.isNotEmpty()) Words(gist, style = voice)
         val knots = remember(whole, now) { whole.knots(now) }
         if (knots.isNotEmpty()) KnotLine(knots) else if (reading.isBusy) Waiting(lines = 3)

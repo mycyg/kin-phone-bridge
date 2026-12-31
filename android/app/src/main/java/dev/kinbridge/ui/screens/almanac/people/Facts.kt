@@ -79,14 +79,6 @@ private data class Writing(val one: Impression?, val group: ImpressionGroup, val
     fun told() = ImpressionDraft(group, text.trim().replace(Regex("\\s+"), " "), on, until, hint)
 }
 
-private val ImpressionGroup.asks: String
-    get() = when (this) {
-        ImpressionGroup.KNOWN -> "一件真的事"
-        ImpressionGroup.LIKES -> "喜欢什么"
-        ImpressionGroup.DATES -> "什么日子"
-        ImpressionGroup.LATELY -> "最近怎么样"
-    }
-
 /** Four short groups: what she knows, what they like, the days, and lately. A group with nothing in it is not there. */
 @Composable
 internal fun Facts(one: Someone, card: ImpressionCard?, now: Long, room: PeopleRoom, vm: KinViewModel) {
@@ -113,12 +105,12 @@ internal fun Facts(one: Someone, card: ImpressionCard?, now: Long, room: PeopleR
         }
     }
     fun lines(fact: Impression) = listOf(
-        MenuItem("改一改", GlassIcons.Pencil) { writing = Writing(fact, fact.group, fact.text, fact.on, fact.until) },
-        MenuItem("换个地方放", GlassIcons.Branch, within = ImpressionGroup.entries.filter { it != fact.group }.map { group ->
+        MenuItem("编辑", GlassIcons.Pencil) { writing = Writing(fact, fact.group, fact.text, fact.on, fact.until) },
+        MenuItem("修改分类", GlassIcons.Branch, within = ImpressionGroup.entries.filter { it != fact.group }.map { group ->
             MenuItem(group.word) { Writing(fact, group, fact.text, fact.on, fact.until).let { if (it.isReady) send(it) else writing = it } }
         }),
         MenuItem("和她聊聊", GlassIcons.Presence) { vm.talk(fact.text) },
-        MenuItem("拿掉", GlassIcons.Close, isDanger = true, opensGroup = true) { vm.people.forget(one.ref, fact) },
+        MenuItem("删除", GlassIcons.Close, isDanger = true, opensGroup = true) { vm.people.forget(one.ref, fact) },
     )
 
     val open = writing
@@ -135,7 +127,7 @@ internal fun Facts(one: Someone, card: ImpressionCard?, now: Long, room: PeopleR
         }
         if (groups.isEmpty()) Words(Words.beside("她还不太认识", one.who) + "。", Modifier.padding(top = 20.dp, bottom = 6.dp), type.voiceM, glassColors.ink2)
         if (groups.size < ImpressionGroup.entries.size) LivingGlassButton(
-            "告诉她一句", { menus.open("哪一类", ImpressionGroup.entries.map { group -> MenuItem(group.word, detail = group.asks) { writing = Writing(null, group, "") } }) },
+            "添加印象", { menus.open("选择分类", ImpressionGroup.entries.map { group -> MenuItem(group.word) { writing = Writing(null, group, "") } }) },
             Modifier.padding(top = 8.dp), GlassButtonStyle.BARE, GlassIcons.Plus,
         )
     }
@@ -153,7 +145,7 @@ private fun FactGroup(
     Column(Modifier.padding(top = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Words(group.word, Modifier.weight(1f).semantics { heading() }, type.label.copy(fontWeight = FontWeight.SemiBold), glassColors.ink2)
-            RoundKey(GlassIcons.Plus, "再记一句，${group.word}", onAdd)
+            RoundKey(GlassIcons.Plus, "添加${group.word}", onAdd)
         }
         Hair(Modifier.padding(end = 6.dp))
         val news = told?.told()
@@ -218,12 +210,12 @@ private fun Wish(change: ImpressionChange?, group: ImpressionGroup, onAnswer: (B
                 }
                 val thin = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round)
                 onDrawBehind { drawPath(thread, line, style = thin) }
-            }.padding(start = 24.dp).semantics { contentDescription = "她想改这一句" },
+            }.padding(start = 24.dp).semantics { contentDescription = "修改建议" },
         ) {
             Words(kept[0].orEmpty(), Modifier.padding(top = 3.dp), type.voiceM.copy(fontSize = type.voiceM.fontSize * 0.94f), colors.ink2)
             Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(4.dp)) {
-                LivingGlassButton("好", { onAnswer(true) })
-                LivingGlassButton("不用", { onAnswer(false) }, style = GlassButtonStyle.BARE)
+                LivingGlassButton("采纳", { onAnswer(true) })
+                LivingGlassButton("忽略", { onAnswer(false) }, style = GlassButtonStyle.BARE)
             }
         }
     }
@@ -242,19 +234,19 @@ private fun FactEditor(now: Writing, today: LocalDate, onChange: (Writing) -> Un
         if (now.isReady) onKeep() else if (now.text.isNotBlank()) asksForDay = true // the day is still missing
     }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-        OneLine(now.text, now.group.asks, { onChange(now.copy(text = it)) }, ::keep, Modifier.focusRequester(focus), most = 300, lines = 5)
+        OneLine(now.text, now.group.word, { onChange(now.copy(text = it)) }, ::keep, Modifier.focusRequester(focus), most = 300, lines = 5)
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
-            if (isDate) Choice(now.on?.let { Words.sayDay(it, today) } ?: "哪一天", "哪一天") { asksForDay = true }
-            if (now.group == ImpressionGroup.LATELY) Choice(now.until?.let { "记到${Words.sayDay(it, today)}" } ?: "记到哪天", "记到哪天") { asksForDay = true }
-            if (!asksWhen) Choice("说到什么时想起", "说到什么时想起") { asksWhen = true }
+            if (isDate) Choice(now.on?.let { Words.sayDay(it, today) } ?: "日期", "日期") { asksForDay = true }
+            if (now.group == ImpressionGroup.LATELY) Choice(now.until?.let { "截至${Words.sayDay(it, today)}" } ?: "截止日期", "截止日期") { asksForDay = true }
+            if (!asksWhen) Choice("提醒与触发条件", "提醒与触发条件") { asksWhen = true }
         }
-        if (asksWhen) OneLine(now.hint.orEmpty(), "说到什么时想起", { onChange(now.copy(hint = it)) }, ::keep, most = 80)
+        if (asksWhen) OneLine(now.hint.orEmpty(), "提醒与触发条件", { onChange(now.copy(hint = it)) }, ::keep, most = 80)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.End)) {
-            LivingGlassButton("算了", onNever, style = GlassButtonStyle.BARE)
-            LivingGlassButton(if (now.one == null) "记下" else "改好了", ::keep, enabled = now.text.isNotBlank())
+            LivingGlassButton("取消", onNever, style = GlassButtonStyle.BARE)
+            LivingGlassButton("保存", ::keep, enabled = now.text.isNotBlank())
         }
     }
     if (!asksForDay) return
-    if (isDate) PickDay("哪一天", now.on ?: today, today, { asksForDay = false }) { onChange(now.copy(on = it)) }
-    else PickDay("记到哪天", now.until ?: today, today, { asksForDay = false }, reach = today..LocalDate.MAX) { onChange(now.copy(until = it)) }
+    if (isDate) PickDay("日期", now.on ?: today, today, { asksForDay = false }) { onChange(now.copy(on = it)) }
+    else PickDay("截止日期", now.until ?: today, today, { asksForDay = false }, reach = today..LocalDate.MAX) { onChange(now.copy(until = it)) }
 }

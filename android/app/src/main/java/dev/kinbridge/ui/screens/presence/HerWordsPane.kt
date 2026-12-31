@@ -97,7 +97,7 @@ private fun WayToHer(onWay: () -> Unit) {
         Modifier.placeGlass(PaneRadius).glassClickable(PaneRadius, onClick = onWay).heightIn(min = 60.dp).padding(start = 22.dp, end = 16.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
-        Text("告诉我怎么连上她", color = glassColors.ink, style = type.title3.copy(fontSize = 19.sp, lineHeight = 26.sp).onLight())
+        Text("配置中继连接", color = glassColors.ink, style = type.title3.copy(fontSize = 19.sp, lineHeight = 26.sp).onLight())
         GlassIcon(GlassIcons.ChevronRight, glassColors.ink2, 16.dp)
     }
 }

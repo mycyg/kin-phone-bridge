@@ -43,9 +43,9 @@ internal fun OutNow(out: List<OutingNow>, called: Called, stop: (OutingKind) -> 
             val trip = out.firstOrNull { it.kind == kind }
             if (kind in called.kinds) {
                 LaunchedEffect(kind) { delay(OnTheWayMs); called.kinds -= kind }
-                OutLine(if (kind == OutingKind.WANDER) "叫过她了，正往回走" else "跟她说了，这就停下")
+                OutLine(if (kind == OutingKind.WANDER) "正在停止探索" else "正在停止创作")
             } else if (trip != null) OutLine(Words.outingSays(trip)) {
-                LivingGlassButton(if (kind == OutingKind.WANDER) "叫她回来" else "让她停一停", { called.kinds[kind] = Unit; stop(kind) })
+                LivingGlassButton(if (kind == OutingKind.WANDER) "停止探索" else "停止创作", { called.kinds[kind] = Unit; stop(kind) })
             }
         }
     }

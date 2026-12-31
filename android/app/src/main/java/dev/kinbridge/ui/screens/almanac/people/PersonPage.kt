@@ -76,8 +76,8 @@ internal fun PersonOver(room: PeopleRoom, state: KinUiState, vm: KinViewModel, m
     val one = (guest as? Guest.Somebody)?.let { people.someone(it.ref)?.also { found -> kept[0] = found } ?: kept[0] }
     val title = when (guest) {
         is Guest.Somebody -> one?.who.orEmpty()
-        Guest.Manners -> "她怎么找人"
-        is Guest.New -> "认识一个人"
+        Guest.Manners -> "主动联系设置"
+        is Guest.New -> "添加联系人"
     }
     RoomPage(room, title, modifier) {
         AnimatedContent(guest, transitionSpec = { fadeIn(tween(220, 80)) togetherWith fadeOut(tween(150)) }, label = "guest", contentKey = { if (it is Guest.New) "new" else it }) { shown ->
@@ -96,7 +96,7 @@ internal fun RoomBody(room: PeopleRoom, menu: @Composable () -> Unit = {}, conte
     PageBody(Modifier.padding(horizontal = LocalShellSpace.current.edge).imePadding()) {
         Column(Modifier.padding(top = 6.dp).fillMaxWidth().panel()) {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp, end = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                RoundKey(GlassIcons.Back, "回到名单", room::close)
+                RoundKey(GlassIcons.Back, "返回联系人", room::close)
                 menu()
             }
             Column(Modifier.fillMaxWidth().padding(start = 18.dp, top = 6.dp, end = 12.dp, bottom = 14.dp), content = content)
@@ -126,8 +126,8 @@ private fun Somebody(one: Someone, people: PeopleState, now: Long, state: KinUiS
 @Composable
 private fun NotSeen(onSee: () -> Unit) {
     Column(Modifier.padding(vertical = 20.dp), Arrangement.spacedBy(12.dp)) {
-        Words("她现在不去留意谁是怎样的人。", style = type.voiceM, color = glassColors.ink2)
-        LivingGlassButton("让她留意", onSee)
+        Words("人物印象卡已关闭", style = type.voiceM, color = glassColors.ink2)
+        LivingGlassButton("启用人物印象卡", onSee)
     }
 }
 
@@ -150,7 +150,7 @@ private fun Top(one: Someone, says: String?) {
 private fun aliasAndPlaces(one: Someone): String? {
     val others = (one as? Someone.One)?.person?.nicknames.orEmpty().filter { it != one.name && it != Words.you }
     return listOfNotNull(
-        Words.beside("也叫", Words.inARow(others)).takeIf { others.isNotEmpty() },
+        Words.beside("别名", Words.inARow(others)).takeIf { others.isNotEmpty() },
         (if (one.isGroup) Words.beside("在", one.places, "上") else Words.beside("用", one.places)).takeIf { one.accounts.isNotEmpty() },
     ).joinToString("，").ifEmpty { null }
 }
@@ -171,9 +171,9 @@ private class Thinking(private val ask: () -> Unit) {
     }
 
     fun says(one: Someone, card: ImpressionCard?, refresh: ImpressionRefreshUi?, now: Long): String? = when {
-        refresh?.running == true -> if (rounds > 1) "翻到更早以前的了" else if (one.isYou) "她在翻你们说过的话" else Words.beside("她在翻和", one.who, "有关的话")
+        refresh?.running == true -> if (rounds > 1) "正在整理更早的对话" else if (one.isYou) "正在整理你们的对话" else Words.beside("正在整理与", one.who, "相关的对话")
         isFresh && refresh != null -> Words.refreshSays(refresh, one.who)
-        card?.tidiedAt != null -> "${Words.sayAgo(card.tidiedAt, now)}想过一遍" + if (card.waiting) "，又有新的了" else ""
+        card?.tidiedAt != null -> "${Words.sayAgo(card.tidiedAt, now)}整理过" + if (card.waiting) "，有新内容" else ""
         else -> null
     }
 }
@@ -209,17 +209,17 @@ private fun ReachPart(one: Someone, reach: Reach?, deliveries: List<Delivery>, n
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(end = 6.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Phrases(reachWords(one, may, reach, now))
-            val small = if (one.isGroup) "在 微信 的群里，要开着她才听得见。".takeIf { !may && one.accounts.any { account -> account.app == "微信" } }
+            val small = if (one.isGroup) "开启群聊插话后，Kin 才能接收微信群聊消息。".takeIf { !may && one.accounts.any { account -> account.app == "微信" } }
                 else reach?.last?.takeIf { may && !waits }?.let { "上次是${Words.sayAgo(it, now)}" }
             if (small != null) Words(small, Modifier.padding(top = 1.dp), type.small, colors.ink3)
-            if (waits) LivingGlassButton("不用等了", { vm.people.clearWait(one.ref) }, Modifier.padding(top = 8.dp))
+            if (waits) LivingGlassButton("取消等待", { vm.people.clearWait(one.ref) }, Modifier.padding(top = 8.dp))
         }
         LivingGlassSwitch(may, { next ->
             when (one) {
                 is Someone.One -> vm.people.mayReachOut(one.person, next)
                 is Someone.Several -> vm.people.mayJoinIn(one.group, next)
             }
-        }, contentDescription = if (one.isGroup) "可以在群里插话" else "可以先开口")
+        }, contentDescription = if (one.isGroup) "允许群聊插话" else "允许主动联系")
     }
     if (trouble != null) Trouble(trouble, now) { vm.people.deliver(trouble, it) }
     Hair(Modifier.padding(end = 6.dp))
@@ -227,9 +227,9 @@ private fun ReachPart(one: Someone, reach: Reach?, deliveries: List<Delivery>, n
 
 /** What the host said before the switch was turned does not count any more. */
 private fun reachWords(one: Someone, may: Boolean, reach: Reach?, now: Long): String = when {
-    one.isGroup -> if (may) "没人叫她，她也可以插句话。" else "有人叫她，她才说话。"
-    !may -> if (one.isYou) "你先开口，她才说话。" else "对方先开口，她才说话。"
-    reach == null -> "她可以先开口。"
+    one.isGroup -> if (may) "无需提及即可回复" else "仅在被提及时回复"
+    !may -> if (one.isYou) "仅回复你的消息" else "仅回复对方的消息"
+    reach == null -> "已允许主动联系"
     else -> Words.reachSays(if (reach.why == ReachReason.PROACTIVE_OFF) reach.copy(why = null) else reach, now)
 }
 
@@ -237,18 +237,18 @@ private fun reachWords(one: Someone, may: Boolean, reach: Reach?, now: Long): St
 internal val Delivery.acts: List<DeliveryAct>
     get() = when {
         state == DeliveryState.WAITING -> listOf(DeliveryAct.CANCEL, DeliveryAct.RETRY)
-        state != DeliveryState.UNSURE -> emptyList()
+        state != DeliveryState.UNSURE && state != DeliveryState.REVIEW -> emptyList()
         checkAt != null -> listOf(DeliveryAct.ARRIVED, DeliveryAct.NOT_ARRIVED, DeliveryAct.RETRY, DeliveryAct.CANCEL)
         else -> listOf(DeliveryAct.ARRIVED, DeliveryAct.NOT_ARRIVED, DeliveryAct.DISMISS)
     }
 
 internal val DeliveryAct.word: String
     get() = when (this) {
-        DeliveryAct.RETRY -> "再发一次"
-        DeliveryAct.CANCEL -> "不发了"
-        DeliveryAct.ARRIVED -> "送到了"
-        DeliveryAct.NOT_ARRIVED -> "没送到"
-        DeliveryAct.DISMISS -> "知道了"
+        DeliveryAct.RETRY -> "重新发送"
+        DeliveryAct.CANCEL -> "取消发送"
+        DeliveryAct.ARRIVED -> "确认已送达"
+        DeliveryAct.NOT_ARRIVED -> "标记未送达"
+        DeliveryAct.DISMISS -> "忽略"
     }
 
 /** 今天 09:10 捎的话，不确定送到没有. */

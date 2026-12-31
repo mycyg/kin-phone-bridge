@@ -89,7 +89,7 @@ internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinVi
             .onSuccess { (summary, items) ->
                 previous = summary
                 PutAwayShelf.restoreList(context, items)
-            }.onFailure { previous = "没读到上次的整理" }
+            }.onFailure { previous = "上次整理记录读取失败" }
     }
     val reading = rememberReading(Unit, vm, isThere = plan != null) { vm.memories.previewTidyUp() }
     LaunchedEffect(plan) {
@@ -100,26 +100,26 @@ internal fun Night(plan: TidyUp?, isTidying: Boolean, link: LinkState, vm: KinVi
     if (plan == null && link != LinkState.ONLINE && away.isEmpty()) return
     val changes = remember(plan) { if (plan == null || plan.ran) persistentListOf() else plan.changes() }
     val says = plan?.let { if (it.ran) "${Words.nightSays(it)}。" else "今晚${Words.nightSays(it)}。" }
-    MemorySheet("夜里整理", null, modifier) {
+    MemorySheet("记忆整理", null, modifier) {
         previous?.let { Words(it, Modifier.padding(6.dp, 2.dp), quiet, glassColors.ink2) }
         if (says != null) Words(says, Modifier.padding(6.dp, 2.dp).semantics { liveRegion = LiveRegionMode.Polite }, quiet, glassColors.ink2)
         else Missing(reading, link, 2) { }
         if (changes.isNotEmpty()) {
             Changes(changes.take(ShownChanges), isTidying)
             if (changes.size > ShownChanges) Fold("还有${Words.howMany(changes.size - ShownChanges, "处")}") { Changes(changes.drop(ShownChanges), isTidying) }
-            LivingGlassButton(if (isTidying) "正在理" else "现在就理", { vm.memories.tidyUp() }, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp), enabled = !isTidying)
+            LivingGlassButton(if (isTidying) "正在整理" else "立刻整理", { vm.memories.tidyUp() }, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp), enabled = !isTidying)
         }
         val (tonight, before) = away.partition { it.item.text.isNotEmpty() }
         if (tonight.isNotEmpty()) {
-            Words("收起来的记忆", Modifier.padding(start = 6.dp, top = 12.dp), quiet, glassColors.ink2)
+            Words("已归档记忆", Modifier.padding(start = 6.dp, top = 12.dp), quiet, glassColors.ink2)
             Sifted(tonight, { it.item.back!!.raw }) { one, place -> AwayRow(
                 if (one.at > 0) "${Words.sayWhen(one.at, System.currentTimeMillis())} · ${one.item.text}" else one.item.text,
                 listOf(one), place, vm) }
         }
-        if (before.isNotEmpty()) Fold("收起来的") {
+        if (before.isNotEmpty()) Fold("已归档") {
             val today = LocalDate.now()
             before.groupBy { Words.sayDay(Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate(), today) }.entries.forEachIndexed { place, (day, those) ->
-                key(day) { AwayRow("${day}收起来${Words.howMany(those.size, "条")}", those, place, vm) }
+                key(day) { AwayRow("${day}归档 ${those.size} 条", those, place, vm) }
             }
         }
     }
@@ -131,7 +131,7 @@ private fun AwayRow(says: String, away: List<PutAway>, place: Int, vm: KinViewMo
     if (place > 0) Hair(Modifier.padding(start = 6.dp, end = 14.dp))
     Row(Modifier.fillMaxWidth().padding(start = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Words(says, Modifier.weight(1f).padding(vertical = 10.dp))
-        LivingGlassButton("拿回来", {
+        LivingGlassButton("恢复", {
             away.forEach { one -> vm.memories.bringBack(one.item) { PutAwayShelf.take(context, one) } }
         }, style = GlassButtonStyle.BARE)
     }

@@ -122,7 +122,7 @@ internal fun rememberLetter(): Letter {
 
 /** What the one round key does now: whatever one would do next. */
 internal enum class Next(val about: String, val icon: ImageVector) {
-    SPEAK("说出来", GlassIcons.Speak), SEND("发出去", GlassIcons.Send), STOP("让她停下", GlassIcons.Stop)
+    SPEAK("语音对话", GlassIcons.Speak), SEND("发送", GlassIcons.Send), STOP("停止回复", GlassIcons.Stop)
 }
 
 /** A recording that has not been written down yet. */
@@ -147,7 +147,7 @@ internal fun Composer(
         val standing = Modifier.padding(bottom = lift)
         Row(Modifier.fillMaxWidth().padding(2.dp), verticalAlignment = Alignment.Bottom) {
             if (isWhisper || !canBring && !isHeard) Spacer(Modifier.size(14.dp, 44.dp))
-            else FieldKey(GlassIcons.Plus, if (isHeard) "不要了" else "带上点什么", standing, turned = if (isHeard) 45f else 0f, onClick = onPlus)
+            else FieldKey(GlassIcons.Plus, if (isHeard) "取消" else "添加附件", standing, turned = if (isHeard) 45f else 0f, onClick = onPlus)
             Box(Modifier.weight(1f)) {
                 Words(letter, hint, isThere = !isHeard, isLeaving, onSend = onNext) {
                     isFocused = it
@@ -156,7 +156,7 @@ internal fun Composer(
                 if (hearing != null) Heard(hearing, Modifier.matchParentSize())
             }
             if (!isWhisper) FieldKey(
-                if (isHeard) GlassIcons.Check else GlassIcons.Voice, if (isHeard) "写下来" else "听写", standing, isOn = isHeard, onClick = onListen,
+                if (isHeard) GlassIcons.Check else GlassIcons.Voice, if (isHeard) "转为文字" else "听写", standing, isOn = isHeard, onClick = onListen,
             )
             NextKey(next, isWaiting = letter.isWaiting, isEnabled = !isWhisper || next == Next.STOP || !letter.isEmpty, standing, onNext)
         }
@@ -307,10 +307,10 @@ private fun BoxScope.SignOf(what: Next, isShown: Boolean, isEnabled: Boolean) {
 
 /** What goes along with the next words. */
 @Composable
-private fun AlongPlate(along: Along, onLeaveOut: () -> Unit) = PlateRow(along.origin.icon, along.origin.says, along.label, "不带这个了", onLeaveOut)
+private fun AlongPlate(along: Along, onLeaveOut: () -> Unit) = PlateRow(along.origin.icon, along.origin.says, along.label, "移除附件", onLeaveOut)
 
 @Composable
-private fun LeftPlate(left: LeftOver) = PlateRow(GlassIcons.Voice, "手机上还留着", left.words, "删掉这段录音", left.onLeave, left.onAgain)
+private fun LeftPlate(left: LeftOver) = PlateRow(GlassIcons.Voice, "待转写录音", left.words, "删除录音", left.onLeave, left.onAgain)
 
 @Composable
 private fun PlateRow(icon: ImageVector, kind: String, label: String, leave: String, onLeave: () -> Unit, onPress: (() -> Unit)? = null) {
@@ -357,7 +357,7 @@ private fun Heard(hearing: Hearing, modifier: Modifier) {
     val swing = animateFloatAsState(if (hearing == Hearing.LISTENS) 1f else 0.16f, tween(420), label = "swing")
     val lines = remember { LineBatch(80) }
     Spacer(
-        modifier.keepsTime(time).semantics { contentDescription = if (hearing == Hearing.LISTENS) "在听" else "正在写下来" }.drawBehind {
+        modifier.keepsTime(time).semantics { contentDescription = if (hearing == Hearing.LISTENS) "在听" else "正在转写" }.drawBehind {
             inDp { width, height ->
                 lines.clear()
                 val t = time.seconds

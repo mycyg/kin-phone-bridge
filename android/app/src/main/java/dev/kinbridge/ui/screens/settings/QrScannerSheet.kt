@@ -115,7 +115,7 @@ internal fun QrScannerSheet(close: () -> Unit, paired: (String) -> Unit) {
             })
         }
     }
-    Sheet("扫一扫配对", { finished = true; close() }) {
+    Sheet("扫码配对", { finished = true; close() }) {
         if (granted) {
             val preview = remember { PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
             AndroidView({ preview }, Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(18.dp)))

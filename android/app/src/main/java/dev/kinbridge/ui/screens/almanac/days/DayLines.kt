@@ -144,7 +144,7 @@ internal fun DayLines(
                 }
             }
         }
-        if (isPartial) Again(onAgain, words = "有几样没读出来，再读一次")
+        if (isPartial) Again(onAgain, words = "部分内容加载失败，请重试")
         if (herWord != null) HerWord(herWord)
     }
 }
@@ -367,7 +367,7 @@ private fun HerWord(words: String) {
 internal fun OpenHour(draft: Draft, onHour: () -> Unit) {
     val said = draft.time?.let { Words.sayHour(it.minuteOfDay / 60f) } ?: "全天"
     Box(
-        Modifier.size(timeWidth + 6.dp, 48.dp).glassClickable(14.dp, onClick = onHour).clearAndSetSemantics { contentDescription = "几点"; stateDescription = said },
+        Modifier.size(timeWidth + 6.dp, 48.dp).glassClickable(14.dp, onClick = onHour).clearAndSetSemantics { contentDescription = "提醒时间"; stateDescription = said },
         Alignment.Center,
     ) { Words(said, style = type.label.withNumerals(), color = glassColors.ink, lines = 1) }
     Box(Modifier.padding(horizontal = 3.dp).size(20.dp, 24.dp), Alignment.Center) { Point(Family.YOURS) }

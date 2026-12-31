@@ -145,7 +145,7 @@ private fun PartLine(
         is Part.Said -> if (part.event.byYou) OwnLine(part.event.text.orEmpty(), part.event.to, part.event.at, modifier) { deeds.menuOfEvent(part.event) }
             else SpokenLine(part, part.event.by?.let { quotas[it.ref.raw]?.left }, deeds.open, { deeds.menuOfEvent(part.event) }, modifier, onHeard)
         is Part.Did -> StepsLine(part.steps, modifier)
-        is Part.Decision -> DecisionLine(part.ok, part.says, modifier, "说说原因".takeIf { part.echo != null && part.echo == talk.lastNo }, deeds.explain)
+        is Part.Decision -> DecisionLine(part.ok, part.says, modifier, "拒绝原因".takeIf { part.echo != null && part.echo == talk.lastNo }, deeds.explain)
         is Part.Apart -> ApartRound(part.round, quotas, deeds.menuOfEvent, { deeds.unseal(part.round.batch) }, onOpened, onBelow, modifier)
         is Part.Writing -> WritingRound(part, quotas, modifier)
         is Part.Outcome -> OutcomeLine(part.text, part.files, deeds.open, modifier)
@@ -206,7 +206,7 @@ private fun NothingSaid(reading: Reading, onAgain: () -> Unit) {
         when (reading) {
             Reading.COMING -> Waiting(lines = 4)
             Reading.LATE -> Again(onAgain)
-            Reading.THERE -> Empty("这里还没有人说话")
+            Reading.THERE -> Empty("暂无消息")
             Reading.NOT_FOR_HERE -> Unit
         }
     }

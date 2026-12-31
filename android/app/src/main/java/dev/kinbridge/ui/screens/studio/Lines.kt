@@ -108,7 +108,7 @@ private fun HeardLine(heard: Heard, onPress: () -> Unit) {
     val colors = glassColors
     val line = heard.helper?.let { signOf(it).line } ?: colors.lum
     Row(
-        Modifier.glassClickable(8.dp, onClick = onPress).semantics(mergeDescendants = true) { contentDescription = "回${heard.by}：${heard.text}" }.drawBehind {
+        Modifier.glassClickable(8.dp, onClick = onPress).semantics(mergeDescendants = true) { contentDescription = "回复${heard.by}：${heard.text}" }.drawBehind {
             drawRoundRect(line, Offset(0f, 5.dp.toPx()), Size(2.dp.toPx(), size.height - 10.dp.toPx()), CornerRadius(1.dp.toPx()))
         }.heightIn(min = 30.dp).padding(start = 12.dp, end = 8.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
@@ -204,13 +204,13 @@ internal fun WorkingLine(busy: Busy, left: Float?, menu: () -> List<MenuItem>, m
             } else append(told)
         }
     }
-    Row(modifier.fillMaxWidth().holdsMenu(Words.beside(name, "手上的事"), menu), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().holdsMenu(Words.beside(name, "当前任务"), menu), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         FaceOf(busy.helper, left = left, isBusy = true)
         Row(Modifier.weight(1f), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Text(says, Modifier.weight(1f, fill = false), colors.ink2, style = type.body)
             Hops(if (busy.helper.isKin) colors.lum else signOf(busy.helper).light)
         }
-        if (busy.run != null) More(Words.beside(name, "手上的事"), items = menu)
+        if (busy.run != null) More(Words.beside(name, "当前任务"), items = menu)
     }
 }
 

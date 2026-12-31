@@ -26,29 +26,28 @@ import dev.kinbridge.ui.SettingsState
 import dev.kinbridge.ui.glass.*
 import dev.kinbridge.ui.HousePage
 import dev.kinbridge.ui.screens.Words
-import dev.kinbridge.ui.screens.label
 import dev.kinbridge.ui.screens.type
 import dev.kinbridge.ui.validRelayConfig
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** What stands beside 怎么连上她 in the list. */
-internal fun saysLink(link: LinkState, isSetUp: Boolean): String = if (!isSetUp) "还没填" else when (link) {
-    LinkState.ONLINE -> "连着"
-    LinkState.PHONE_OFFLINE -> "没有网"
-    LinkState.VPS_UNREACHABLE -> "正在找她"
-    LinkState.MAC_OFFLINE -> "家里的电脑歇着"
+internal fun saysLink(link: LinkState, isSetUp: Boolean): String = if (!isSetUp) "未填写" else when (link) {
+    LinkState.ONLINE -> "已连接"
+    LinkState.PHONE_OFFLINE -> "无网络"
+    LinkState.VPS_UNREACHABLE -> "中继不可达"
+    LinkState.MAC_OFFLINE -> "电脑离线"
 }
 
 /** What is wrong with what was typed, each in its own place; null where nothing is. */
 internal class RelayTrouble(s: SettingsState) {
     val address: String? = when {
-        !s.baseUrl.startsWith("https://") -> "要写全，从 https:// 开始"
-        s.baseUrl.toHttpUrlOrNull() == null -> "这个地址不对，再看一眼"
+        !s.baseUrl.startsWith("https://") -> "地址须以 https:// 开头"
+        s.baseUrl.toHttpUrlOrNull() == null -> "地址格式有误"
         else -> null
     }
-    val key: String? = if (s.phoneToken.trim().length >= dev.kinbridge.data.AppPrefs.MIN_PHONE_TOKEN_LENGTH) null else "至少 24 个字"
-    val certificate: String? = if (s.tlsPin.isBlank() || PinnedTlsFactory.parseSha256Pin(s.tlsPin) != null) null else "这不像是证书的指纹"
+    val key: String? = if (s.phoneToken.trim().length >= dev.kinbridge.data.AppPrefs.MIN_PHONE_TOKEN_LENGTH) null else "至少 24 个字符"
+    val certificate: String? = if (s.tlsPin.isBlank() || PinnedTlsFactory.parseSha256Pin(s.tlsPin) != null) null else "证书指纹格式有误"
 }
 
 /** 怎么连上她: the way from this phone to the computer at home. What opens the door is never shown again once it is kept. */
@@ -94,28 +93,28 @@ internal fun RelayPage(s: SettingsState, link: LinkState, vm: KinViewModel, back
     }
     HousePane(HousePage.RELAY.label, back) {
         Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 18.dp), Arrangement.spacedBy(4.dp)) {
-            Words(if (isSetUp) link.label.substringBefore("，") + "。" else "先告诉手机去哪儿找她。", style = type.title2.copy(fontSize = 23.sp, lineHeight = 32.sp))
-            Note(if (isTrying) "正在试" else if (isSetUp) s.testResult?.plus("。") ?: "手机经过一台中转，找到家里的电脑。" else "家里的电脑上，设置里的「手机和外接工具」都写着。")
+            Words(if (isSetUp) saysLink(link, true) else "尚未配置中继连接", style = type.title2.copy(fontSize = 23.sp, lineHeight = 32.sp))
+            Note(if (isTrying) "测试中" else s.testResult)
         }
         Part(Modifier.foundAs(Find.ADDRESS)) {
             NamedField("中转地址", url, { url = it }, hint = "https://", note = trouble.address.takeIf { isTold }, isWarm = true, keys = KeyboardType.Uri)
         }
         Column(Modifier.fillMaxWidth().padding(bottom = 18.dp).foundAs(Find.KEYS), Arrangement.spacedBy(16.dp)) {
             Kept("访问密钥", s.phoneToken.isNotBlank() && url.trim().trimEnd('/') == s.baseUrl, token, { token = it }, trouble.key.takeIf { isTold })
-            Kept("证书指纹", s.tlsPin.isNotBlank(), pin, { pin = it }, trouble.certificate.takeIf { isTold }, without = "都认")
+            Kept("证书指纹", s.tlsPin.isNotBlank(), pin, { pin = it }, trouble.certificate.takeIf { isTold }, without = "不固定证书指纹")
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            LivingGlassButton(if (isChanged) "存下" else "都存好了", { keep(false) }, Modifier.weight(1f), GlassButtonStyle.SOLID, enabled = isChanged)
-            LivingGlassButton(if (isTrying) "正在试" else if (isChanged) "验证并保存" else "试一下", { keep(true) }, Modifier.weight(1f), enabled = !isTrying)
+            LivingGlassButton(if (isChanged) "保存" else "已保存", { keep(false) }, Modifier.weight(1f), GlassButtonStyle.SOLID, enabled = isChanged)
+            LivingGlassButton(if (isTrying) "测试中" else if (isChanged) "验证并保存" else "测试连接", { keep(true) }, Modifier.weight(1f), enabled = !isTrying)
         }
         Hair(Modifier.padding(top = 18.dp))
-        LivingGlassButton("扫一扫配对", { scanning = true })
-        NamedField("一次性配对码", code, { code = it }, hint = "粘贴在这儿", secret = true, isWarm = false)
+        LivingGlassButton("扫码配对", { scanning = true })
+        NamedField("一次性配对码", code, { code = it }, secret = true, isWarm = false)
         if (code.isNotBlank()) LivingGlassButton("配对", {
             vm.importRelayConfigJson(code, typed.baseUrl, typed.tlsPin)
             code = ""
         })
-        Line("从剪贴板带进来", note = "复制配对码或连接设置，再点这里") { LivingGlassButton("带进来", ::paste) }
+        Line("从剪贴板导入") { LivingGlassButton("导入", ::paste) }
     }
 }
 
@@ -128,16 +127,16 @@ internal fun RelayPage(s: SettingsState, link: LinkState, vm: KinViewModel, back
 private fun Kept(name: String, isThere: Boolean, typed: String?, onType: (String?) -> Unit, trouble: String?, without: String? = null) {
     if (isThere && typed == null) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            LineWords(name, "放好了", Modifier.weight(1f))
-            LivingGlassButton("换一个", { onType("") })
+            LineWords(name, "已配置", Modifier.weight(1f))
+            LivingGlassButton("更换", { onType("") })
         }
         return
     }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
         NamedField(
-            name, typed.orEmpty(), { onType(it) }, hint = if (without == null) "粘贴在这儿" else "可以不填", note = trouble ?: without?.let { if (typed.isNullOrBlank()) "不填就$it" else null },
+            name, typed.orEmpty(), { onType(it) }, note = trouble ?: without?.let { if (typed.isNullOrBlank()) "留空则$it" else null },
             isWarm = trouble != null, secret = true,
         )
-        if (isThere) LivingGlassButton("还用原来的", { onType(null) }, style = GlassButtonStyle.BARE)
+        if (isThere) LivingGlassButton("保持不变", { onType(null) }, style = GlassButtonStyle.BARE)
     }
 }

@@ -94,11 +94,11 @@ internal fun FileContent(file: FilePreviewUi, loadAsset: AssetLoader? = null) {
     if (view == FileView.PICTURE) return Base64Image(file.content)
     val text = remember(file) { if (file.base64) runCatching { decode(file.content).decodeToString() }.getOrNull() else file.content }
     when {
-        view == FileView.NONE || text == null -> Empty("这个在手机上打不开，回到电脑前再看")
-        text.isBlank() -> Empty("里面还是空的")
+        view == FileView.NONE || text == null -> Empty("请在电脑端打开此文件")
+        text.isBlank() -> Empty("文件为空")
         else -> Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
             SelectionContainer { Readable(name, if (text.length > MostLetters) text.take(MostLetters).substringBeforeLast('\n') else text, view) }
-            if (text.length > MostLetters) Hint("后面还有很多，到电脑前再看")
+            if (text.length > MostLetters) Hint("内容过长，请在电脑端查看全文")
         }
     }
 }
@@ -128,7 +128,7 @@ private fun Changes(files: List<PatchedFile>) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(9.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Words(file.name, Modifier.weight(1f).alignByBaseline(), type.body, lines = 1)
-                    val changed = listOfNotNull(file.more.takeIf { it > 0 }?.let { "多 $it 行" }, file.less.takeIf { it > 0 }?.let { "少 $it 行" }).joinToString("，")
+                    val changed = listOfNotNull(file.more.takeIf { it > 0 }?.let { "新增 $it 行" }, file.less.takeIf { it > 0 }?.let { "删除 $it 行" }).joinToString("，")
                     Words(changed, Modifier.alignByBaseline(), type.small.withNumerals(), colors.ink2, 1)
                 }
                 file.parts.forEach { part -> PartOfAFile(part.where, part.lines) }
@@ -211,7 +211,7 @@ private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
         }
         val content = page
         if (content == null) Waiting(lines = 4)
-        else if (content.isEmpty()) Empty("这个文件打不开")
+        else if (content.isEmpty()) Empty("无法打开文件")
         else AndroidView(
             factory = { context ->
                 WebView(context).apply {
@@ -279,6 +279,6 @@ internal fun Base64Image(value: String) {
     when (val now = seen) {
         is Seen.There -> Image(now.picture, "图片", Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.FillWidth)
         Seen.Coming -> Waiting(lines = 4)
-        Seen.Not -> Box(Modifier.fillMaxWidth(), Alignment.Center) { Empty("这张图打不开") }
+        Seen.Not -> Box(Modifier.fillMaxWidth(), Alignment.Center) { Empty("无法打开图片") }
     }
 }

@@ -93,7 +93,7 @@ internal fun CompanionControlSheet(vm: KinViewModel, close: () -> Unit) {
         Hair()
         StatusLine("设备", bleSays(ui.ble), ui.ble.connected, ui.running)
         Hair()
-        StatusLine("Kin 那边", linkSays(ui), ui.vpsConnected, ui.running)
+        StatusLine("中继连接", linkSays(ui), ui.vpsConnected, ui.running)
         Hair()
         Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), Arrangement.spacedBy(8.dp)) {
             val configured = prefs.isConfigured()
@@ -106,16 +106,16 @@ internal fun CompanionControlSheet(vm: KinViewModel, close: () -> Unit) {
                         configured -> { prefs.toyType = selection; Service.start(context) }
                     }
                 }, Modifier.weight(1f), GlassButtonStyle.SOLID, enabled = ui.running || configured)
-                if (ui.running) LivingGlassButton("再找一次", { Service.rescanBle(context) })
+                if (ui.running) LivingGlassButton("重新扫描", { Service.rescanBle(context) })
             }
-            if (!configured) Note("先填好怎么连上她。")
-            if (state.settings.permissions?.notifications == false) Note("通知没打开，通知栏里就没有急停键。", isWarm = true)
+            if (!configured) Note("请先配置中继连接")
+            if (state.settings.permissions?.notifications == false) Note("需开启通知权限，才能在通知栏使用急停键", isWarm = true)
         }
         if (toy == ToyType.VIOTEC_V217) {
             key(stopped) { Viotec(ui, caps.getValue(ToyChannel.VIBE)) }
             Part {
-                GroupName("最强到哪里")
-                Cap("强度上限", "档位和滑动都不会超过它", caps.getValue(ToyChannel.VIBE)) { cap(ToyChannel.VIBE, it) }
+                GroupName("强度限制")
+                Cap("强度上限", null, caps.getValue(ToyChannel.VIBE)) { cap(ToyChannel.VIBE, it) }
             }
         } else {
             ToyChannel.entries.forEach { ch ->
@@ -125,24 +125,24 @@ internal fun CompanionControlSheet(vm: KinViewModel, close: () -> Unit) {
                     Amount(ch.labelCn, value, "最多 $max")
                     LivingGlassSlider(value.coerceAtMost(max).toFloat(), { Service.setManualIntensity(context, ch, it.roundToInt()) },
                         valueRange = 0f..max.coerceAtLeast(1).toFloat(), enabled = ui.running && max > 0, contentDescription = ch.labelCn)
-                    val patterns = listOf("off" to "关", "wave" to "波浪", "pulse" to "脉冲", "climb" to "攀升")
+                    val patterns = listOf("off" to "关闭", "wave" to "波浪", "pulse" to "脉冲", "climb" to "攀升")
                     Keys(patterns.map { it.second }, patterns.indexOfFirst { it.first == (ui.patterns[ch]?.type ?: "off") }, { ui.running && max > 0 }) {
                         Service.setManualPattern(context, ch, patterns[it].first)
                     }
                 }
             }
             Part {
-                GroupName("最强到哪里")
+                GroupName("强度限制")
                 ToyChannel.entries.forEach { ch ->
                     Cap(ch.labelCn, if (ch == ToyChannel.EMS) "建议不超过 40" else null, caps.getValue(ch)) { cap(ch, it) }
                 }
             }
         }
         Hair()
-        SwitchLine("听手表的心率", state.settings.watchLiveHr, { vm.saveSettings(state.settings.copy(watchLiveHr = it)) },
-            note = if (ui.running) "改了以后，下次开始陪伴时生效" else "Xiaomi Watch S5 要开着心率广播")
-        if (ui.liveHrBpm != null) Amount("现在的心率", ui.liveHrBpm ?: 0, "一分钟")
-        else if (ui.running && state.settings.watchLiveHr) Note("还没听到心率，看看手表上的心率广播开了没有。", Modifier.padding(bottom = 12.dp))
+        SwitchLine("同步手表心率", state.settings.watchLiveHr, { vm.saveSettings(state.settings.copy(watchLiveHr = it)) },
+            note = if (ui.running) "下次开始陪伴时生效" else "请开启 Xiaomi Watch S5 心率广播")
+        if (ui.liveHrBpm != null) Amount("当前心率", ui.liveHrBpm ?: 0, "次/分钟")
+        else if (ui.running && state.settings.watchLiveHr) Note("未收到心率，请检查手表的心率广播", Modifier.padding(bottom = 12.dp))
         Hair()
         Details(ui)
     }
@@ -175,29 +175,29 @@ private fun StatusLine(name: String, says: String, isWell: Boolean, isRunning: B
 
 /** How the device is, without the words of the radio; those stand in the details. */
 private fun bleSays(ble: BleConnectionStatus): String = when {
-    ble.connected -> "连着"
-    "权限" in ble.message -> "手机还没允许用蓝牙"
-    "不支持" in ble.message -> "这台手机做不到"
-    "蓝牙未开启" in ble.message -> "手机的蓝牙没开"
-    "未发现" in ble.message -> "还没找到，马上再找"
-    ble.connecting -> "正在找它"
-    "断开" in ble.message && "重连" in ble.message -> "断了，正在接回去"
-    "失败" in ble.message -> "没连上，再找一次"
-    else -> "没连着"
+    ble.connected -> "已连接"
+    "权限" in ble.message -> "未授予蓝牙权限"
+    "不支持" in ble.message -> "此设备不支持蓝牙"
+    "蓝牙未开启" in ble.message -> "蓝牙未开启"
+    "未发现" in ble.message -> "未发现设备，正在重试"
+    ble.connecting -> "正在扫描"
+    "断开" in ble.message && "重连" in ble.message -> "正在重连"
+    "失败" in ble.message -> "连接失败，请重新扫描"
+    else -> "未连接"
 }
 
 private fun linkSays(ui: CompanionUiState): String = when {
-    "归零" in ui.vpsMessage -> "失去联系，已经自己停下"
-    ui.vpsConnected -> "连着"
-    !ui.running -> "没开始"
-    "正在" in ui.vpsMessage -> "正在接"
-    "重连" in ui.vpsMessage -> "断了一下，正在接回去"
+    "归零" in ui.vpsMessage -> "连接中断，已自动停止"
+    ui.vpsConnected -> "已连接"
+    !ui.running -> "未启动"
+    "正在" in ui.vpsMessage -> "连接中"
+    "重连" in ui.vpsMessage -> "正在重连"
     else -> ui.vpsMessage
 }
 
 /** What it was last told to do. */
 private fun ViotecStateDto.says(): String = when {
-    !isRunning() -> "停着"
+    !isRunning() -> "已停止"
     kind == "strength" -> "强度 $strength"
     mode1 > 0 -> "主马达 $mode，第二个 $mode1，$gear 档"
     else -> "第 $mode 种，$gear 档"
@@ -245,7 +245,7 @@ private fun Keys(names: List<String>, chosen: Int, isWithinReach: (Int) -> Boole
 /** What the radio says, to the letter, for whoever has to find out why something does not work. */
 @Composable
 private fun ColumnScope.Details(ui: CompanionUiState) {
-    Fold("连接的细节", Modifier.padding(top = 6.dp).showsWhatOpens()) {
+    Fold("连接详情", Modifier.padding(top = 6.dp).showsWhatOpens()) {
         val lines = listOf(ui.ble.message, ui.vpsMessage) + ui.ble.probeLines + ui.recentLogs.takeLast(12)
         BasicText(lines.joinToString("\n"), style = type.small.copy(color = glassColors.ink2, fontFamily = FontFamily.Monospace))
     }
@@ -285,10 +285,10 @@ private fun Viotec(ui: CompanionUiState, cap: Int) {
             gear = at + 1
             if (mode > 0 || second > 0) send()
         }
-        listOf("主马达", "第二个马达").forEachIndexed { index, name ->
+        listOf("主马达", "副马达").forEachIndexed { index, name ->
             Words(name, Modifier.padding(top = 16.dp), lineName)
             (0..9).chunked(5).forEach { modes ->
-                Keys(modes.map { if (it == 0) "停" else "$it" }, modes.indexOf(if (index == 0) mode else second), { running && (modes[it] == 0 || maxGear > 0) }) { at ->
+                Keys(modes.map { if (it == 0) "停止" else "$it" }, modes.indexOf(if (index == 0) mode else second), { running && (modes[it] == 0 || maxGear > 0) }) { at ->
                     val n = modes[at]
                     if (index == 0) { mode = n; if (n == 0) second = 0 } else second = n
                     send()
@@ -296,23 +296,23 @@ private fun Viotec(ui: CompanionUiState, cap: Int) {
             }
         }
         val idle = mode == 0 && second == 0
-        LivingGlassButton(if (idle) "从第一种开始" else "再发一次", {
+        LivingGlassButton(if (idle) "启动模式一" else "重新发送", {
             if (idle) mode = 1
             send()
         }, Modifier.fillMaxWidth().padding(top = 14.dp), enabled = running && maxGear > 0)
     }
     Part {
-        Amount("滑动的强度", strength, "最多 $maxStrength")
+        Amount("强度调节", strength, "最多 $maxStrength")
         LivingGlassSlider(strength.coerceAtMost(maxStrength).toFloat(), { strength = it.roundToInt() },
-            valueRange = 0f..maxStrength.coerceAtLeast(1).toFloat(), enabled = running && maxStrength > 0, contentDescription = "滑动的强度",
+            valueRange = 0f..maxStrength.coerceAtLeast(1).toFloat(), enabled = running && maxStrength > 0, contentDescription = "强度调节",
             onValueChangeFinished = { commit(strength) })
-        val presets = listOf(0 to "停", 64 to "轻", 128 to "中", 192 to "强", 255 to "满")
+        val presets = listOf(0 to "停止", 64 to "轻柔", 128 to "中等", 192 to "强劲", 255 to "最大")
         Keys(presets.map { it.second }, presets.indexOfFirst { it.first == strength }, { running && (presets[it].first == 0 || maxStrength > 0) }) { commit(presets[it].first) }
-        Note("松手就发出去。停会把两种都停下。", Modifier.padding(top = 10.dp))
+        Note("松开后立即生效，停止时两个马达都会停止", Modifier.padding(top = 10.dp))
     }
     Part {
-        LineWords("她来的时候用哪一种", null)
-        LivingGlassSegmented(listOf("模式和档位", "滑动的强度"), if (style == "mode") 0 else 1, {
+        LineWords("Kin 控制方式", null)
+        LivingGlassSegmented(listOf("模式与档位", "强度调节"), if (style == "mode") 0 else 1, {
             style = if (it == 0) "mode" else "strength"
             prefs.viotecDriveStyle = style
         }, Modifier.padding(top = 10.dp))

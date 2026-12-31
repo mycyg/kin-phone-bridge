@@ -76,9 +76,9 @@ internal fun ChatsPage(house: HouseState, isSpeaking: Boolean, link: LinkState, 
 private fun ChatLine(name: String, link: AppLink) {
     val colors = glassColors
     Line(name, note = when (link) {
-        AppLink.NEEDS_LOGIN -> "到电脑上重新扫一次码"
-        AppLink.FAILED -> "到电脑上看看怎么了"
-        AppLink.OFF -> "想接上，要到电脑上弄"
+        AppLink.NEEDS_LOGIN -> "请在电脑端重新扫码"
+        AppLink.FAILED -> "请在电脑端检查连接"
+        AppLink.OFF -> "请在电脑端配置连接"
         else -> null
     }) {
         StateWord(
@@ -99,8 +99,8 @@ private class Sound(val how: String, val swings: Float, val strength: Float, val
 
 private val VoiceTone.sound: Sound
     get() = when (this) {
-        VoiceTone.STELLA -> Sound("亮一点的女声", 3.1f, 0.66f, 0.18f)
-        VoiceTone.TIDE -> Sound("低一点的男声", 1.6f, 0.92f, 0.07f)
+        VoiceTone.STELLA -> Sound("女声", 3.1f, 0.66f, 0.18f)
+        VoiceTone.TIDE -> Sound("男声", 1.6f, 0.92f, 0.07f)
     }
 
 @Composable
@@ -115,7 +115,7 @@ private fun Voices(voice: Voice, isSpeaking: Boolean, vm: KinViewModel) {
         withTimeoutOrNull(SentenceMs) { snapshotFlow { isHeard }.first { !it } }
         asked = null
     }
-    LineWords("她的声音", if (asked != null && !isSpeaking) "马上说给你听。" else if (voice.speaks) "按一下，听她说一句。" else "现在先不出声。")
+    LineWords("语音播报", if (asked != null && !isSpeaking) "准备试听" else null)
     Row(Modifier.fillMaxWidth().padding(top = 12.dp).selectableGroup(), Arrangement.spacedBy(10.dp)) {
         for (tone in VoiceTone.entries) VoiceCard(tone, voice.speaks && voice.tone == tone, isSpeaking && asked == tone, Modifier.weight(1f)) {
             haptics.tick()
@@ -125,7 +125,7 @@ private fun Voices(voice: Voice, isSpeaking: Boolean, vm: KinViewModel) {
             vm.speak(Line, tone)
         }
     }
-    SwitchLine("让她出声", voice.speaks, { vm.house.setVoice(if (it) voice.tone ?: VoiceTone.STELLA else null) }, Modifier.padding(top = 8.dp))
+    SwitchLine("启用语音播报", voice.speaks, { vm.house.setVoice(if (it) voice.tone ?: VoiceTone.STELLA else null) }, Modifier.padding(top = 8.dp))
 }
 
 @Composable

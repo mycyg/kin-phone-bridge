@@ -57,11 +57,11 @@ internal fun MemoryRows(found: ImmutableList<Memory>, query: String, now: Long, 
 private fun MemoryRow(memory: Memory, place: Int, query: String, now: Long, vm: KinViewModel, talk: (String) -> Unit) {
     var isWriting by remember { mutableStateOf(false) }
     fun menu() = listOfNotNull(
-        MenuItem("记错了", GlassIcons.Pencil) { isWriting = true },
+        MenuItem("修正记忆", GlassIcons.Pencil) { isWriting = true },
         MenuItem("很重要", GlassIcons.Keep) { vm.memories.treasure(memory) }.takeIf { !memory.treasured },
-        MenuItem(if (memory.quiet) "可以再提" else "别再提", GlassIcons.Mist) { vm.memories.hush(memory, !memory.quiet) },
+        MenuItem(if (memory.quiet) "恢复提及" else "不再提及", GlassIcons.Mist) { vm.memories.hush(memory, !memory.quiet) },
         MenuItem("和她聊聊", GlassIcons.Presence) { talk(memory.text) },
-        MenuItem("忘掉", GlassIcons.Trash, isDanger = true, opensGroup = true) { vm.memories.forget(memory) },
+        MenuItem("遗忘", GlassIcons.Trash, isDanger = true, opensGroup = true) { vm.memories.forget(memory) },
     )
     Column(Modifier.comesIn(place)) {
         if (place > 0) Hair(Modifier.padding(start = 36.dp, end = 10.dp))
@@ -69,7 +69,7 @@ private fun MemoryRow(memory: Memory, place: Int, query: String, now: Long, vm: 
         Row((if (isWriting) Modifier else Modifier.holdsMenu(memory.text, ::menu)).fillMaxWidth().padding(start = 4.dp, top = 13.dp, end = 2.dp, bottom = 13.dp)) {
             MemoryLight((1f - place * 0.11f).coerceAtLeast(0.14f), memory.treasured, memory.quiet)
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                if (isWriting) Rewriting(memory.text, "改正这句", voice, { next -> isWriting = false; next?.let { vm.memories.correct(memory, it) } })
+                if (isWriting) Rewriting(memory.text, "修正记忆", voice, { next -> isWriting = false; next?.let { vm.memories.correct(memory, it) } })
                 else LitWords(memory.text, query, voice, color = if (memory.quiet) glassColors.ink2 else glassColors.ink)
                 val small = memory.whence(now)
                 if (small.isNotEmpty()) Words(small, Modifier.padding(top = 2.dp), type.small.withNumerals(), glassColors.ink2, 2)
@@ -85,7 +85,7 @@ private val FromYou = Regex("^你(?:私下)?跟她说的?$")
 /** 昨天，温室自动化小组: the day, and where it was said if not simply by you. */
 internal fun Memory.whence(now: Long): String {
     val where = from?.takeUnless(FromYou::matches)?.let { if (it.endsWith("说")) "${it}的" else it }
-    return listOfNotNull(at?.let { Words.sayDayOf(it, now) }, where, "不再提了".takeIf { quiet }).joinToString("，")
+    return listOfNotNull(at?.let { Words.sayDayOf(it, now) }, where, "不再提及".takeIf { quiet }).joinToString("，")
 }
 
 /** How strongly it came up: a small light, stronger or weaker. What matters to her stands there with its full light, and does not glow. */

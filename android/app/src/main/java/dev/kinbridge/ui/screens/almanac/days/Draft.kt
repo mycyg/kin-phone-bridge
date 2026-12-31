@@ -117,7 +117,7 @@ private val DraftKind.asks: String
     }
 
 private val usualLeads = listOf(0, 10, 30, 60, 1440)
-internal fun leadWords(minutes: Int): String = if (minutes > 0) "提前 ${Words.saySpan(minutes * 60_000L)}" else "准点告诉你"
+internal fun leadWords(minutes: Int): String = if (minutes > 0) "提前 ${Words.saySpan(minutes * 60_000L)}" else "准时提醒"
 
 /** How early she says it. What is set now is always among the choices. */
 internal fun leadLines(now: Int, choose: (Int) -> Unit): List<MenuItem> =
@@ -131,7 +131,7 @@ internal fun recipientName(whom: Ref, recipients: List<Recipient>): String = whe
 
 internal fun recipientLines(now: Ref, recipients: List<Recipient>, choose: (Ref) -> Unit): List<MenuItem> {
     val all = recipients.map { it.ref }.let { known -> if (You in known) known else listOf(You) + known }
-    return all.map { one -> MenuItem(recipientName(one, recipients), detail = if (recipients.find { it.ref == one }?.isGroup == true) "群" else null, isChosen = one == now) { choose(one) } }
+    return all.map { one -> MenuItem(recipientName(one, recipients), detail = if (recipients.find { it.ref == one }?.isGroup == true) "群聊" else null, isChosen = one == now) { choose(one) } }
 }
 
 /**
@@ -151,10 +151,10 @@ internal fun DraftForm(
     LaunchedEffect(Unit) { focus.requestFocus() }
     val said = if (draft.last != null) dayRange(draft.day, draft.last, today) else if (draft.day == seen) null else Words.sayDay(draft.day, today)
 
-    fun askForDay() = menus.open("哪一天", listOfNotNull(
-        MenuItem(if (draft.kind == DraftKind.SPAN) "从哪天" else "换一天", GlassIcons.Tomorrow, Words.sayDay(draft.day, today)) { asksForDay = false },
-        MenuItem("到哪天", GlassIcons.Ribbon, draft.last?.let { Words.sayDay(it, today) }) { asksForDay = true }.takeIf { draft.kind != DraftKind.DAILY },
-        MenuItem("就这一天", GlassIcons.Close) { onChange(draft.copy(last = null)) }.takeIf { draft.kind == DraftKind.REMINDER && draft.last != null },
+    fun askForDay() = menus.open("日期", listOfNotNull(
+        MenuItem(if (draft.kind == DraftKind.SPAN) "开始日期" else "更改日期", GlassIcons.Tomorrow, Words.sayDay(draft.day, today)) { asksForDay = false },
+        MenuItem("结束日期", GlassIcons.Ribbon, draft.last?.let { Words.sayDay(it, today) }) { asksForDay = true }.takeIf { draft.kind != DraftKind.DAILY },
+        MenuItem("仅当天", GlassIcons.Close) { onChange(draft.copy(last = null)) }.takeIf { draft.kind == DraftKind.REMINDER && draft.last != null },
     ))
 
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
@@ -163,21 +163,21 @@ internal fun DraftForm(
             OneLine(draft.text, draft.kind.asks, { onChange(draft.copy(text = it)) }, onKeep, Modifier.weight(1f).focusRequester(focus))
         }
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp), Arrangement.Center) {
-            if (draft.kind == DraftKind.SPAN || draft.time != null) Choice(if (draft.kind == DraftKind.SPAN && draft.early == 0) "不用提醒" else leadWords(draft.early), "提前说") {
-                menus.open("提前说", leadLines(draft.early) { onChange(draft.copy(early = it)) })
+            if (draft.kind == DraftKind.SPAN || draft.time != null) Choice(if (draft.kind == DraftKind.SPAN && draft.early == 0) "不提醒" else leadWords(draft.early), "提前提醒") {
+                menus.open("提前提醒", leadLines(draft.early) { onChange(draft.copy(early = it)) })
             }
-            Choice(Words.beside("给", recipientName(draft.whom, recipients)), "给谁") {
-                menus.open("给谁", recipientLines(draft.whom, recipients) { onChange(draft.copy(whom = it)) })
+            Choice(Words.beside("给", recipientName(draft.whom, recipients)), "提醒对象") {
+                menus.open("提醒对象", recipientLines(draft.whom, recipients) { onChange(draft.copy(whom = it)) })
             }
-            Choice(said ?: "换一天", "哪一天", ::askForDay)
+            Choice(said ?: "更改日期", "日期", ::askForDay)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.End), Alignment.CenterVertically) {
-            LivingGlassButton("算了", onClose, style = GlassButtonStyle.BARE)
-            LivingGlassButton(if (draft.changes == null) "记下" else "改好了", onKeep, enabled = draft.text.isNotBlank())
+            LivingGlassButton("取消", onClose, style = GlassButtonStyle.BARE)
+            LivingGlassButton("保存", onKeep, enabled = draft.text.isNotBlank())
         }
     }
     asksForDay?.let { isLast ->
-        PickDay(if (isLast) "到哪天" else "哪一天", if (isLast) draft.last ?: draft.day else draft.day, today, { asksForDay = null },
+        PickDay(if (isLast) "结束日期" else "日期", if (isLast) draft.last ?: draft.day else draft.day, today, { asksForDay = null },
             reach = if (isLast) draft.day..LocalDate.MAX else null) { day ->
             onChange(
                 if (isLast) draft.copy(last = day.takeUnless { it == draft.day && draft.kind == DraftKind.REMINDER })

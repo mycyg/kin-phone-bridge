@@ -921,7 +921,7 @@ class CompanionForegroundService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val ch = NotificationChannel(
             CHANNEL_ID,
-            "陪伴蓝牙控制",
+            "陪伴设备",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = "开启陪伴模式时保持蓝牙连接/广播并提供一键急停"
@@ -974,7 +974,7 @@ class CompanionForegroundService : Service() {
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
             .addAction(0, "一键急停", stopAllIntent)
-            .addAction(0, "断开关闭", closeIntent)
+            .addAction(0, "断开连接", closeIntent)
             .build()
     }
 

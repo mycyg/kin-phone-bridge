@@ -98,17 +98,17 @@ internal fun PlacePage(s: SettingsState, sky: SkyNow?, vm: KinViewModel, back: (
         fun keep(colour: ColourConfig) = vm.saveSettings(vm.state.value.settings.copy(colourConfig = colour))
         val known = SeasonPalettes.of(scene.season)
         keep(OklchColorMath.fromColors(known.lum, known.depth, before).copy(way = ColourWay.OWN, light = true))
-        notices.offer("换好了") { keep(before) }
+        notices.offer("已更新") { keep(before) }
     }
     HousePane(
         HousePage.PLACE.label, back,
-        menu = { listOf(MenuItem("电脑上也换成这样", GlassIcons.Outside) { vm.house.setLook(s.asLook()) }) },
+        menu = { listOf(MenuItem("同步到电脑", GlassIcons.Outside) { vm.house.setLook(s.asLook()) }) },
     ) {
         Where(s, sky, now, vm)
         SixPlaces(s.sceneId, Modifier.foundAs(Find.PLACES).padding(top = 14.dp), ::wear) { vm.saveSettings(s.copy(sceneId = it)) }
         SwitchLine(
-            "流量省着用", s.meterSaveMode, { vm.saveSettings(s.copy(meterSaveMode = it)) }, Modifier.padding(top = 8.dp, bottom = 6.dp).foundAs(Find.TRAFFIC),
-            note = "没去过的景，等有无线网再取",
+            "节省移动流量", s.meterSaveMode, { vm.saveSettings(s.copy(meterSaveMode = it)) }, Modifier.padding(top = 8.dp, bottom = 6.dp).foundAs(Find.TRAFFIC),
+            note = "仅通过 Wi-Fi 下载新场景",
         )
         BelowTheFold {
             Part(Modifier.foundAs(Find.HOUR)) { Hour(s, sky, astronomy, now, vm) }
@@ -139,12 +139,12 @@ private fun Where(s: SettingsState, sky: SkyNow?, now: Long, vm: KinViewModel) {
     val place = listOfNotNull(sky?.place, sky?.near).distinct().joinToString("，")
     Column(Modifier.fillMaxWidth().foundAs(Find.WHERE)) {
         if (sky != null && place.isNotEmpty()) Line(
-            place, note = listOfNotNull(Words.saySky(sky.weatherName, sky.temp), "上次看到的".takeIf { sky.old }).joinToString("，"),
+            place, note = listOfNotNull(Words.saySky(sky.weatherName, sky.temp), "上次更新".takeIf { sky.old }).joinToString("，"),
         )
         sky?.warnings?.forEach { WarningLine(it, now) }
         SwitchLine(
-            "日出日落按这儿算", s.followLocation, { vm.saveSettings(s.copy(followLocation = it)) },
-            note = if (s.followLocation) null else "现在按时区估个大概",
+            "按当前位置计算日出日落", s.followLocation, { vm.saveSettings(s.copy(followLocation = it)) },
+            note = if (s.followLocation) null else "当前按时区估算",
         )
         Hair()
     }
@@ -201,7 +201,7 @@ private fun PlaceWindow(scene: SceneId, isChosen: Boolean, modifier: Modifier, o
     }
     Column(
         modifier
-            .holdsMenu(scene.labelZh) { listOf(MenuItem("去这里", GlassIcons.Outside, isEnabled = !isChosen, act = ::walkIn), MenuItem("全都用它的颜色", act = onWear)) }
+            .holdsMenu(scene.labelZh) { listOf(MenuItem("选择场景", GlassIcons.Outside, isEnabled = !isChosen, act = ::walkIn), MenuItem("应用场景配色", act = onWear)) }
             .selectable(isChosen, role = Role.RadioButton, interactionSource = null, indication = remember(colors.lum) { GlassIndication(colors.lum, 20.dp) }, onClick = ::walkIn),
         Arrangement.spacedBy(2.dp),
     ) {
@@ -278,8 +278,8 @@ private fun Hour(s: SettingsState, sky: SkyNow?, astronomy: AstronomySnapshot, n
         }
     }
     Moment(
-        "钟点", Words.sayHour(hour), airOf(hour, day?.sunHeightAt(hour * 60f) ?: 0f) + if (s.manualHour == null) "，和外面一样" else "，停在这儿",
-        key = { Arrives(s.manualHour != null) { LivingGlassButton("回到现在", ::goHome) } },
+        "时间模拟", Words.sayHour(hour), airOf(hour, day?.sunHeightAt(hour * 60f) ?: 0f) + if (s.manualHour == null) "，跟随当前时间" else "，已固定",
+        key = { Arrives(s.manualHour != null) { LivingGlassButton("恢复当前时间", ::goHome) } },
     )
     HourBand(
         day, hour, s.manualHour != null,
@@ -316,15 +316,15 @@ private fun WeatherLine(s: SettingsState, sky: SkyNow?, vm: KinViewModel) {
     fun hold(weather: WeatherSlug?) =
         vm.saveSettings(if (weather == null) latest.copy(followWeather = true) else latest.copy(followWeather = false, manualWeatherSlug = weather))
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        LineWords("窗外的天气", if (shown == null) null else "只换窗外，预警照常告诉你", Modifier.weight(1f))
-        Arrives(shown != null) { RoundKey(GlassIcons.Undo, "和外面一样", { hold(null) }) }
+        LineWords("模拟天气", if (shown == null) null else "仅影响画面效果，气象预警保持实时", Modifier.weight(1f))
+        Arrives(shown != null) { RoundKey(GlassIcons.Undo, "跟随实时天气", { hold(null) }) }
         LivingGlassButton(
-            { menus.open("窗外的天气", hint = "找一种天气") { weatherLines(if (latest.followWeather) null else latest.manualWeatherSlug, sky?.weather, ::hold) } },
+            { menus.open("模拟天气", hint = "搜索天气") { weatherLines(if (latest.followWeather) null else latest.manualWeatherSlug, sky?.weather, ::hold) } },
             Modifier.heightIn(min = 48.dp),
         ) {
             GlassIcon((shown ?: sky?.weather).sign, glassColors.ink, 19.dp)
             Spacer(Modifier.size(9.dp))
-            Words(shown?.let(::slugToWeather35) ?: "和外面一样", style = lineName, lines = 1)
+            Words(shown?.let(::slugToWeather35) ?: "跟随实时天气", style = lineName, lines = 1)
         }
     }
 }

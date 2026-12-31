@@ -138,7 +138,7 @@ internal fun SmallPane(small: Small?, memories: List<RecalledMemory>, deeds: Mem
                 .messageGlass(24.dp)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .semantics {
-                    paneTitle = if (what is Small.Source) "这是从哪儿来的" else "改一改她记的"
+                    paneTitle = if (what is Small.Source) "记忆来源" else "编辑记忆"
                     dismiss { onClose(); true }
                 }
                 .padding(18.dp, 16.dp, 18.dp, 8.dp),
@@ -176,10 +176,10 @@ private fun Source(found: List<RecalledMemory>, deeds: MemoryDeeds, onClose: () 
         if (found.size > 1) RoundKey(GlassIcons.ChevronRight, "下一件", { index++ })
     }
     FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(2.dp)) {
-        if (one.mayCorrect) Act("记错了") { isWrong = true }
-        if (one.mayLeaveOut) Act(if (one.leftOut) "这次可以提" else "这次先不提") { deeds.leaveOut(one) }
-        if (one.mayQuiet) Act(if (memory.quiet) "可以再提" else "别再提") { deeds.hush(one) }
-        if (one.mayForget) Act("忘掉", isDanger = true) { deeds.forget(one) }
+        if (one.mayCorrect) Act("修正记忆") { isWrong = true }
+        if (one.mayLeaveOut) Act(if (one.leftOut) "本次允许引用" else "本次排除") { deeds.leaveOut(one) }
+        if (one.mayQuiet) Act(if (memory.quiet) "恢复提及" else "不再提及") { deeds.hush(one) }
+        if (one.mayForget) Act("遗忘", isDanger = true) { deeds.forget(one) }
     }
 }
 
@@ -204,18 +204,18 @@ private fun Correction(before: String, save: (String, () -> Unit) -> Unit, onLea
                 .heightIn(min = 68.dp)
                 .padding(14.dp, 11.dp)
                 .focusRequester(focus)
-                .semantics { contentDescription = "应该是这样" },
+                .semantics { contentDescription = "修正内容" },
             textStyle = hand, maxLines = 6, cursorBrush = SolidColor(colors.lum),
             decorationBox = { words ->
                 Box {
-                    if (text.text.isEmpty()) BasicText("应该是这样", style = hand.copy(color = colors.ink3))
+                    if (text.text.isEmpty()) BasicText("修正内容", style = hand.copy(color = colors.ink3))
                     words()
                 }
             },
         )
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-            LivingGlassButton("改过来", { save(right, onLeave) }, style = GlassButtonStyle.SOLID, enabled = right.isNotEmpty() && right != before)
-            LivingGlassButton("算了", onLeave, style = GlassButtonStyle.BARE)
+            LivingGlassButton("修正", { save(right, onLeave) }, style = GlassButtonStyle.SOLID, enabled = right.isNotEmpty() && right != before)
+            LivingGlassButton("取消", onLeave, style = GlassButtonStyle.BARE)
         }
     }
 }

@@ -206,9 +206,9 @@ private fun decidedSays(event: RoomEvent): String {
 private val wants = Regex("^\\S*?\\s*想")
 /** 你点头了，可以重启采集服务: the answered card, folded into one line of the record. */
 internal fun answeredSays(ok: Boolean, asked: String, forTask: Boolean = false): String {
-    if (ok && forTask) return "你点头了，这件事里都可以"
+    if (ok && forTask) return "你已批准，本任务内不再询问"
     val matter = asked.replace(wants, "").trim().takeIf { asked.contains('想') && it.length in 2..30 && it.first() in '\u3400'..'\u9fff' }
-    return (if (ok) "你点头了" else "你说了不行") + matter?.let { "，${if (ok) "可以" else "先不"}$it" }.orEmpty()
+    return (if (ok) "你已批准" else "你已拒绝") + matter?.let { "，${if (ok) "可以" else "先不"}$it" }.orEmpty()
 }
 
 /** 已整理 1,210 张，共 3,310 张, in its pieces. */
@@ -222,9 +222,9 @@ internal fun countIn(progress: String?): Count? = counted.find(progress.orEmpty(
 /** Why nobody can say yes to a request just like that: the card cannot tell what it is about. */
 internal enum class Unseen(val says: String) {
     /** It is not told here, as with a private task. */
-    HERE("这里看不到它要做什么"),
+    HERE("无法查看执行详情"),
     /** Nothing has been read yet, and no answer would arrive either. */
-    FAR("连上家里的电脑再点头"),
+    FAR("请连接电脑后审批"),
 }
 
 /** Null where one can read what a yes would set off. */
@@ -238,7 +238,7 @@ internal fun Approval.unseen(link: LinkState): Unseen? = when {
 internal fun WorkTask.hushed(): WorkTask = if (confidential) this else copy(
     title = Words.confidential, confidential = true, measure = null, progress = null, result = null, gist = null, files = persistentListOf(),
     approvals = approvals.map { it.copy(text = Words.askSays(it.by, null, null), consequence = null, command = null, mayAllowForTask = false, isTold = false) }.toImmutableList(),
-    questions = questions.map { it.copy(text = null) }.toImmutableList(), busy = busy.map { it.copy(says = Words.beside(it.helper.name, "正在做")) }.toImmutableList(),
+    questions = questions.map { it.copy(text = null) }.toImmutableList(), busy = busy.map { it.copy(says = Words.beside(it.helper.name, "进行中")) }.toImmutableList(),
 )
 
 /** Keys for the answers a question itself offers: 甲还是乙, or a plain yes and no. One that offers none is answered in one's own words. */
@@ -249,8 +249,8 @@ internal fun choicesIn(question: String?): List<String> {
         if (first.isNotEmpty() && other.isNotBlank()) return listOf(first, other.trim())
     }
     return when {
-        may.containsMatchIn(said) -> listOf("可以", "先别")
-        shall.containsMatchIn(said) -> listOf("好", "先不用")
+        may.containsMatchIn(said) -> listOf("可以", "暂不")
+        shall.containsMatchIn(said) -> listOf("同意", "暂不")
         else -> emptyList()
     }
 }
@@ -296,10 +296,10 @@ internal fun roundSays(round: RoomItem.Answers): String {
     val count = round.answers.size
     val names = round.answers.mapNotNull { it.by?.name }
     return when {
-        !round.sealed -> if (count > 1) "同一个问题，各答各的" else Words.beside(names.firstOrNull(), "一个人答的")
-        !round.complete -> "还有${Words.howMany(round.seats - count, "个人")}在写，写完一起揭开"
-        count > 1 -> "${Words.howMany(count, "个人")}都写完了，谁也没看过谁的"
-        else -> Words.beside(names.firstOrNull(), "写完了")
+        !round.sealed -> if (count > 1) "独立作答" else Words.beside(names.firstOrNull(), "单人作答")
+        !round.complete -> "还有${Words.howMany(round.seats - count, "位帮手")}作答中"
+        count > 1 -> "${Words.howMany(count, "位帮手")}已完成独立作答"
+        else -> Words.beside(names.firstOrNull(), "已完成")
     }
 }
 
@@ -307,10 +307,10 @@ internal fun roundSays(round: RoomItem.Answers): String {
 internal fun writingSays(part: Part.Writing): String {
     val left = part.seats - part.written
     return when {
-        left <= 0 -> "都写完了"
-        left == part.seats -> "都在写，写完一起揭开"
-        part.names.size == left -> Words.beside(Words.inARow(part.names.map { it.name }), "还在写，写完一起揭开")
-        else -> "还有${Words.howMany(left, "个人")}在写，写完一起揭开"
+        left <= 0 -> "全部已完成"
+        left == part.seats -> "独立作答中"
+        part.names.size == left -> Words.beside(Words.inARow(part.names.map { it.name }), "作答中")
+        else -> "还有${Words.howMany(left, "位帮手")}作答中"
     }
 }
 

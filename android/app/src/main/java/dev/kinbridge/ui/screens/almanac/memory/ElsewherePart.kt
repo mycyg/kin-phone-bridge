@@ -50,11 +50,11 @@ private fun TurnRow(turn: ElsewhereTurn, asked: String, now: Long, talk: (String
         MenuItem("和她聊聊", GlassIcons.Presence) { talk(turn.text) },
         MenuItem("复制", GlassIcons.Copy) {
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("", turn.text))
-            notices.show("复制好了")
+            notices.show("已复制")
         },
     )
     Row(Modifier.fillMaxWidth().holdsMenu(turn.text, ::menu).padding(start = 6.dp, top = 13.dp, end = 2.dp, bottom = 13.dp)) {
-        Bead(turn.app ?: "别", turn.app ?: "别", isGroup = true)
+        Bead(turn.app ?: "其他", turn.app ?: "其他", isGroup = true)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             LitWords(turn.text, asked, voice)
             Words(turn.saidWhere(now), Modifier.padding(top = 2.dp), type.small.withNumerals(), glassColors.ink2, 2)
@@ -63,8 +63,8 @@ private fun TurnRow(turn: ElsewhereTurn, asked: String, now: Long, talk: (String
     }
 }
 
-/** 今天 10:50，她在 微信 里说. */
+/** 今天 10:50，她在 微信里说. */
 internal fun ElsewhereTurn.saidWhere(now: Long): String {
     val where = when (val place = app) { null -> "在别处"; "群里" -> "在群里"; else -> Words.beside("在", place, "里") }
-    return listOfNotNull(at?.let { Words.sayWhen(it, now) }, Words.beside(Words.speaker(this), where, "说"), "没送到".takeIf { !arrived }).joinToString("，")
+    return listOfNotNull(at?.let { Words.sayWhen(it, now) }, Words.beside(Words.speaker(this), where, "说"), "发送失败".takeIf { !arrived }).joinToString("，")
 }

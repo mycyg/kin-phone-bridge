@@ -67,17 +67,17 @@ internal fun SkyPane(sky: SkyNow?, held: Held, scene: SceneId, astronomy: Astron
         }
     }
     if (sky != null && sky.hours.size > 1) Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
-        Words("往后一天", Modifier.semantics { heading() }, type.label, glassColors.ink2)
+        Words("未来 24 小时", Modifier.semantics { heading() }, type.label, glassColors.ink2)
         SkyAhead(sky.hours, astronomy, scene, now, zone)
     }
     Hint(lightsSay(astronomy, now, zone, LocalPlaceNow.current.isKnown))
     if (held.lines.isNotEmpty()) Column(Modifier.padding(top = 6.dp)) {
-        Words("你固定了的", Modifier.semantics { heading() }, type.label, glassColors.ink2)
+        Words("已固定", Modifier.semantics { heading() }, type.label, glassColors.ink2)
         held.lines.forEach { (thing, says) ->
             key(thing) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words(says, Modifier.weight(1f))
-                    LivingGlassButton("放开", { onRelease(thing) })
+                    LivingGlassButton("恢复实时", { onRelease(thing) })
                 }
             }
         }

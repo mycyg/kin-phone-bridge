@@ -6,7 +6,7 @@ import dev.kinbridge.ui.ElsewhereTurn
 import dev.kinbridge.ui.glass.GlassIcons
 
 /** Where something comes from that one talks about. */
-internal enum class Origin(val says: String) { PAGE("日历册里的"), TASK("工作室里的"), ANSWER("回这句"), ELSEWHERE("别处说过的"), THOUGHT("想聊的") }
+internal enum class Origin(val says: String) { PAGE("日历册里的"), TASK("工作室里的"), ANSWER("回复"), ELSEWHERE("其他对话"), THOUGHT("想聊的") }
 
 internal val Origin.icon
     get() = when (this) {

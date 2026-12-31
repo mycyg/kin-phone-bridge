@@ -106,7 +106,7 @@ internal fun projectStudioTask(state: KinUiState, nowMs: Long): WidgetTask? {
     )
     if (state.studio.pendingApprovals.firstOrNull()?.tainted == true) {
         return WidgetTask(
-            text = "工作室有件私密的事等你点头",
+            text = "工作室有一项私密任务等待审批",
             line = null,
             letter = null,
             waits = true,
@@ -122,9 +122,9 @@ internal fun projectStudioTask(state: KinUiState, nowMs: Long): WidgetTask? {
     val completed = primary.status == StudioWidgetStatus.COMPLETED
     if (primary.isConfidential) {
         val text = when (primary.status) {
-            StudioWidgetStatus.WAITING -> "工作室有件私密的事等你点头"
-            StudioWidgetStatus.RUNNING -> "正在做一件私密的事"
-            StudioWidgetStatus.COMPLETED -> "工作室刚完成一件私密的事"
+            StudioWidgetStatus.WAITING -> "工作室有一项私密任务等待审批"
+            StudioWidgetStatus.RUNNING -> "私密任务进行中"
+            StudioWidgetStatus.COMPLETED -> "工作室已完成一项私密任务"
         }
         return WidgetTask(
             text = text,
@@ -141,9 +141,9 @@ internal fun projectStudioTask(state: KinUiState, nowMs: Long): WidgetTask? {
     val headline = primary.headline.said()
     val detail = primary.detail.said()
     val says = when (primary.status) {
-        StudioWidgetStatus.WAITING -> detail ?: headline ?: "有件事等你点头"
-        StudioWidgetStatus.RUNNING -> headline ?: "工作室里有件事正在做"
-        StudioWidgetStatus.COMPLETED -> headline ?: "工作室刚完成一件事"
+        StudioWidgetStatus.WAITING -> detail ?: headline ?: "有一项任务等待审批"
+        StudioWidgetStatus.RUNNING -> headline ?: "工作室有一项任务进行中"
+        StudioWidgetStatus.COMPLETED -> headline ?: "工作室已完成一项任务"
     }
     val line = when (primary.status) {
         StudioWidgetStatus.WAITING -> headline
@@ -289,10 +289,10 @@ internal fun projectFreshNote(presence: JsonObject, pagesPreviewJson: String?, n
     val title = highlight.previewTitle.said()?.takeUnless { it == "时光信" }
     return when (highlight.kind) {
         FreshKind.LETTER -> when {
-            highlight.secondaryCount > 0 -> "有新信，也有新手作"
-            highlight.totalFreshCount > 1 -> "有 ${highlight.totalFreshCount} 封新信"
-            title != null -> "新信 · $title"
-            else -> "有一封新信"
+            highlight.secondaryCount > 0 -> "有新的时光信和手作"
+            highlight.totalFreshCount > 1 -> "有 ${highlight.totalFreshCount} 封新时光信"
+            title != null -> "时光信 · $title"
+            else -> "有一封新时光信"
         }
         FreshKind.CREATION -> when {
             highlight.totalFreshCount > 1 -> "有 ${highlight.totalFreshCount} 件新手作"

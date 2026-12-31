@@ -108,10 +108,10 @@ internal class DayHand(
 
     fun beginLines(on: LocalDate, at: Int? = null): List<MenuItem> = listOfNotNull(
         // Nobody can be reminded of what is over.
-        MenuItem("提醒", GlassIcons.Bell, "到时候她告诉你") { begin(DraftKind.REMINDER, on, at) }
+        MenuItem("提醒", GlassIcons.Bell) { begin(DraftKind.REMINDER, on, at) }
             .takeIf { on > today || on == today && (at ?: 1440) > clock.toLocalTime().minuteOfDay },
-        MenuItem("要做的事", GlassIcons.Check, "做完了勾掉") { begin(DraftKind.DAILY, on, at) },
-        MenuItem("连着几天", GlassIcons.Ribbon, "给这几天起个名字") { begin(DraftKind.SPAN, on, at) },
+        MenuItem("待办事项", GlassIcons.Check) { begin(DraftKind.DAILY, on, at) },
+        MenuItem("多日日程", GlassIcons.Ribbon) { begin(DraftKind.SPAN, on, at) },
     )
 
     fun openAdd(at: Int? = null) = menus.open(if (at == null) "添加" else "添在 ${Words.sayHour(at / 60f)}", beginLines(day, at))
@@ -215,10 +215,10 @@ internal class DayHand(
         return when {
             item.cycle != null -> listOfNotNull(
                 cycle?.takeIf { it.hereDay(today) == null && !it.resting }?.let { MenuItem(Words.cycleAct(it), GlassIcons.Check) { came(item) } },
-                MenuItem("看看这一轮", GlassIcons.Refresh) { looksFor = item.handles.cycle }.takeIf { cycle != null }, ask,
+                MenuItem("查看周期", GlassIcons.Refresh) { looksFor = item.handles.cycle }.takeIf { cycle != null }, ask,
             )
-            item.kind == DayKind.WORK -> listOf(MenuItem("去工作室看看", GlassIcons.Studio) { open(item) }, ask)
-            item.kind in shelves -> listOf(MenuItem("读一读", GlassIcons.Diary) { open(item) }, ask)
+            item.kind == DayKind.WORK -> listOf(MenuItem("打开工作室", GlassIcons.Studio) { open(item) }, ask)
+            item.kind in shelves -> listOf(MenuItem("阅读", GlassIcons.Diary) { open(item) }, ask)
             item.kind == DayKind.ROUTINE -> routineLines(item, ask)
             item.isOwn -> ownLines(item, ask)
             else -> listOf(ask)
@@ -228,8 +228,8 @@ internal class DayHand(
     private fun routineLines(item: DayItem, ask: MenuItem): List<MenuItem> {
         val routine = days.routines.find { it.ref == item.handles.schedule }
         return listOfNotNull(
-            routine?.takeIf { it.on || it.skipped }?.let { MenuItem(if (it.skipped) "下次不跳过了" else "跳过下一次", GlassIcons.Earlier) { vm.days.skip(it) } },
-            MenuItem("去固定的事里看看", GlassIcons.Refresh) { looksFor = RoutinesPlace }.takeIf { routine != null }, ask,
+            routine?.takeIf { it.on || it.skipped }?.let { MenuItem(if (it.skipped) "取消跳过" else "跳过下一次", GlassIcons.Earlier) { vm.days.skip(it) } },
+            MenuItem("查看例行事项", GlassIcons.Refresh) { looksFor = RoutinesPlace }.takeIf { routine != null }, ask,
         )
     }
 
@@ -237,16 +237,16 @@ internal class DayHand(
         val next = nextDayOf(item)
         val isSpan = item.handles.span != null
         return listOfNotNull(
-            MenuItem(if (item.done) "还没做完" else "做完了", GlassIcons.Check) { tick(item) }.takeIf { item.handles.daily != null },
+            MenuItem(if (item.done) "标为未完成" else "标为已完成", GlassIcons.Check) { tick(item) }.takeIf { item.handles.daily != null },
             next?.takeIf { !item.done && !isSpan }?.let { to ->
-                MenuItem(if (to == today) "挪到今天" else if (to == today.plusDays(1)) "挪到明天" else "挪到后一天", GlassIcons.Tomorrow) { putOff(item, to) }
+                MenuItem(if (to == today) "移至今天" else if (to == today.plusDays(1)) "移至明天" else "顺延一天", GlassIcons.Tomorrow) { putOff(item, to) }
             },
-            MenuItem("提前说", GlassIcons.Bell, item.remindBefore?.takeIf { it > 0 }?.let { leadWords(it).removePrefix("提前 ") }, within = leadLines(item.remindBefore ?: 0) { early ->
+            MenuItem("提前提醒", GlassIcons.Bell, item.remindBefore?.takeIf { it > 0 }?.let { leadWords(it).removePrefix("提前 ") }, within = leadLines(item.remindBefore ?: 0) { early ->
                 item.opened(zone)?.copy(early = early)?.let { vm.days.change(item, it.written(item)) }
             }).takeIf { !item.done && (!item.allDay || isSpan) },
-            MenuItem("改一改", GlassIcons.Pencil) { draft = item.opened(zone) },
+            MenuItem("编辑", GlassIcons.Pencil) { draft = item.opened(zone) },
             ask,
-            MenuItem("移走", GlassIcons.Trash, isDanger = true) { vm.days.remove(item) },
+            MenuItem("删除", GlassIcons.Trash, isDanger = true) { vm.days.remove(item) },
         )
     }
 
@@ -262,7 +262,7 @@ internal class DayHand(
         val from = item.firstDay(zone) ?: return
         val at: LocalTime? = item.minuteOn(from, zone)?.let(::timeOf)
         if (!vm.days.move(item, to, at)) return
-        val said = "挪到${Words.sayDay(to, today)}了"
+        val said = "已移至${Words.sayDay(to, today)}"
         // Nobody can be reminded of a day that is gone.
         if (item.handles.reminder != null && from < today) notices.show(said)
         else notices.offer(said) { find(item.id)?.let { vm.days.move(it, from, at) } }

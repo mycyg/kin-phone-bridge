@@ -17,7 +17,7 @@ internal fun OpenPane(page: Page, panes: Panes, held: Held, astronomy: Astronomy
     when (shown.pane) {
         Pane.NEXT -> {
             val next = page.ahead.next
-            val more = { next?.let(deeds.ahead::menuOf).orEmpty() + MenuItem("看看天色", GlassIcons.Cloud, opensGroup = true) { panes.open(Pane.SKY, from) } }
+            val more = { next?.let(deeds.ahead::menuOf).orEmpty() + MenuItem("查看天气", GlassIcons.Cloud, opensGroup = true) { panes.open(Pane.SKY, from) } }
             Sheet(next?.titleOn(page.today) ?: "接下来没有安排", panes::close, menu = more, from = from) { NextPane(page, deeds.ahead) }
         }
         Pane.MIND -> {

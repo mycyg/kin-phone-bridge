@@ -58,7 +58,7 @@ internal fun NameField(name: String, style: TextStyle, onDone: (String?) -> Unit
             .onFocusChanged {
                 if (it.isFocused) hadFocus = true else if (hadFocus) end(keep = true)
             }
-            .semantics { contentDescription = "新名字" }
+            .semantics { contentDescription = "新名称" }
             .glassWell(colors, 11.dp)
             .padding(horizontal = 9.dp, vertical = 6.dp),
         textStyle = style.copy(color = colors.ink), cursorBrush = SolidColor(colors.lum), maxLines = 3,

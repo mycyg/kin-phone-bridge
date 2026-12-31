@@ -41,7 +41,7 @@ class StudioWatchService : Service() {
         val taskId = intent.getStringExtra(EXTRA_TASK_ID)
         startForeground(
             4203,
-            sessionNotification("kin_studio_watch", "工作室任务提醒", "正在关注工作室任务", "停止关注", ACTION_STOP),
+            sessionNotification("kin_studio_watch", "工作室任务提醒", "工作室任务提醒已开启", "关闭提醒", ACTION_STOP),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
         watch?.cancel()

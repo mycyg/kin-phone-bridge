@@ -125,13 +125,13 @@ internal fun Beads(
 private fun RowScope.Place(lamp: Lamp, quota: Quota?, isOn: Boolean, isShut: Boolean, size: Dp, mist: Modifier, onPress: () -> Unit, onOnly: () -> Unit) {
     val helper = lamp.member.helper
     val left = quota?.left
-    val rest = left?.let { "还剩 ${(it * 100).roundToInt()}%" }
+    val rest = left?.let { "剩余 ${(it * 100).roundToInt()}%" }
     val colors = glassColors
     Box(
         Modifier.weight(1f).alpha(if (isShut) 0.42f else 1f).semantics(mergeDescendants = true) {
             contentDescription = helper.name
             toggleableState = if (isOn) ToggleableState.On else ToggleableState.Off
-            stateDescription = if (isOn) "已激活" else rest ?: "没点亮"
+            stateDescription = if (isOn) "已激活" else rest ?: "未激活"
         },
     ) {
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
@@ -145,7 +145,7 @@ private fun RowScope.Place(lamp: Lamp, quota: Quota?, isOn: Boolean, isShut: Boo
         }
         // The finger's light keeps to its place; what the ball sends out does not.
         Box(
-            Modifier.matchParentSize().holdsMenu(helper.name) { listOf(MenuItem("只叫它", detail = "别人的灯都灭掉", act = onOnly)) }
+            Modifier.matchParentSize().holdsMenu(helper.name) { listOf(MenuItem("仅激活此帮手", act = onOnly)) }
                 .glassClickable(24.dp, !isShut, onPress),
         )
     }

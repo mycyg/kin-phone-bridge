@@ -43,7 +43,7 @@ internal fun MindPane(state: NowState, health: Health?, since: String?, now: Lon
     val facts = factsOf(state, health?.asleep != null, now)
     if (facts.isNotEmpty()) Facts(facts)
     val beats = state.beats.mapNotNull { Words.beatSays(it, now) }
-    if (beats.isNotEmpty()) Fold("更细的") { beats.forEach { Hint(it) } }
+    if (beats.isNotEmpty()) Fold("查看详情") { beats.forEach { Hint(it) } }
 }
 
 /** Something about her that wants looking after; it leads to where that is done. */

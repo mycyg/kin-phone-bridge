@@ -61,7 +61,7 @@ private fun cityOf(zone: ZoneId): String = cities[zone.id] ?: zone.getDisplayNam
 /** 她怎么找人: when she may speak first and how often, for everybody; and what she sent lately. */
 @Composable
 internal fun Manners(rules: ContactRules?, deliveries: List<Delivery>, now: Long, vm: KinViewModel, error: String?) {
-    Words("她怎么找人", Modifier.padding(bottom = 8.dp).semantics { heading() }, type.title2.copy(fontSize = 24.sp, lineHeight = 31.sp))
+    Words("主动联系设置", Modifier.padding(bottom = 8.dp).semantics { heading() }, type.title2.copy(fontSize = 24.sp, lineHeight = 31.sp))
     if (rules == null) return Unread(error, { vm.selectAlmanacTab(AlmanacTab.PEOPLE) }, Modifier.padding(vertical = 14.dp))
     Rules(rules) { vm.people.setRules(it) }
     Sent(deliveries, now) { delivery, act -> vm.people.deliver(delivery, act) }
@@ -75,32 +75,32 @@ private fun Rules(rules: ContactRules, onChange: (RulesChange) -> Unit) {
     var asks by remember { mutableStateOf<Side?>(null) }
     val from = rules.quietFrom ?: 23f
     val to = rules.quietTo ?: 8f
-    RuleLine("她可以主动找人") { LivingGlassSwitch(rules.on, { onChange(RulesChange(on = it)) }, contentDescription = "她可以主动找人") }
+    RuleLine("允许主动联系") { LivingGlassSwitch(rules.on, { onChange(RulesChange(on = it)) }, contentDescription = "允许主动联系") }
     Hair()
-    RuleLine("不打扰的时候", if (from == to) "现在整天都可以" else "提醒也等过后再说") {
-        Choice(Words.sayHour(from), "几点起不打扰") { asks = Side.FROM }
+    RuleLine("免打扰时段", if (from == to) "全天可联系" else "免打扰期间延后提醒") {
+        Choice(Words.sayHour(from), "开始时间") { asks = Side.FROM }
         Words("到", color = glassColors.ink2)
-        Choice(Words.sayHour(to), "不打扰到几点") { asks = Side.TO }
+        Choice(Words.sayHour(to), "结束时间") { asks = Side.TO }
     }
     Hair()
-    RuleLine("每人每天最多") { Turning(rules.perDay ?: 0, 0..24, 1, { "$it 次" }) { onChange(RulesChange(perDay = it)) } }
+    RuleLine("每人每日上限") { Turning(rules.perDay ?: 0, 0..24, 1, { "$it 次" }) { onChange(RulesChange(perDay = it)) } }
     Hair()
-    RuleLine("两次之间至少隔") { Turning(rules.gapMinutes ?: 0, 0..1440, 15, ::gapWords) { onChange(RulesChange(gapMinutes = it)) } }
+    RuleLine("最小间隔") { Turning(rules.gapMinutes ?: 0, 0..1440, 15, ::gapWords) { onChange(RulesChange(gapMinutes = it)) } }
     Hair()
-    RuleLine("等对方回了再找") { LivingGlassSwitch(rules.waitsForReply, { onChange(RulesChange(waitsForReply = it)) }, contentDescription = "等对方回了再找") }
+    RuleLine("收到回复后再联系") { LivingGlassSwitch(rules.waitsForReply, { onChange(RulesChange(waitsForReply = it)) }, contentDescription = "收到回复后再联系") }
     val clock = rules.clock
     if (clock != null) {
         Hair()
-        RuleLine("照哪里的时间") {
-            Choice(cityOf(clock), "照哪里的时间") {
+        RuleLine("时区") {
+            Choice(cityOf(clock), "时区") {
                 val zones = (listOf(clock, ZoneId.systemDefault()) + cities.keys.map(ZoneId::of)).distinct()
-                menus.open("照哪里的时间", zones.map { zone -> MenuItem(cityOf(zone), isChosen = zone == clock) { onChange(RulesChange(clock = zone)) } })
+                menus.open("时区", zones.map { zone -> MenuItem(cityOf(zone), isChosen = zone == clock) { onChange(RulesChange(clock = zone)) } })
             }
         }
     }
     asks?.let { side ->
         val now = LocalTime.of((if (side == Side.FROM) from else to).toInt() % 24, 0)
-        PickHour(if (side == Side.FROM) "几点起不打扰" else "不打扰到几点", now, { asks = null }, wholeHours = true) { at ->
+        PickHour(if (side == Side.FROM) "开始时间" else "结束时间", now, { asks = null }, wholeHours = true) { at ->
             val hour = (at ?: return@PickHour).hour.toFloat()
             onChange(if (side == Side.FROM) RulesChange(quietFrom = hour) else RulesChange(quietTo = hour))
         }
@@ -110,7 +110,7 @@ private fun Rules(rules: ContactRules, onChange: (RulesChange) -> Unit) {
 private fun gapWords(minutes: Int): String {
     val hours = minutes / 60
     val rest = minutes % 60
-    return if (minutes == 0) "不用隔" else listOfNotNull("$hours 小时".takeIf { hours > 0 }, "$rest 分钟".takeIf { rest > 0 }).joinToString(" ")
+    return if (minutes == 0) "无间隔" else listOfNotNull("$hours 小时".takeIf { hours > 0 }, "$rest 分钟".takeIf { rest > 0 }).joinToString(" ")
 }
 
 @Composable
@@ -146,10 +146,10 @@ private fun Sent(deliveries: List<Delivery>, now: Long, onAct: (Delivery, Delive
     var seesAnswers by remember { mutableStateOf(false) }
     val shown = remember(deliveries, seesAnswers) { deliveries.filter { seesAnswers || it.kind != DeliveryKind.REPLY }.sortedByDescending { it.at ?: 0 } }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 18.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Words("最近送出去的", Modifier.weight(1f).semantics { heading() }, type.label.copy(fontWeight = FontWeight.SemiBold), glassColors.ink2)
+        Words("最近发送", Modifier.weight(1f).semantics { heading() }, type.label.copy(fontWeight = FontWeight.SemiBold), glassColors.ink2)
         if (deliveries.any { it.kind == DeliveryKind.REPLY }) {
-            Words("回话也看", style = type.small, color = glassColors.ink2, lines = 1)
-            LivingGlassSwitch(seesAnswers, { seesAnswers = it }, contentDescription = "回话也看")
+            Words("包含回复", style = type.small, color = glassColors.ink2, lines = 1)
+            LivingGlassSwitch(seesAnswers, { seesAnswers = it }, contentDescription = "包含回复")
         }
     }
     Hair(Modifier.padding(top = 4.dp))
@@ -168,7 +168,7 @@ private fun SentLine(delivery: Delivery, now: Long, onAct: (DeliveryAct) -> Unit
             delivery.text?.let { Words(it, style = type.voiceM.copy(lineHeight = 23.sp)) }
             Phrases(
                 Words.beside("给", delivery.to, "，") + deliveryLine(delivery, now), Modifier.padding(top = 1.dp), type.small,
-                if (delivery.state == DeliveryState.UNSURE || delivery.state == DeliveryState.FAILED) glassColors.warn else glassColors.ink3,
+                if (delivery.state == DeliveryState.UNSURE || delivery.state == DeliveryState.REVIEW || delivery.state == DeliveryState.FAILED) glassColors.warn else glassColors.ink3,
             )
         }
         if (isOpen) More("这句话", items = lines)

@@ -77,8 +77,8 @@ class RequestsTest {
             putJsonArray("blindBatches") { addJsonObject { put("batchId", "b"); put("generation", 1); put("seatTotal", 3); put("okCount", 3); put("sealed", sealed) } }
         }.line
         val waits = "独立盲审已完成 3 席，等待你拂去霜雾揭晓结论"
-        assertEquals("三个人都写完了，等你揭开", line(sealed = true, waits))
-        assertEquals("三个人都写完了", line(sealed = false, waits))
+        assertEquals("三位帮手全部已完成，等待揭晓", line(sealed = true, waits))
+        assertEquals("三位帮手全部已完成", line(sealed = false, waits))
         assertEquals("正在整理照片", line(sealed = false, "整理照片"))
     }
 

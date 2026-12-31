@@ -102,7 +102,7 @@ internal class RoomDesk(private val vm: KinViewModel, private val notices: Toast
         val job = vm.tasks.stopRun(task, busy) ?: return
         scope.launch {
             job.join()
-            if (known(task.ref)?.busy.orEmpty().none { it.run == busy.run }) notices.show(Words.beside(busy.helper.name, "停下了手上的事"))
+            if (known(task.ref)?.busy.orEmpty().none { it.run == busy.run }) notices.show(Words.beside(busy.helper.name, "已停止执行"))
         }
     }
 

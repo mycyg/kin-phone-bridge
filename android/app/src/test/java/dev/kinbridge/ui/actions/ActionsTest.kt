@@ -72,13 +72,13 @@ class ActionsTest {
             MemoryActions(phone).bringBack(one) { removed = true }!!.join()
             assertFalse(removed)
             assertEquals(one, phone.state.memory.tidyUp!!.letGo.single())
-            assertNotEquals("拿回来了", phone.said.last())
+            assertNotEquals("已恢复", phone.said.last())
         }
         phone.answer = """{"restored":{"id":"m"}}"""
         MemoryActions(phone).bringBack(one) { removed = true }!!.join()
         assertTrue(removed)
         assertTrue(phone.state.memory.tidyUp!!.letGo.isEmpty())
-        assertEquals("拿回来了", phone.said.last())
+        assertEquals("已恢复", phone.said.last())
     }
 
     @Test fun herTroublesAreReadWhenSomebodyLooks() = with("home") { phone ->
@@ -92,7 +92,7 @@ class ActionsTest {
         fun period() = phone.state.days.cycles.single { it.isPeriod }
         val before = period()
         days.log(before)
-        assertEquals("记下了", phone.state.offers.single().text)
+        assertEquals("已保存", phone.state.offers.single().text)
         assertEquals(1, period().day(today))
         assertEquals("来的第 1 天", Words.cycleUnder(period(), today))
         assertEquals("the sentence tells how long it stays", "大概到${Words.sayDay(today.plusDays(4), today)}。", Words.cycleSays(period(), today))
@@ -134,9 +134,9 @@ class ActionsTest {
         assertEquals((!battery.done).toString(), phone.sent.last().told["done"])
         assertEquals(!battery.done, phone.state.days.items.single { it.ref == battery.ref && it.handles == battery.handles }.done)
         assertNull("over is over", days.add(DayDraft.Reminder("喝水", today, LocalTime.of(9, 0))))
-        assertEquals("这个时间已经过了，选晚一点的", phone.state.error)
+        assertEquals("请选择未来的时间", phone.state.error)
         assertFalse("a plan does not become a span", days.change(battery, DayDraft.Span("x", today, today)))
-        assertEquals("刚刚有变动，看一眼再试", phone.state.error)
+        assertEquals("内容刚有更新，请刷新后重试", phone.state.error)
     }
 
     @Test fun aReminderKeepsItsLength() = with("calendar") { phone ->
@@ -179,7 +179,7 @@ class ActionsTest {
         assertTrue(studio.needsNod(strict, seat.helper.ref) && !studio.needsNod(free, seat.helper.ref) && !studio.needsNod(strict, null))
         studio.tell(strict, "看日志", seat.helper.ref)
         assertTrue(phone.told.isEmpty())
-        assertEquals("这位每一步都等你点头，先点个头再说", phone.state.error)
+        assertEquals("此帮手需要逐项审批，请先批准本次操作", phone.state.error)
         studio.tell(strict, "看日志", seat.helper.ref, nod = true)
         studio.tell(strict, "看日志")
         studio.tell(strict, "看日志", Ref("nobody"))
@@ -242,10 +242,10 @@ class ActionsTest {
     @Test fun aWishThatIsStillNeededIsHeld() = with("home") { phone ->
         phone.answer = """{"ok":true,"state":"deferred","moved":[]}"""
         DayActions(phone).letGo(phone.state.days.wishes.first().ref)
-        assertEquals("放下了", phone.state.offers.single().text)
+        assertEquals("已放下", phone.state.offers.single().text)
         phone.deeds.pageLeft()
         advanceTimeBy(6001)
-        assertEquals(listOf("还有事连着它，等做完再放下"), phone.said)
+        assertEquals(listOf("还有关联事项，完成后再放下"), phone.said)
     }
 
     @Test fun goingBackHasAWayOut() = with("work", "work-room", "steward-checkpoints") { phone ->
@@ -274,7 +274,7 @@ class ActionsTest {
         assertEquals(payload("""{"people":[{"id":"${maya.ref.raw}","name":"换过的名字","proactive":false,"extra":1}],"groups":[]}"""), phone.sent.single().body)
         people.removePerson(maya)
         assertTrue(phone.state.people.people.none { it.ref == maya.ref })
-        assertEquals("删掉了", phone.state.offers.single().text)
+        assertEquals("已删除", phone.state.offers.single().text)
     }
 
     @Test fun memoriesGoFromBothPlacesTheyAreSeen() = with("provenance", "recall") { phone ->
@@ -327,7 +327,7 @@ class ActionsTest {
         talk.leaveOut(seen.memories.first())
         assertEquals(!seen.memories.first().leftOut, phone.state.dialogue.recalled!!.memories.first().leftOut)
         talk.recalled(turn.copy(message = null))
-        assertEquals("这句还没送到，过一会儿再看", phone.state.error)
+        assertEquals("消息尚未送达，请稍后查看", phone.state.error)
     }
 
     @Test fun aLineCountsAsKeptOnlyOnceTheHostHasIt() = with { phone ->
@@ -366,19 +366,19 @@ class ActionsTest {
         assertTrue(phone.sent.isEmpty())
         shelf.seal(" 亲爱的 ", today.plusDays(1))
         assertEquals("亲爱的", phone.sent.single().told["text"])
-        assertEquals(listOf("封好了"), phone.said)
+        assertEquals(listOf("已封存"), phone.said)
     }
 
     @Test fun whatTheHostToldAfterwardsIsPutIntoWords() {
-        assertEquals("理好了，合起来一条，淡掉两条", Words.traitsTidied(payload("""{"state":"complete","merged":1,"faded_stale":1,"faded_merged":1}""")))
-        assertEquals("理过一遍，没什么要改的", Words.traitsTidied(payload("""{"state":"complete"}""")))
-        assertEquals("过会儿再理", Words.traitsTidied(payload("""{"state":"waiting"}""")))
-        assertEquals("收起来三条，合起来两条", Words.nightTidied(payload("""{"archived":3,"synthesized":2}""")))
-        assertEquals("新来 12 句，理出一件新的事", Words.chatsRead(payload("""{"report":{"messages_added":12,"events_created":1}}""")))
+        assertEquals("已整理，合并 1 条，淡化 2 条", Words.traitsTidied(payload("""{"state":"complete","merged":1,"faded_stale":1,"faded_merged":1}""")))
+        assertEquals("已检查，暂无需要调整的内容", Words.traitsTidied(payload("""{"state":"complete"}""")))
+        assertEquals("稍后整理", Words.traitsTidied(payload("""{"state":"waiting"}""")))
+        assertEquals("归档 3 条，合并 2 条", Words.nightTidied(payload("""{"archived":3,"synthesized":2}""")))
+        assertEquals("新增 12 条消息，新建 1 个事件", Words.chatsRead(payload("""{"report":{"messages_added":12,"events_created":1}}""")))
         val night = KinUiState().withSection("memory/sleep/run", payload("""{"examined":9,"archived":1,"synthesized":0,"archive_proposed":[{"original_id":"m","archive_id":"arch","content":"旧的","reason":"expired"}]}"""), now, zone = zone).memory.tidyUp!!
         assertTrue(night.ran)
         assertEquals(Ref("arch"), night.letGo.single().back)
-        assertEquals("收起来一条", Words.nightSays(night))
+        assertEquals("归档 1 条", Words.nightSays(night))
     }
 
     @Test fun aConfidentialTaskTellsNotEvenItsFolder() {
@@ -387,7 +387,7 @@ class ActionsTest {
             {"id":"b","label":"y","state":"done","started":"2026-12-30T11:00:00Z","folder":"/workspace/divorce-papers","tainted":true},
             {"id":"c","label":"z","state":"done","started":"2026-12-30T09:00:00Z","folder":"/workspace/greenhouse-pi"}]}"""), now, zone = zone)
         assertEquals(listOf("greenhouse-pi"), state.work.places.map { it.name })
-        assertEquals(listOf(null, "在「greenhouse-pi」里做"), listOf("b", "a").map { id -> state.work.tasks.single { it.ref.raw == id }.where })
+        assertEquals(listOf(null, "目录「greenhouse-pi」"), listOf("b", "a").map { id -> state.work.tasks.single { it.ref.raw == id }.where })
         assertEquals(3 to 4, state.work.tasks.single { it.ref.raw == "a" }.let { it.generation to it.configVersion })
     }
 }

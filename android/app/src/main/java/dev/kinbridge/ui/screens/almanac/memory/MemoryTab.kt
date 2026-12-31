@@ -73,7 +73,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Where one looks. */
-private enum class Place(val label: String) { KEPT("她记住的"), WECHAT("微信 里"), ELSEWHERE("别处说过的") }
+private enum class Place(val label: String) { KEPT("她记住的"), WECHAT("微信归档"), ELSEWHERE("其他对话") }
 
 /** How long one has to stop before she begins to look, and longer while the keyboard still holds a word half written. */
 private const val PauseMs = 360L
@@ -113,10 +113,10 @@ internal fun MemoryTab(state: KinUiState, vm: KinViewModel) {
     val talk: (String) -> Unit = { vm.talk(aboutThis(it)) }
     val key = when {
         place == Place.WECHAT -> FieldKey(filter?.word ?: "全部") {
-            menus.open("看哪些") { (listOf<WeChatState?>(null) + WeChatState.entries).map { one -> MenuItem(one?.word ?: "全部", isChosen = one == filter) { filter = one } } }
+            menus.open("筛选") { (listOf<WeChatState?>(null) + WeChatState.entries).map { one -> MenuItem(one?.word ?: "全部", isChosen = one == filter) { filter = one } } }
         }
         place == Place.KEPT && memory.topics.isNotEmpty() -> FieldKey("话题") {
-            menus.open("话题", hint = if (memory.topics.size > 12) "找一个话题" else null) {
+            menus.open("话题", hint = if (memory.topics.size > 12) "搜索话题" else null) {
                 memory.topics.map { topic -> MenuItem(topic.title, detail = topic.at?.let { Words.sayAgo(it, now) }, isChosen = topic.title == asked) { lookFor(topic.title) } }
             }
         }
@@ -172,15 +172,15 @@ private fun Kept(
     LaunchedEffect(asked, found, isLooking) { if (asked.isEmpty()) last = "" to persistentListOf() else if (!isLooking) last = asked to found }
     val shown = if (isLooking) last.second else found
     val query = if (isLooking) last.first else asked
-    val excuse = link.excuse("再找")
+    val excuse = link.excuse("重新搜索")
     val lately = remember(found, asked) { if (asked.isEmpty()) found.filterNot { it.quiet }.sortedByDescending { it.at ?: 0L }.take(Lately).toImmutableList() else persistentListOf() }
     when {
         asked.isEmpty() || (isLooking && shown.isEmpty() && flight.word != null) -> Column {
             if (topics.isNotEmpty()) Topics(topics, now, flight.word?.text, pick)
-            else if (lately.isEmpty()) Patiently(3, link) { Empty("还没有常说起的事，聊着聊着就有了。") }
+            else if (lately.isEmpty()) Patiently(3, link) { Empty("暂无常用话题") }
             if (lately.isNotEmpty()) {
                 if (topics.isNotEmpty()) Hair(Modifier.padding(start = 14.dp, end = 10.dp))
-                Words("最近记下的", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 2.dp).semantics { heading() }, quiet, glassColors.ink2)
+                Words("最近记忆", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 2.dp).semantics { heading() }, quiet, glassColors.ink2)
                 MemoryRows(lately, "", now, false, vm, talk)
             }
         }
@@ -188,7 +188,7 @@ private fun Kept(
         isLooking -> Waiting(Modifier.padding(12.dp, 14.dp), 3)
         excuse != null -> Empty(excuse)
         recall.isLost -> Again({ recall.again() })
-        else -> Empty("关于「$asked」，她没记下什么。", action = "微信 里说过".takeIf { toWeChat != null }, onAction = toWeChat ?: {})
+        else -> Empty("关于「$asked」，暂无相关记忆。", action = "搜索微信归档".takeIf { toWeChat != null }, onAction = toWeChat ?: {})
     }
 }
 

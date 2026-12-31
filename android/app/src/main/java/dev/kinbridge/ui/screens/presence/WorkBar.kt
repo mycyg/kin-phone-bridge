@@ -59,7 +59,7 @@ private fun Bar(task: WorkTask, others: List<WorkTask>, now: Long, onOpen: (Work
 }
 
 private fun menu(task: WorkTask, others: List<WorkTask>, onOpen: (WorkTask) -> Unit, onChoose: (WorkTask) -> Unit): List<MenuItem> {
-    val go = MenuItem("去看看", GlassIcons.Studio) { onOpen(task) }
+    val go = MenuItem("查看任务", GlassIcons.Studio) { onOpen(task) }
     if (others.size < 2) return listOf(go)
     return listOf(go) + others.mapIndexed { i, one -> MenuItem(one.title, detail = one.line, isChosen = one.ref == task.ref, opensGroup = i == 0) { onChoose(one) } }
 }

@@ -22,7 +22,7 @@ import dev.kinbridge.ui.screens.Words
 import dev.kinbridge.ui.weatherBody
 
 private val providers = listOf("auto", "qweather", "open-meteo")
-private val providerNames = listOf("自动", "和风天气", "Open-Meteo")
+private val providerNames = listOf("自动选择", "和风天气", "Open-Meteo")
 
 /** Where the weather comes from, and what 和风天气 wants to see before it tells. */
 @Composable
@@ -38,28 +38,34 @@ internal fun WeatherService(kept: WeatherSettingsUi, vm: KinViewModel) {
     val isChanged = secret.isNotEmpty() || providers.indexOf(kept.provider).coerceAtLeast(0) != provider ||
         listOf(host, kid, sub, iss) != listOf(kept.apiHost, kept.kid, kept.sub, kept.iss) || isSigned == kept.authMode.equals("apikey", true)
 
-    Fold("天气从哪儿来", value = providerNames[provider]) {
+    Fold("天气数据源", value = providerNames[provider]) {
         LivingGlassSegmented(providerNames, provider, { provider = it })
         if (provider != 2) Column(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
-            LineWords("和风天气 的钥匙", if (kept.hasSecret && host.trim() == kept.apiHost && isSigned == (kept.authMode == "jwt")) "已经放好，留空就还用原来的" else "还没放")
-            NamedField("服务地址", host, { host = it }, keys = KeyboardType.Uri)
-            LivingGlassSegmented(listOf("用私钥开门", "用 API Key"), if (isSigned) 0 else 1, {
+            val status = when {
+                kept.hasSecret && host.trim() != kept.apiHost -> "更换 API Host 后需重新填写凭据"
+                kept.hasSecret && isSigned == kept.authMode.equals("jwt", true) -> "已配置"
+                else -> "未配置"
+            }
+            LineWords("和风天气凭据", status)
+            NamedField("API Host", host, { host = it }, keys = KeyboardType.Uri)
+            GroupName("认证方式")
+            LivingGlassSegmented(listOf("JWT 密钥对", "API Key"), if (isSigned) 0 else 1, {
                 isSigned = it == 0
                 secret = ""
             })
             if (isSigned) {
-                NamedField("开发者编号", iss, { iss = it }, hint = "可以不填", keys = KeyboardType.Ascii)
-                NamedField("凭据编号", kid, { kid = it }, keys = KeyboardType.Ascii)
-                NamedField("项目编号", sub, { sub = it }, keys = KeyboardType.Ascii)
+                NamedField("开发者 ID", iss, { iss = it }, hint = "可选", keys = KeyboardType.Ascii)
+                NamedField("凭据 ID", kid, { kid = it }, keys = KeyboardType.Ascii)
+                NamedField("项目 ID", sub, { sub = it }, keys = KeyboardType.Ascii)
             }
-            NamedField(if (isSigned) "私钥" else "API Key", secret, { secret = it }, hint = if (kept.hasSecret && host.trim() == kept.apiHost && isSigned == (kept.authMode == "jwt")) "换一把就粘贴在这儿" else "粘贴在这儿", secret = true, multi = isSigned)
+            NamedField(if (isSigned) "Ed25519 私钥" else "API Key", secret, { secret = it }, secret = true, multi = isSigned)
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            LivingGlassButton("存下", {
+            LivingGlassButton("保存", {
                 val submitted = secret
                 vm.saveWeather(typed.weatherBody(submitted)) { if (secret == submitted) secret = "" }
             }, enabled = isChanged)
-            LivingGlassButton("试一下", { vm.testWeather(typed.weatherBody(secret)) }, style = GlassButtonStyle.BARE)
+            LivingGlassButton("测试连接", { vm.testWeather(typed.weatherBody(secret)) }, style = GlassButtonStyle.BARE)
             kept.testResult?.takeIf(String::isNotBlank)?.let { Words(it, Modifier.weight(1f), lineNote) }
         }
     }

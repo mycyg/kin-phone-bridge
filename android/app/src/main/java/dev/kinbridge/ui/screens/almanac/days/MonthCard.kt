@@ -202,7 +202,7 @@ private fun MonthPages(
 @Composable
 private fun PickMonth(
     shown: YearMonth, thisMonth: YearMonth, close: () -> Unit, onPick: (YearMonth) -> Unit, legend: @Composable () -> Unit,
-) = Sheet("去哪个月", close) {
+) = Sheet("选择月份", close) {
     val colors = glassColors
     var year by remember { mutableIntStateOf(shown.year) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

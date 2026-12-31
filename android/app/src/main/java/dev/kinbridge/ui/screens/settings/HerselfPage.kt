@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.kinbridge.network.LinkState
 import dev.kinbridge.ui.Feature
+import dev.kinbridge.ui.word
 import dev.kinbridge.ui.HousePage
 import dev.kinbridge.ui.HouseState
 import dev.kinbridge.ui.KinViewModel
@@ -40,16 +41,8 @@ import dev.kinbridge.ui.screens.glassColors
 import dev.kinbridge.ui.screens.type
 import kotlinx.collections.immutable.ImmutableList
 
-/** What belongs to her every day, by the names one would use. A note only where the name alone could mislead. */
-private val habits = listOf(
-    Triple(Feature.DREAMS, "做梦", null),
-    Triple(Feature.DIARY_REPLIES, "日记下面能回信", null),
-    Triple(Feature.LETTERS, "写给以后的信", "到了那天才拆得开"),
-    Triple(Feature.ANNIVERSARIES, "记着纪念日", null),
-    Triple(Feature.WINDOW_NOTES, "聊完写张便签", null),
-    Triple(Feature.IMPRESSIONS, "记得每个人的样子", null),
-    Triple(Feature.CAREFUL_RECALL, "只想起相关的事", "先挑一遍，再开口"),
-)
+private val habits = listOf(Feature.DREAMS, Feature.DIARY_REPLIES, Feature.LETTERS, Feature.ANNIVERSARIES,
+    Feature.WINDOW_NOTES, Feature.IMPRESSIONS, Feature.CAREFUL_RECALL)
 
 /**
  * 她是谁: how she was asked to be, in your own words, and what belongs to her days.
@@ -67,11 +60,11 @@ internal fun HerselfPage(
                 Character(known.character?.text.orEmpty(), draft, onDraft, Modifier.foundAs(Find.CHARACTER)) { text -> vm.house.setCharacter(text) { onDraft(null) } }
                 if (traits.isNotEmpty()) Traits(traits, isTidying, { vm.shelf.takeBackTrait(it) }, { vm.shelf.tidyTraits() }, Modifier.padding(top = 18.dp))
                 if (known.features.isNotEmpty()) Column(Modifier.padding(top = 26.dp).foundAs(Find.HABITS)) {
-                    GroupName("平日里", Modifier.padding(bottom = 6.dp))
-                    habits.forEach { (feature, name, note) ->
+                    GroupName("功能开关", Modifier.padding(bottom = 6.dp))
+                    habits.forEach { feature ->
                         val isOn = known.features[feature] ?: return@forEach
                         Hair()
-                        SwitchLine(name, isOn, { vm.house.setFeature(feature, it) }, note = note)
+                        SwitchLine(feature.word, isOn, { vm.house.setFeature(feature, it) })
                     }
                 }
             }
@@ -89,7 +82,7 @@ private fun Character(kept: String, draft: String?, onDraft: (String?) -> Unit, 
     val words = type.voiceM.copy(fontSize = 17.sp, lineHeight = 34.sp, color = colors.ink)
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         BasicTextField(
-            text, onDraft, Modifier.fillMaxWidth().semantics { contentDescription = "她是谁，用你的话写" }, textStyle = words, cursorBrush = SolidColor(colors.lum),
+            text, onDraft, Modifier.fillMaxWidth().semantics { contentDescription = "Kin 人设" }, textStyle = words, cursorBrush = SolidColor(colors.lum),
             onTextLayout = { set = it },
             decorationBox = { field ->
                 Box(
@@ -113,18 +106,18 @@ private fun Character(kept: String, draft: String?, onDraft: (String?) -> Unit, 
                         .heightIn(min = 104.dp)
                         .padding(horizontal = 24.dp, vertical = 18.dp),
                 ) {
-                    if (text.isEmpty()) Words("写写她是什么样的", style = words, color = colors.ink3)
+                    if (text.isEmpty()) Words("描述 Kin 的性格、背景与说话风格", style = words, color = colors.ink3)
                     field()
                 }
             },
         )
         Unfolds(draft != null && draft != kept) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically) {
-                LivingGlassButton("不改了", {
+                LivingGlassButton("取消", {
                     onDraft(null)
                     focus.clearFocus()
                 }, style = GlassButtonStyle.BARE)
-                LivingGlassButton("记下", {
+                LivingGlassButton("保存", {
                     draft?.let(keep)
                     focus.clearFocus()
                 }, style = GlassButtonStyle.SOLID)

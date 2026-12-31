@@ -48,7 +48,7 @@ internal fun told(text: String): String? = Words.plainly(text.replace(point, "$1
 /** What happened, what was settled and what is still open, as knots on one line. */
 internal fun EventThread.knots(now: Long): ImmutableList<Knot> =
     (course.mapNotNull(::told).mapIndexed { i, step -> Knot(KnotKind.STEP, began?.takeIf { i == 0 }?.let { Words.sayDayOf(it, now) }, step) } +
-        leading(KnotKind.TIED, "说定了", settled) + leading(KnotKind.OPEN, "还等着", open)).toImmutableList()
+        leading(KnotKind.TIED, "已约定", settled) + leading(KnotKind.OPEN, "等待中", open)).toImmutableList()
 
 internal fun WeChatEvent.knots(now: Long): ImmutableList<Knot> {
     var last: String? = null
@@ -56,7 +56,7 @@ internal fun WeChatEvent.knots(now: Long): ImmutableList<Knot> {
         val lead = note.at?.let { Words.sayWhen(it, now) }
         told(note.text)?.let { Knot(KnotKind.STEP, lead.takeIf { it != last }, it) }?.also { last = lead }
     }
-    return (steps + leading(KnotKind.TIED, "说定了", decided) + leading(KnotKind.OPEN, "还等着", open)).toImmutableList()
+    return (steps + leading(KnotKind.TIED, "已约定", decided) + leading(KnotKind.OPEN, "等待中", open)).toImmutableList()
 }
 
 private val Lead = 82.dp

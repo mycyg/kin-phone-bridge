@@ -120,6 +120,6 @@ private fun ClearKey(onClear: () -> Unit) {
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         GlassIcon(GlassIcons.Mist, colors.ink, 17.dp)
-        BasicText("散雾", style = LivingGlassTheme.typography.label.copy(color = colors.ink), maxLines = 1)
+        BasicText("退出悄悄话", style = LivingGlassTheme.typography.label.copy(color = colors.ink), maxLines = 1)
     }
 }

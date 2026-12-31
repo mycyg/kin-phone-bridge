@@ -108,7 +108,7 @@ internal fun RoomPane(
             { seat.busy?.let { desk.halt(task, it) } },
         ) {
             talk.address(null)
-            desk.write(task.ref, "这件事先不用 ${seat.helper.name} 了。")
+            desk.write(task.ref, "请将 ${seat.helper.name} 移出本任务。")
         }
     }
     val card: @Composable (Asked) -> Unit = { one ->
@@ -117,7 +117,7 @@ internal fun RoomPane(
             one, task.seats.find { it.helper.ref == by?.ref }?.quota?.left, asks.size - 1,
             { verdict -> (one as? Asked.Nod)?.let { desk.answer(it.approval, verdict) } },
             { (one as? Asked.Nod)?.let { desk.answer(it.approval, Verdict.NO) }; talk.explain(by?.ref?.takeUnless { desk.needsNod(task, it) || !task.together }) },
-            { choice -> (one as? Asked.Word)?.question?.let { desk.reply(it, choice, it.asksFor?.takeIf { tier -> choice == "可以，${tier.word}吧" }) } },
+            { choice -> (one as? Asked.Word)?.question?.let { desk.reply(it, choice, it.asksFor?.takeIf { tier -> choice == "允许，${tier.word}" }) } },
             { turn = (turn + 1) % asks.size.coerceAtLeast(1) },
         )
     }
@@ -176,9 +176,9 @@ private fun RoomFoot(task: WorkTask, talk: RoomTalk, question: Question?, confli
     }
     val before = when {
         text.isBlank() -> null
-        voice.missingRecipient -> Before("原来的收件人不在了", "改发给 Kin") { talk.address(null) }
-        voice.needsNod -> Before("${voice.to.name} 动手前都先问你，发给它就是答应它做这一次", "答应，发给它") { send(nod = true) }
-        conflict != null -> Before("刚刚有变动，这句没发出去", "再发一次") { send(nod = false) }
+        voice.missingRecipient -> Before("原收件人已退出", "改发给 Kin") { talk.address(null) }
+        voice.needsNod -> Before("${voice.to.name} 需逐项审批，发送即批准本次操作", "批准并发送") { send(nod = true) }
+        conflict != null -> Before("任务已更新，消息未发送", "重新发送") { send(nod = false) }
         else -> null
     }
     Composer(
@@ -198,11 +198,11 @@ private class Addressed(private val task: WorkTask, private val talk: RoomTalk, 
     val to = answers?.by ?: chosen ?: alone ?: kinHelper
     val needsNod = answers == null && !talk.isWhy && chosen != null && desk.needsNod(task, chosen.ref)
     val hint = when {
-        talk.isWhy && !task.confidential -> "说说为什么不行"
-        answers != null -> if (choicesIn(answers.text).isEmpty() && answers.asksFor == null) Words.beside("回答", answers.by.name) else "或者用你自己的话说"
+        talk.isWhy && !task.confidential -> "输入拒绝原因"
+        answers != null -> if (choicesIn(answers.text).isEmpty() && answers.asksFor == null) Words.beside("回答", answers.by.name) else "输入其他回复"
         chosen != null -> Words.beside("对", chosen.name, "说")
         task.running -> "说说你的想法"
-        else -> "还想要点什么"
+        else -> "添加要求"
     }
 
     fun send(text: String, nod: Boolean): Boolean {
@@ -230,24 +230,24 @@ private fun Conversation(
     val feed = remember(task, talk, desk, menuOf) {
         FeedDeeds(
             onOpen, menuOf,
-            { busy -> if (busy.run == null) emptyList() else listOf(MenuItem("停下手上的事", GlassIcons.Pause, "别人接着做", isDanger = true) { desk.halt(task, busy) }) },
-            { echo -> listOf(MenuItem("改一改再说", GlassIcons.Pencil) { talk.address(echo.to?.ref); desk.write(task.ref, echo.text) }) },
+            { busy -> if (busy.run == null) emptyList() else listOf(MenuItem("停止执行", GlassIcons.Pause, isDanger = true) { desk.halt(task, busy) }) },
+            { echo -> listOf(MenuItem("重新编辑", GlassIcons.Pencil) { talk.address(echo.to?.ref); desk.write(task.ref, echo.text) }) },
             { batch -> desk.unseal(task, batch) }, { talk.explain(null) }, desk::older, deeds::refresh,
         )
     }
     Feed(
         // It comes as a whole: nothing that is known already stands there first and has to make room.
-        if (reading == Reading.COMING) emptyList() else parts, reading, talk, quotas, "连上就送过去".takeIf { link != LinkState.ONLINE }, isLoadingOlder, room?.hasOlder == true, feed, list, modifier,
+        if (reading == Reading.COMING) emptyList() else parts, reading, talk, quotas, "连接恢复后自动发送".takeIf { link != LinkState.ONLINE }, isLoadingOlder, room?.hasOlder == true, feed, list, modifier,
     )
 }
 
 /** What only the room can do, at the head of its menu. */
 private fun roomMenu(task: WorkTask, room: Room?, onOpen: (Corner) -> Unit): List<MenuItem> = if (task.confidential) emptyList() else buildList {
     add(MenuItem("结果", GlassIcons.File, task.files.size.takeIf { it > 0 }?.let { Words.howMany(it, "个文件") }) { onOpen(Corner.FILES) })
-    if (room?.checkpoints?.isNotEmpty() == true) add(MenuItem("走过的路", GlassIcons.Earlier) { onOpen(Corner.TRAIL) })
-    if (task.running || room?.goal != null) add(MenuItem("一直做到……", GlassIcons.Moment, room?.goal?.let(Words::goalSays)) { onOpen(Corner.GOAL) })
-    if (room?.recipes?.isNotEmpty() == true) add(MenuItem("存成做法", GlassIcons.Keep) { onOpen(Corner.RECIPES) })
-    if (task.rules.isNotEmpty()) add(MenuItem("放行过的命令", GlassIcons.Shield, Words.howMany(task.rules.size, "条")) { onOpen(Corner.RULES) })
+    if (room?.checkpoints?.isNotEmpty() == true) add(MenuItem("历史快照", GlassIcons.Earlier) { onOpen(Corner.TRAIL) })
+    if (task.running || room?.goal != null) add(MenuItem("目标模式", GlassIcons.Moment, room?.goal?.let(Words::goalSays)) { onOpen(Corner.GOAL) })
+    if (room?.recipes?.isNotEmpty() == true) add(MenuItem("保存为技能", GlassIcons.Keep) { onOpen(Corner.RECIPES) })
+    if (task.rules.isNotEmpty()) add(MenuItem("已放行规则", GlassIcons.Shield, Words.howMany(task.rules.size, "条")) { onOpen(Corner.RULES) })
 }
 
 /** What can be done with something that was said. */
@@ -260,13 +260,13 @@ private fun messageMenu(task: WorkTask, talk: RoomTalk, desk: RoomDesk, onOrigin
             val text = event.text.orEmpty()
             buildList {
                 val by = event.by
-                if (event.byYou) add(MenuItem("改一改再说", GlassIcons.Pencil) { talk.address(event.to?.ref); desk.write(task.ref, text) })
-                else if (by != null && !task.confidential && (by.isKin || task.together)) add(MenuItem(Words.beside("回", by.name), GlassIcons.Reply) { talk.address(by.ref.takeUnless { by.isKin }) })
+                if (event.byYou) add(MenuItem("重新编辑", GlassIcons.Pencil) { talk.address(event.to?.ref); desk.write(task.ref, text) })
+                else if (by != null && !task.confidential && (by.isKin || task.together)) add(MenuItem(Words.beside("回复", by.name), GlassIcons.Reply) { talk.address(by.ref.takeUnless { by.isKin }) })
                 if (text.isNotEmpty()) add(MenuItem("复制", GlassIcons.Copy) {
                     clipboard.setText(AnnotatedString(text))
-                    notices.show("复制好了")
+                    notices.show("已复制")
                 })
-                event.run?.takeIf { !event.byYou && !task.confidential }?.let { run -> add(MenuItem("看原话", GlassIcons.File, "当时写下的全部") { onOriginal(run) }) }
+                event.run?.takeIf { !event.byYou && !task.confidential }?.let { run -> add(MenuItem("查看原文", GlassIcons.File) { onOriginal(run) }) }
             }
         }
     }

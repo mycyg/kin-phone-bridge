@@ -184,7 +184,7 @@ internal fun AlmanacState.upcoming(approvals: List<StudioApprovalUi>, now: Long)
             if (at != null && at < now || row.fields["done"] == "true" || row.kind in setOf("done", "cancelled", "archived") || row.fields["archived"] == "true") null
             else NextUpItem(kind, row.id, Words.discreet(row.title.ifBlank { row.text }), at)
         } }.sortedBy { it.atMs ?: Long.MAX_VALUE }
-    return (approvals.map { NextUpItem("approval", it.taskId, if (it.tainted) "私密任务需要确认" else it.summary, null) } + upcoming).toImmutableList()
+    return (approvals.map { NextUpItem("approval", it.taskId, if (it.tainted) "私密任务等待审批" else it.summary, null) } + upcoming).toImmutableList()
 }
 
 internal fun JsonObject.parsePeople(old: List<PersonUi>): ImmutableList<PersonUi> {
@@ -788,8 +788,8 @@ internal fun JsonObject.parseElsewhere(zone: ZoneId): ImmutableList<ElsewhereTur
 private val tidyReasons = mapOf("expired" to TidyReason.EXPIRED, "exact_duplicate" to TidyReason.SAME, "near_duplicate" to TidyReason.ALIKE)
 internal fun JsonObject.sleepSummary(): String? {
     val run = obj("run").ifEmpty { this }
-    return listOfNotNull(run.int("examined")?.let { "上次看过 ${it} 条记忆" },
-        run.int("archived")?.let { "收起 ${it} 条" }, run.int("synthesized")?.let { "合成 ${it} 条" },
+    return listOfNotNull(run.int("examined")?.let { "上次检查 ${it} 条记忆" },
+        run.int("archived")?.let { "归档 ${it} 条" }, run.int("synthesized")?.let { "合并 ${it} 条" },
         run.human("summary")).joinToString("，").ifBlank { null }
 }
 
@@ -858,15 +858,15 @@ internal fun JsonObject.impressionSummary(details: List<JsonObject> = emptyList(
     val report = section("stats", "summary", "result")
     fun JsonObject.countOf(key: String) = int(key) ?: (get(key) as? JsonArray)?.size
     fun count(key: String) = (report.countOf(key) ?: details.sumOf { it.countOf(key) ?: 0 }).takeIf { it > 0 }
-    return listOfNotNull(count("updatedOwnerEdited")?.let { "你改过的印象里，更新了 ${it} 条" },
-        count("retiredOwnerEdited")?.let { "收起了 ${it} 条你改过的印象" },
-        count("rejectedUpserts")?.let { "有 ${it} 条没记下" }).joinToString("，").ifBlank { null }
+    return listOfNotNull(count("updatedOwnerEdited")?.let { "更新了 ${it} 条你编辑过的印象" },
+        count("retiredOwnerEdited")?.let { "归档了 ${it} 条你编辑过的印象" },
+        count("rejectedUpserts")?.let { "有 ${it} 条未保存" }).joinToString("，").ifBlank { null }
 }
 
 private fun JsonObject.impressionReason() = when (str("reason")) {
     "inferred-conflict" -> "这次听到的，和她之前的猜测不太一样"
-    "owner-edited-conflict" -> "这和你改过的内容不太一样，想先问问你"
-    "owner-edited-retire-suggested" -> "这条是你改过的，收起来之前想先问问你"
+    "owner-edited-conflict" -> "与手动编辑的内容不一致，请确认"
+    "owner-edited-retire-suggested" -> "此条目由你编辑，归档前需确认"
     "inferred-retire-suggested" -> "她觉得之前的猜测可能已经不合适了"
     else -> human("reason")?.takeUnless { it.matches(Regex("[a-z]+(?:[-_][a-z]+)+")) }
 }
@@ -926,7 +926,7 @@ internal fun JsonObject.parseContact(old: PeopleState, now: Long, zone: ZoneId):
 private val deliveryKinds = mapOf("reply" to DeliveryKind.REPLY, "contact" to DeliveryKind.CONTACT, "chime" to DeliveryKind.CHIME, "relay" to DeliveryKind.RELAY,
     "reminder" to DeliveryKind.REMINDER, "notice" to DeliveryKind.NOTICE)
 private val deliveryStates = mapOf("accepted" to DeliveryState.ARRIVED, "pending" to DeliveryState.WAITING, "unknown" to DeliveryState.UNSURE,
-    "needs-review" to DeliveryState.UNSURE, "failed" to DeliveryState.FAILED, "cancelled" to DeliveryState.CALLED_OFF, "withdrawn" to DeliveryState.TAKEN_BACK)
+    "needs-review" to DeliveryState.REVIEW, "failed" to DeliveryState.FAILED, "cancelled" to DeliveryState.CALLED_OFF, "withdrawn" to DeliveryState.TAKEN_BACK)
 private fun JsonObject.parseDelivery(zone: ZoneId): Delivery? {
     val parts = rows("sent").map { it.str("state") }
     val state = when {

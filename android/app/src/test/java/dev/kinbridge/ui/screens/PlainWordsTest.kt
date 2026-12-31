@@ -12,6 +12,6 @@ class PlainWordsTest {
     }
 
     @Test fun whatPeopleWriteIs() {
-        for (text in listOf("因为你昨晚睡得晚", "Codex 等你点头", "12月28日", "和/或")) assertTrue(text, text.isForPeople())
+        for (text in listOf("因为你昨晚睡得晚", "Codex 等待审批", "12月28日", "和/或")) assertTrue(text, text.isForPeople())
     }
 }

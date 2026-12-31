@@ -85,7 +85,7 @@ internal fun Question(text: String, yes: String, onYes: () -> Unit, onNo: () -> 
             Words(text, style = type.body, color = glassColors.ink2)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LivingGlassButton(yes, onYes, enabled = !isBusy)
-                LivingGlassButton("算了", onNo, style = GlassButtonStyle.BARE, enabled = !isBusy)
+                LivingGlassButton("取消", onNo, style = GlassButtonStyle.BARE, enabled = !isBusy)
             }
         }
     }

@@ -43,7 +43,7 @@ private val SurfaceMode.label: String
 internal fun GlassKinds(scene: SceneId, chosen: SurfaceMode, choose: (SurfaceMode) -> Unit) {
     val colors = glassColors
     val haptics = rememberLivingGlassHaptics()
-    Words("玻璃", style = lineName)
+    Words("玻璃材质", style = lineName)
     Row(Modifier.fillMaxWidth().padding(top = 12.dp).selectableGroup(), Arrangement.spacedBy(12.dp)) {
         for (mode in SurfaceMode.entries) {
             val light = animateFloatAsState(if (mode == chosen) 1f else 0f, movesBy(LivingMotion.Lens), label = "chosen")
@@ -85,7 +85,7 @@ private fun Sample(scene: SceneId, mode: SurfaceMode) {
 internal fun IconOnTheScreen(chosen: Season, choose: (Season) -> Unit) {
     val colors = glassColors
     val haptics = rememberLivingGlassHaptics()
-    Words("桌面上的图标", style = lineName)
+    Words("桌面图标", style = lineName)
     Row(Modifier.fillMaxWidth().padding(top = 10.dp).selectableGroup(), Arrangement.SpaceBetween) {
         for (season in Season.entries) {
             val light = animateFloatAsState(if (season == chosen) 1f else 0f, movesBy(LivingMotion.Lens), label = "chosen")

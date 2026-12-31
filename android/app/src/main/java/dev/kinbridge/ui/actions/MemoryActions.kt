@@ -84,7 +84,7 @@ class MemoryActions internal constructor(private val desk: Desk) {
         says = Words::nightTidied))
     fun bringBack(one: TidyItem, onRestored: () -> Unit = {}): Job? = one.back?.let { away ->
         desk.act(Deed("away/${away.raw}", MemoryRequests.bringBack(away), again,
-            says = { if (it.restoredMemory()) Words.broughtBack else "这条记忆没能拿回来，可能已经过了保留期" },
+            says = { if (it.restoredMemory()) Words.broughtBack else "恢复失败，记忆可能已过保留期" },
             done = { if (it.restoredMemory()) onRestored() },
             learn = { state, answer ->
                 if (!answer.restoredMemory()) state else memory(state) {

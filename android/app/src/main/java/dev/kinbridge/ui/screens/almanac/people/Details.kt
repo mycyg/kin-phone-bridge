@@ -108,11 +108,11 @@ internal fun Details(one: Someone, people: PeopleState, room: PeopleRoom, vm: Ki
 
     val isReady = isNamed && areNamesFine
     Column(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.spacedBy(12.dp)) {
-        val called = if (one.isGroup) "群名" else "名字"
+        val called = if (one.isGroup) "群聊名称" else "名称"
         Detail(NameField, called, one.name, called, changes, isReady, ::keep)
-        if (person != null) Detail(NamesField, "也叫", names, "用顿号隔开", changes, isReady, ::keep, trouble = if (areNamesFine) null else "最多八个，每个十六个字")
+        if (person != null) Detail(NamesField, "别名", names, "用顿号隔开", changes, isReady, ::keep, trouble = if (areNamesFine) null else "最多八个，每个十六个字")
         for ((key, app) in Apps) {
-            Detail(key, app, one.accounts.find { it.app == app }?.ref?.raw.orEmpty(), if (one.isGroup) "群的编号" else "账号", changes, isReady, ::keep)
+            Detail(key, app, one.accounts.find { it.app == app }?.ref?.raw.orEmpty(), if (one.isGroup) "群聊编号" else "账号", changes, isReady, ::keep)
         }
         if (person != null) Before(one, people, calls, changes, isReady, ::keep)
         Detail(RemarkField, "备注", remark.text, "只在这台手机上", changes, isReady, ::keep, lines = 4)
@@ -172,9 +172,9 @@ private fun KeepBar(isThere: Boolean, isReady: Boolean, onNever: () -> Unit, onK
         exit = fadeOut(tween(LivingMotion.LeaveMs)) + shrinkVertically(tween(210)),
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(6.dp, Alignment.End), Alignment.CenterVertically) {
-            Words("还没记下", Modifier.weight(1f), type.small, glassColors.ink3)
-            LivingGlassButton("算了", onNever, style = GlassButtonStyle.BARE)
-            LivingGlassButton("记下", onKeep, enabled = isReady)
+            Words("尚未记录", Modifier.weight(1f), type.small, glassColors.ink3)
+            LivingGlassButton("取消", onNever, style = GlassButtonStyle.BARE)
+            LivingGlassButton("保存", onKeep, enabled = isReady)
         }
     }
 }

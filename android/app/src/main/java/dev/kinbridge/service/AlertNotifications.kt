@@ -33,20 +33,20 @@ object AlertNotifications {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannels(
             listOf(
-                NotificationChannel(STUDIO, "工作室", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(PROACTIVE, "Kin 的消息", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(STUDIO, "任务审批", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(PROACTIVE, "主动消息", NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
     }
 
     /** What may stand on a locked screen: that something happened, not what. */
     internal fun says(alert: AlertItemDto): String {
-        val matter = if (alert.tainted) "有件私密的事" else "有件事"
+        val matter = if (alert.tainted) "有一项私密任务" else "有一项任务"
         return when (alert.kind) {
-            "approval" -> if (alert.tainted) "工作室有件私密的事等你点头" else matter + "等你点头"
-            "question" -> matter + "想问你"
-            "task_completed", "task_done" -> matter + "做完了"
-            "weather_warn" -> "天气有变，看一眼"
+            "approval" -> if (alert.tainted) "工作室有一项私密任务等待审批" else matter + "等待审批"
+            "question" -> matter + "等待回复"
+            "task_completed", "task_done" -> matter + "已完成"
+            "weather_warn" -> "收到天气预警"
             else -> "Kin 有话跟你说"
         }
     }

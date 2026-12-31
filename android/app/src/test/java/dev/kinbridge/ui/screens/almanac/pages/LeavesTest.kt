@@ -47,7 +47,7 @@ class LeavesTest {
 
     @Test fun asleepTheComputerStillShowsWhatIsThere() {
         val glimpse = KinUiState(shelf = ShelfState(glimpse = persistentListOf(Paper(Ref("a"), PageKind.DREAM, "玻璃温室", null, now), Paper(Ref("b"), PageKind.LETTER, null, null, now))))
-        assertEquals(listOf("玻璃温室", "信"), glimpse.leaves(null, now).map { it.title(now, zone) })
+        assertEquals(listOf("玻璃温室", "时光信"), glimpse.leaves(null, now).map { it.title(now, zone) })
         assertEquals(1, glimpse.leaves(PageKind.DREAM, now).size)
         assertTrue(glimpse.leaves(PageKind.DIARY, now).isEmpty())
         val later = Paper(Ref("c"), PageKind.LETTER, null, null, now + 5 * 86_400_000L)

@@ -68,7 +68,7 @@ class MemoryWordsTest {
         assertEquals(3, changes.size)
         assertEquals(listOf("出门遇雨带深绿色的伞"), changes.first().before)
         assertEquals("雨天出门总带那把深绿色的伞", changes.first().after)
-        assertEquals(listOf("过了时候", "重复了"), changes.drop(1).map { it.why })
+        assertEquals(listOf("已过期", "内容重复"), changes.drop(1).map { it.why })
         assertTrue(TidyUp(3, persistentListOf(), persistentListOf()).changes().isEmpty())
     }
 
@@ -77,10 +77,10 @@ class MemoryWordsTest {
         val knots = memory.threads.first().knots(now)
         assertEquals(KnotKind.STEP, knots.first().kind)
         assertEquals("昨天", knots.first().lead)
-        assertEquals(listOf("说定了", "还等着"), knots.mapNotNull { it.lead }.drop(1))
+        assertEquals(listOf("已约定", "等待中"), knots.mapNotNull { it.lead }.drop(1))
         assertNull(knots.filter { it.kind == KnotKind.STEP }.drop(1).firstOrNull()?.lead)
         val event = memory.wechat.first { it.notes.isNotEmpty() }
-        assertEquals(1, event.knots(now).count { it.lead == "说定了" })
+        assertEquals(1, event.knots(now).count { it.lead == "已约定" })
         for (state in WeChatState.entries) {
             val row = event.copy(state = state)
             assertEquals(state != WeChatState.AWAY, row.fits(null))

@@ -84,7 +84,7 @@ internal fun ColumnScope.StickerPage(sticker: Sticker, vm: KinViewModel) {
         if (said == sticker.name && tags == sticker.tags) return
         val before = sticker
         vm.shelf.changeSticker(sticker, said, tags)
-        notices.offer("改好了") { vm.shelf.changeSticker(before, before.name, before.tags) }
+        notices.offer("已保存") { vm.shelf.changeSticker(before, before.name, before.tags) }
     }
     Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 14.dp)) {
         if (sticker.moving) MovingPicture(sticker.picture, sticker.name, Modifier.size(210.dp).clip(RoundedCornerShape(32.dp)))
@@ -100,7 +100,7 @@ private fun Meaning(value: String, edit: (String) -> Unit, keep: () -> Unit, mod
     var isWriting by remember { mutableStateOf(false) }
     BasicTextField(
         value, { edit(it.replace('\n', ' ')) },
-        modifier.padding(horizontal = PaneSide).widthIn(min = 120.dp).semantics { contentDescription = "这张是什么意思" }
+        modifier.padding(horizontal = PaneSide).widthIn(min = 120.dp).semantics { contentDescription = "表情含义" }
             .onFocusChanged { if (isWriting && !it.isFocused) keep(); isWriting = it.isFocused },
         textStyle = type.title2.copy(fontSize = 25.sp, lineHeight = 34.sp, color = glassColors.ink, textAlign = TextAlign.Center), cursorBrush = SolidColor(glassColors.lum),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() },
@@ -110,7 +110,7 @@ private fun Meaning(value: String, edit: (String) -> Unit, keep: () -> Unit, mod
 /** What a sticker is found by. Each can be taken off; what is written after them is added. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Tags(tags: List<String>, change: (List<String>) -> Unit, modifier: Modifier = Modifier, more: String = "再加一个", first: String = "加个标签，好找") {
+internal fun Tags(tags: List<String>, change: (List<String>) -> Unit, modifier: Modifier = Modifier, more: String = "添加标签", first: String = "标签") {
     var writing by remember { mutableStateOf("") }
     fun add() {
         val new = wordsIn(writing)
@@ -128,7 +128,7 @@ internal fun Tag(word: String, takeOff: () -> Unit) {
     val colors = glassColors
     Box(Modifier.heightIn(min = 48.dp), Alignment.Center) {
         Row(
-            Modifier.glassKey(colors, 20.dp).glassClickable(20.dp, onClick = takeOff).semantics { contentDescription = "去掉「$word」" }
+            Modifier.glassKey(colors, 20.dp).glassClickable(20.dp, onClick = takeOff).semantics { contentDescription = "删除标签「$word」" }
                 .heightIn(min = 40.dp).padding(start = 15.dp, end = 11.dp),
             Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
         ) {
@@ -193,12 +193,12 @@ internal fun NewSticker(picked: PickedPicture, vm: KinViewModel, from: Unfold?, 
             isBusy = false
         }
     }
-    GlassSheet("新的表情", close, from = from) {
+    GlassSheet("添加表情", close, from = from) {
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
-            picture?.let { Image(it, "新的表情", Modifier.size(180.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Fit) }
-            Field(meaning, "这张是什么意思") { meaning = it }
+            picture?.let { Image(it, "添加表情", Modifier.size(180.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Fit) }
+            Field(meaning, "表情含义") { meaning = it }
             Tags(tags, { tags = it })
-            LivingGlassButton("收进来", ::keep, style = GlassButtonStyle.SOLID, enabled = meaning.isNotBlank() && !isBusy)
+            LivingGlassButton("保存表情", ::keep, style = GlassButtonStyle.SOLID, enabled = meaning.isNotBlank() && !isBusy)
         }
     }
 }

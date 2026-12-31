@@ -72,7 +72,7 @@ internal fun YouPane(you: OwnerReading?, isCorrecting: Boolean, deeds: YouDeeds,
         waves.forEach { wave -> key(wave.name) { Correction(wave, deeds) } }
     }
     Hair()
-    Toggle("今天别猜我", you.resting, deeds.notToday)
+    Toggle("今天暂停状态推测", you.resting, deeds.notToday)
     deeds.openWatch?.let { LivingGlassButton("陪伴设备", it, icon = GlassIcons.Heart) }
 }
 
@@ -101,8 +101,8 @@ private fun Correction(wave: Wave, deeds: YouDeeds) {
         }
         AnimatedVisibility(said != null) {
             Row(Modifier.fillMaxWidth().padding(start = 44.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Field(note, "想补一句也行", Modifier.weight(1f)) { note = it.take(300) }
-                if (note.isNotBlank() && said != null) LivingGlassButton("记下", {
+                Field(note, "补充说明（可选）", Modifier.weight(1f)) { note = it.take(300) }
+                if (note.isNotBlank() && said != null) LivingGlassButton("保存", {
                     deeds.correct(wave.name, said, note.trim())
                     note = ""
                 })

@@ -65,9 +65,9 @@ internal fun SettingsScreen(state: KinUiState, vm: KinViewModel) {
 
 /** What Kin is doing on this phone at this minute; nothing is said of what is not going on. */
 private fun runningNow(state: KinUiState, isCompanionOn: Boolean): List<String> = listOfNotNull(
-    "正在录你说的话。".takeIf { state.dialogue.voiceRecording },
-    "正在替你看着工作室。".takeIf { state.studio.watchServiceActive },
-    "陪伴设备开着。".takeIf { state.settings.companionFeatureEnabled && isCompanionOn },
+    "正在录音".takeIf { state.dialogue.voiceRecording },
+    "工作室任务提醒已开启".takeIf { state.studio.watchServiceActive },
+    "陪伴设备运行中".takeIf { state.settings.companionFeatureEnabled && isCompanionOn },
 )
 
 /** How everything stands, for the end of each line of the list. What is not known is not said. */
@@ -83,16 +83,16 @@ private fun rememberStandings(state: KinUiState, isSetUp: Boolean, now: Long, is
         val missing = given?.let { missingLeaves(s, it).size } ?: 0
         val links = house.takeIf { it.wechat != null || it.feishu != null }?.let(Words::channelsSay)
         persistentMapOf(
-            HousePage.HERSELF to Standing(if (traits > 0) Words.howMany(traits, "条性子") else null),
+            HousePage.HERSELF to Standing(if (traits > 0) Words.howMany(traits, "项性格特质") else null),
             HousePage.RHYTHM to Standing(house.pace?.word),
             HousePage.PLACE to Standing(s.sceneId.labelZh) { PlaceBead(s.sceneId, 28.dp) },
             HousePage.COLOUR to Standing(saysColour(s.colourConfig)) { Drop(colors.lum, colors.depth, 28.dp) },
             HousePage.CHATS to Standing(links),
             HousePage.RELAY to Standing(saysLink(link, isSetUp)),
             HousePage.HEALTH to Standing(house.health?.let { Words.healthSays(it, now) }),
-            HousePage.PHONE to Standing(if (given == null) null else if (missing == 0) "都好" else "还差${Words.howMany(missing, "样")}"),
+            HousePage.PHONE to Standing(if (given == null) null else if (missing == 0) "各项权限已就绪" else "缺少 $missing 项必要权限"),
             HousePage.PRIVACY to Standing(saysHowOften(s)),
-            HousePage.COMPANION to Standing(if (isCompanionOn) "开着" else null),
+            HousePage.COMPANION to Standing(if (isCompanionOn) "已启用" else null),
         )
     }
 }
