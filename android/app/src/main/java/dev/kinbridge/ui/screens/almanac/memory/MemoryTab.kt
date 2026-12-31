@@ -180,7 +180,7 @@ private fun Kept(
     val shown = if (isLooking) last.second else found
     val query = if (isLooking) last.first else asked
     val excuse = link.excuse("重新搜索")
-    val lately = remember(found, asked) { if (asked.isEmpty()) found.filterNot { it.quiet }.sortedByDescending { it.at ?: 0L }.take(Lately).toImmutableList() else persistentListOf() }
+    val lately = remember(found, asked) { if (asked.isEmpty()) found.filterNot { it.quiet }.take(Lately).toImmutableList() else persistentListOf() }
     when {
         asked.isEmpty() || (isLooking && shown.isEmpty() && flight.word != null) -> Column {
             if (topics.isNotEmpty()) Topics(topics, now, flight.word?.text, pick)

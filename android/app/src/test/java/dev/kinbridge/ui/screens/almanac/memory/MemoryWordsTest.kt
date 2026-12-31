@@ -2,6 +2,10 @@ package dev.kinbridge.ui.screens.almanac.memory
 
 import dev.kinbridge.ui.Fixtures
 import dev.kinbridge.ui.Fixtures.now
+import dev.kinbridge.ui.parseTopics
+import java.time.ZoneOffset
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import dev.kinbridge.ui.Ref
 import dev.kinbridge.ui.WeChatState
 import dev.kinbridge.ui.TidyItem
@@ -17,6 +21,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MemoryWordsTest {
+    @Test fun recentPillsKeepLongTitlesAndSkipAttachments() {
+        val rows = Json.parseToJsonElement("""{"topics":[{"title":"[图片]"},{"title":"[文件] /tmp/sample"},
+            {"title":"旧话题","count":99},{"title":"温室里的植物在雨季怎样补光","count":1}]}""").jsonObject.parseTopics(ZoneOffset.UTC)
+        assertEquals(2, rows.size)
+        val words = recentTopics(listOf(rows.first().copy(at = now - 1), rows.last().copy(at = now)), now)
+        assertEquals(listOf("温室里的植物在雨季怎样补光", "旧话题"), words.map { it.topic.title })
+    }
+
     private fun lit(text: String, query: String) = litRanges(text, query).map { text.substring(it) }
 
     @Test fun theLightLiesUnderWhatWasLookedFor() {

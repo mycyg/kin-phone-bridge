@@ -1,3 +1,8 @@
+## 0.4.2
+
+- Keep the server’s recent memory order and hide attachment and local path titles.
+- Show eight recent topics in single-line glass pills. Expand the list for more topics or tap a phrase to search.
+
 ## 0.4.1
 
 - Load memory sections on demand, page through events and render the sleep preview in small batches.
