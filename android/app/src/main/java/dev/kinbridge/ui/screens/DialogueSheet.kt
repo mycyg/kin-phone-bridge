@@ -338,8 +338,8 @@ private fun Conversation(
     val isTight = talk.detent == DialogueDetent.FULL || density.fontScale > 1.1f
     val says = when {
         !talk.shutterActive -> Words.chatSays(talk.sending && isReached, state.connectivity)
-        isTight -> "说完就散"
-        else -> "悄悄话，说完就散"
+        isTight -> null
+        else -> "悄悄话"
     }
     val corner = RoundedCornerShape(32.dp)
     TalkPane(
