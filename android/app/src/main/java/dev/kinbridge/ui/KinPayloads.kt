@@ -270,20 +270,26 @@ internal fun JsonObject.parseProvenance(seq: Long): ProvenanceUi {
 
 internal fun JsonObject.parseWeatherConfig(old: WeatherSettingsUi): WeatherSettingsUi {
     val c = section("config", "weather").section("qweather")
-    return WeatherSettingsUi(c.str("provider").orEmpty(), c.str("apiHost", "host").orEmpty(), c.str("authMode").orEmpty(),
+    val mode = c.str("authMode").orEmpty()
+    val apiKey = mode.equals("apikey", true)
+    return WeatherSettingsUi(c.str("provider").orEmpty(), c.str("apiHost", "host").orEmpty(), mode,
         c.str("kid").orEmpty(), c.str("sub").orEmpty(), iss = c.str("iss").orEmpty(),
-        hasSecret = c.flag("hasSecret") || c.flag("hasApiKey") || c.flag("hasPrivateKey"), testResult = old.testResult)
+        hasPrivateKey = c.flag("hasPrivateKey") || (!apiKey && c.flag("hasSecret")),
+        hasApiKey = c.flag("hasApiKey") || (apiKey && c.flag("hasSecret")),
+        keySource = c.str("keySource"), testResult = old.testResult)
 }
 
-internal fun WeatherSettingsUi.weatherBody(secret: String) = buildJsonObject {
+internal fun WeatherSettingsUi.weatherBody(secret: String, kept: WeatherSettingsUi? = null) = buildJsonObject {
     put("provider", provider)
+    // Selecting a provider alone must not overwrite or validate hidden credentials.
+    if (provider == "open-meteo" || (kept != null && secret.isBlank() && this@weatherBody == kept.copy(provider = provider))) return@buildJsonObject
     putJsonObject("qweather") {
         put("apiHost", apiHost.trim())
         put("authMode", authMode)
         if (authMode == "jwt") {
-            if (kid.isNotBlank()) put("kid", kid.trim())
-            if (sub.isNotBlank()) put("sub", sub.trim())
-            if (iss.isNotBlank()) put("iss", iss.trim())
+            if (kid.isNotBlank() || !kept?.kid.isNullOrBlank()) put("kid", kid.trim())
+            if (sub.isNotBlank() || !kept?.sub.isNullOrBlank()) put("sub", sub.trim())
+            if (iss.isNotBlank() || !kept?.iss.isNullOrBlank()) put("iss", iss.trim())
             if (secret.isNotBlank()) put("privateKeyPem", secret.trim())
         } else if (secret.isNotBlank()) put("apiKey", secret.trim())
     }

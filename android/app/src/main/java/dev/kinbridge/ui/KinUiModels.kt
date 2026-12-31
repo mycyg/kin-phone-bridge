@@ -227,8 +227,11 @@ typealias Entries = ImmutableList<EntryUi>
 }
 @Immutable data class WeatherSettingsUi(
     val provider: String = "", val apiHost: String = "", val authMode: String = "",
-    val kid: String = "", val sub: String = "", val iss: String = "", val hasSecret: Boolean = false, val testResult: String? = null,
-)
+    val kid: String = "", val sub: String = "", val iss: String = "",
+    val hasPrivateKey: Boolean = false, val hasApiKey: Boolean = false, val keySource: String? = null, val testResult: String? = null,
+) {
+    val hasSecret get() = if (authMode.equals("apikey", true)) hasApiKey else hasPrivateKey
+}
 @Immutable data class SettingsState(
     val baseUrl: String = "", val phoneToken: String = "", val tlsPin: String = "", val testResult: String? = null,
     val sceneId: SceneId = SceneId.SUMMER_1, val surfaceMode: SurfaceMode = SurfaceMode.CLEAR,

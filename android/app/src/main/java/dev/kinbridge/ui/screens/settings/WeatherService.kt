@@ -33,39 +33,47 @@ internal fun WeatherService(kept: WeatherSettingsUi, vm: KinViewModel) {
     var kid by remember(kept.kid) { mutableStateOf(kept.kid) }
     var sub by remember(kept.sub) { mutableStateOf(kept.sub) }
     var iss by remember(kept.iss) { mutableStateOf(kept.iss) }
-    var secret by remember { mutableStateOf("") }
-    val typed = WeatherSettingsUi(providers[provider], host, if (isSigned) "jwt" else "apikey", kid, sub, iss)
-    val isChanged = secret.isNotEmpty() || providers.indexOf(kept.provider).coerceAtLeast(0) != provider ||
-        listOf(host, kid, sub, iss) != listOf(kept.apiHost, kept.kid, kept.sub, kept.iss) || isSigned == kept.authMode.equals("apikey", true)
+    var secret by remember(host, isSigned) { mutableStateOf("") }
+    val typed = kept.copy(provider = providers[provider], apiHost = host, authMode = if (isSigned) "jwt" else "apikey",
+        kid = kid, sub = sub, iss = iss)
+    val credentialsChanged = provider != 2 && (secret.isNotEmpty() || typed != kept.copy(provider = typed.provider))
+    val isChanged = credentialsChanged || providers.indexOf(kept.provider).coerceAtLeast(0) != provider
 
     Fold("天气数据源", value = providerNames[provider]) {
         LivingGlassSegmented(providerNames, provider, { provider = it })
         if (provider != 2) Column(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
+            val newHost = host.trim() != kept.apiHost
             val status = when {
-                kept.hasSecret && host.trim() != kept.apiHost -> "更换 API Host 后需重新填写凭据"
-                kept.hasSecret && isSigned == kept.authMode.equals("jwt", true) -> "已配置"
-                else -> "未配置"
+                newHost && (kept.hasPrivateKey || kept.hasApiKey) -> "更换 API Host 后需重新填写凭据"
+                newHost || !typed.hasSecret -> "未配置"
+                typed.authMode != kept.authMode -> "已配置"
+                kept.keySource == "keychain" -> "已存入钥匙串"
+                kept.keySource == "env" -> "来自环境变量"
+                else -> "已配置"
             }
             LineWords("和风天气凭据", status)
             NamedField("API Host", host, { host = it }, keys = KeyboardType.Uri)
             GroupName("认证方式")
             LivingGlassSegmented(listOf("JWT 密钥对", "API Key"), if (isSigned) 0 else 1, {
                 isSigned = it == 0
-                secret = ""
             })
             if (isSigned) {
                 NamedField("开发者 ID", iss, { iss = it }, hint = "可选", keys = KeyboardType.Ascii)
                 NamedField("凭据 ID", kid, { kid = it }, keys = KeyboardType.Ascii)
                 NamedField("项目 ID", sub, { sub = it }, keys = KeyboardType.Ascii)
             }
-            NamedField(if (isSigned) "Ed25519 私钥" else "API Key", secret, { secret = it }, secret = true, multi = isSigned)
+            NamedField(if (isSigned) "Ed25519 私钥" else "API Key", secret, { secret = it }, secret = true, multi = isSigned,
+                hint = if (!newHost && typed.hasSecret) "留空保持不变" else "粘贴凭据")
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            LivingGlassButton("保存", {
+            LivingGlassButton(if (credentialsChanged) "保存凭据" else "保存", {
                 val submitted = secret
-                vm.saveWeather(typed.weatherBody(submitted)) { if (secret == submitted) secret = "" }
+                vm.saveWeather(typed.weatherBody(submitted, kept)) { if (secret == submitted) secret = "" }
             }, enabled = isChanged)
-            LivingGlassButton("测试连接", { vm.testWeather(typed.weatherBody(secret)) }, style = GlassButtonStyle.BARE)
+            LivingGlassButton("测试连接", {
+                val probe = if (credentialsChanged) typed.copy(provider = "qweather") else typed
+                vm.testWeather(probe.weatherBody(secret, kept))
+            }, style = GlassButtonStyle.BARE)
             kept.testResult?.takeIf(String::isNotBlank)?.let { Words(it, Modifier.weight(1f), lineNote) }
         }
     }

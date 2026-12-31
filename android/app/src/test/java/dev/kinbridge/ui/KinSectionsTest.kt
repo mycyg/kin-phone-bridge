@@ -6,6 +6,7 @@ import dev.kinbridge.ui.actions.TalkRequests
 import dev.kinbridge.ui.actions.StudioRequests
 import dev.kinbridge.ui.glass.sheetInsets
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -96,6 +97,17 @@ class KinSectionsTest {
         assertTrue(payload("""{"config":{"qweather":{"hasSecret":true}}}""").parseWeatherConfig(old).hasSecret)
         for (provider in listOf("auto", "open-meteo"))
             assertEquals(provider, old.copy(provider = provider, authMode = "jwt").weatherBody("").str("provider"))
+    }
+
+    @Test fun weatherKeysAreSpecificToTheSelectedModeAndProvider() {
+        val kept = payload("""{"provider":"auto","qweather":{"authMode":"jwt","apiHost":"weather.example","iss":"old",
+            "hasApiKey":true,"hasPrivateKey":false,"keySource":"none"}}""").parseWeatherConfig(WeatherSettingsUi())
+        assertFalse(kept.hasSecret)
+        assertTrue(kept.copy(authMode = "apikey").hasSecret)
+        assertEquals(setOf("provider"), kept.copy(provider = "open-meteo").weatherBody("draft", kept).keys)
+        assertEquals(setOf("provider"), kept.copy(provider = "qweather").weatherBody("", kept).keys)
+        val cleared = kept.copy(iss = "").weatherBody("", kept).obj("qweather")
+        assertEquals("", cleared.getValue("iss").jsonPrimitive.content)
     }
 
     @Test fun whisperIncludesOnlyRecentPriorWireTurns() {
