@@ -30,7 +30,7 @@ internal fun OpenPane(page: Page, panes: Panes, held: Held, astronomy: Astronomy
                 MoodPane(page.her, page.moods, page.days.stories[page.today], hourOf(page.now, page.zone), isHerWords)
             }
         }
-        Pane.YOU -> Sheet(Card.YOU.title, panes::close, from = from) { YouPane(page.her.you, shown.isCorrecting, you, page.now) }
+        Pane.YOU -> Sheet(Card.YOU.title, panes::close, from = from) { YouPane(page.her.you, shown.isCorrecting, you, page.now, page.her.moodDetails) }
         Pane.SKY -> Sheet(skyTitle(page.her.sky, page.now, page.zone), panes::close, from = from) {
             SkyPane(page.her.sky, held, LocalPlaceNow.current.scene, astronomy, page.now, page.zone, deeds.release)
         }

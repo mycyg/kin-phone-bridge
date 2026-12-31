@@ -144,6 +144,9 @@ internal fun PagesTab(state: KinUiState, vm: KinViewModel) {
                     Shelf(row, now, places, ways, ::open, Modifier.animateItem().arrives(i + 2))
                 }
             }
+            if ((kind == null || kind == PageKind.DIARY) && state.shelf.diaryCursor != null) item("olderDiary") {
+                LivingGlassButton("加载更早", vm::loadOlderDiary)
+            }
             if (shown.isEmpty()) item("nothing", "nothing") {
                 if (wanted.isNotBlank()) Empty("没有这样的表情。") else NothingHere(kind, state.connectivity.linkState, { open(Opened.Writing, WriteKey) }, pick)
             }

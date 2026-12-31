@@ -48,7 +48,7 @@ internal object TalkRequests {
             before.takeLast(20).forEach { turn ->
                 addJsonObject {
                     put("role", turn.role)
-                    put("text", turn.wire)
+                    put("text", turn.wire.take(4000).dropLastWhile { it.isHighSurrogate() })
                 }
             }
         }

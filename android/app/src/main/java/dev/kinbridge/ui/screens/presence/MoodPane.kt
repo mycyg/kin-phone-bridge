@@ -87,6 +87,7 @@ internal fun List<MoodGroup>.withDrives(intimacy: Int?, energy: Int?, boredom: I
 @Composable
 internal fun MoodPane(state: NowState, groups: List<MoodGroup>, story: DayStory?, hour: Float, isHerWords: Boolean) {
     state.about(isHerWords)?.takeIf { it.length > LongestTitle }?.let { Words(it, style = type.voiceL) }
+    MoodDetails(state.moodDetails)
     state.undertone?.let { Words(it, style = type.voiceM) }
     if (isHerWords) state.moodSentence?.let { Hint(it) }
     val points = remember(story, hour) { story?.upsAndDowns(hour).orEmpty() }

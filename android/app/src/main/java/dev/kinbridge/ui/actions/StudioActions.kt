@@ -63,10 +63,16 @@ class StudioActions internal constructor(private val desk: StudioDesk) {
         return act(task, StudioRequests.answer(live, task.generation, allow, forTask)) { it.answered(one.ref) }
     }
     /** [onDone] runs once the answer has arrived. */
-    fun reply(one: Question, text: String, onDone: () -> Unit = {}): Job? {
+    fun reply(one: Question, text: String, tier: Tier? = null, onDone: () -> Unit = {}): Job? {
         val task = desk.state.work.tasks.find { it.ref == one.task } ?: return null.also { desk.outdated() }
         val said = text.trim().ifEmpty { null } ?: return null
-        val ask = { request: String -> StudioRequests.reply(one, task.generation, said, request) }
+        val version = task.configVersion ?: desk.state.work.crew?.version
+        val seat = tier?.let {
+            val target = task.seats.find { !it.leads && it.helper.ref == one.by.ref }
+            if (version == null || target == null || !task.running || task.confidential) return null.also { desk.outdated() }
+            target to it
+        }
+        val ask = { request: String -> StudioRequests.reply(one, task.generation, said, request, seat, version) }
         return act(task, numbered(ask), doing = Words.Doing.SEND, onDone = { arrived(ask); onDone() }) { known ->
             known.copy(questions = known.questions.filterNot { it.ref == one.ref }.toImmutableList())
         }

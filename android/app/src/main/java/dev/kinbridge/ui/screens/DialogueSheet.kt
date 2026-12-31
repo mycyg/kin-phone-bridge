@@ -142,11 +142,7 @@ private fun rememberStage(vm: KinViewModel, list: LazyListState): Stage {
         // Below the whole screen there is no room for a keyboard.
         if (at != DialogueDetent.FULL) focus.clearFocus()
         vm.setDetent(at)
-        if (at == DialogueDetent.PEEK) {
-            doing.putOut()
-            // What was whispered does not wait behind a closed pane.
-            if (vm.state.value.dialogue.shutterActive) vm.closeShutter()
-        }
+        if (at == DialogueDetent.PEEK) doing.putOut()
     }
     SideEffect {
         reach.isReduced = isReduced
@@ -295,7 +291,6 @@ private fun GoesBack(talk: DialogueState, vm: KinViewModel, stage: Stage) {
             throw stays
         }
     }
-    BackHandler(talk.shutterActive) { vm.closeShutter() }
     BackHandler(stage.ear.hearing == Hearing.LISTENS) { stage.ear.drop() }
 }
 

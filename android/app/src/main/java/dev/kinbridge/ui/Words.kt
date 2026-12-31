@@ -1109,7 +1109,7 @@ object Words {
         refresh.done -> if (name == null) "理好了" else beside(name, "的理好了")
         refresh.message != null -> "都是最新的"
         else -> null
-    }
+    }?.let { line -> if (refresh.running || refresh.summary == null) line else "$line。${refresh.summary}" }
 
     // After something was done, some of them beside 撤销.
 

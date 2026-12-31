@@ -45,7 +45,8 @@ internal interface Voice {
     fun deleteVoicePending(id: String)
     fun sendMessage(text: String)
     fun abortChat()
-    fun speak(text: String): Job
+    suspend fun synthesize(text: String): FilePreviewUi?
+    fun play(audio: FilePreviewUi)
     fun clearSpeech()
 }
 
@@ -64,7 +65,8 @@ internal fun voiceOf(vm: KinViewModel) = object : Voice {
     override fun deleteVoicePending(id: String) = Unit.also { vm.deleteVoicePending(id) }
     override fun sendMessage(text: String) = vm.sendMessage(text)
     override fun abortChat() = vm.abortChat()
-    override fun speak(text: String): Job = vm.speak(text)
+    override suspend fun synthesize(text: String) = vm.synthesize(text)
+    override fun play(audio: FilePreviewUi) = vm.playSpeech(audio)
     override fun clearSpeech() = vm.clearSpeech()
 }
 
@@ -220,13 +222,17 @@ internal class Ear(private val vm: Voice, private val scope: CoroutineScope, pri
         val queue = Channel<String>(Channel.UNLIMITED)
         val sentences = Sentences()
         val player = launch {
-            for (line in queue) {
+            fun next() = async {
+                val line = queue.receiveCatching().getOrNull() ?: return@async null
                 phase = Aloud.SPEAKS
-                val request = vm.speak(line)
-                try {
-                    request.join()
-                    until(600_000) { it.speech == null }
-                } finally { request.cancel() }
+                vm.synthesize(line)
+            }
+            var pending = next()
+            while (true) {
+                val audio = pending.await() ?: break
+                vm.play(audio)
+                pending = next()
+                until(600_000) { it.speech == null }
             }
         }
         val reader = launch {
@@ -302,6 +308,7 @@ internal class Ear(private val vm: Voice, private val scope: CoroutineScope, pri
     fun end() {
         val before = work
         phase = null
+        before?.cancel()
         vm.clearSpeech()
         work = scope.launch {
             before?.cancelAndJoin()
@@ -314,6 +321,7 @@ internal class Ear(private val vm: Voice, private val scope: CoroutineScope, pri
     fun isOver() {
         if (!isBusy) return
         work?.cancel()
+        vm.clearSpeech()
         hearing = null
         phase = null
     }

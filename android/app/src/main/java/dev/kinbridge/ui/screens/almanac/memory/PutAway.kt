@@ -29,25 +29,21 @@ internal object PutAwayShelf {
         items = items + old.filter { one -> items.none { it.item.back == one.item.back } }.sortedByDescending { it.at }
     }
 
-    fun restoreList(rows: List<TidyItem>) {
-        items = rows.map { PutAway(it, System.currentTimeMillis()) }
+    fun restoreList(context: Context, rows: List<TidyItem>) {
+        isRead = true
+        items = rows.map { PutAway(it, it.archivedAt ?: 0L) }
+        kept(context).edit().clear().apply { items.forEach { putLong(it.item.back!!.raw, it.at) } }.apply()
     }
 
     fun put(context: Context, away: List<TidyItem>, now: Long) {
-        val new = away.filter { it.back != null && items.none { old -> old.item.back == it.back } }.map { PutAway(it, now) }
+        val new = away.filter { it.back != null && items.none { old -> old.item.back == it.back } }.map { PutAway(it, it.archivedAt ?: now) }
         if (new.isEmpty()) return
         items = new + items
         kept(context).edit().apply { new.forEach { putLong(it.item.back!!.raw, it.at) } }.apply()
     }
 
-    fun take(context: Context, away: List<PutAway>) {
-        items = items - away.toSet()
-        kept(context).edit().apply { away.forEach { remove(it.item.back!!.raw) } }.apply()
-    }
-
-    /** It could not be brought back after all. */
-    fun back(context: Context, away: List<PutAway>) {
-        items = (away + items).sortedByDescending { it.at }
-        kept(context).edit().apply { away.forEach { putLong(it.item.back!!.raw, it.at) } }.apply()
+    fun take(context: Context, item: PutAway) {
+        items = items.filterNot { it.item.back == item.item.back }
+        kept(context).edit().remove(item.item.back!!.raw).apply()
     }
 }

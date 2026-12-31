@@ -157,7 +157,7 @@ internal fun KinUiState.leaves(kind: PageKind?, now: Long): ImmutableList<Leaf> 
         shelf.letters.mapTo(this, Leaf::Posted)
         shelf.dreams.mapTo(this, Leaf::Dreamt)
         shelf.notes.mapTo(this, Leaf::Noted)
-        shelf.traits.maxByOrNull { it.at ?: 0L }?.let { add(Leaf.Herself(it)) }
+        shelf.traits.filterNot { it.retired }.maxByOrNull { it.at ?: 0L }?.let { add(Leaf.Herself(it)) }
     }.sortedByDescending { it.at ?: Long.MIN_VALUE }
     return when (kind) {
         null -> {
@@ -166,7 +166,7 @@ internal fun KinUiState.leaves(kind: PageKind?, now: Long): ImmutableList<Leaf> 
             (dated.take(place) + sheet + dated.drop(place)).ifEmpty { shelf.glimpse.mapNotNull { it.glimpsed(now) } }
         }
         PageKind.STICKER -> shelf.stickers.map(Leaf::OneSticker)
-        PageKind.TRAIT -> shelf.traits.map(Leaf::OfHer) + shelf.hunches.map(Leaf::Guessed)
+        PageKind.TRAIT -> shelf.traits.filterNot { it.retired }.map(Leaf::OfHer) + shelf.hunches.map(Leaf::Guessed)
         else -> dated.filter { it.kind == kind }.ifEmpty { shelf.glimpse.filter { it.kind == kind }.mapNotNull { it.glimpsed(now) } }
     }.toImmutableList()
 }

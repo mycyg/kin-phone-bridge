@@ -17,6 +17,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PeopleTest {
+    @Test fun suggestedChangesExplainTheConflictInChinese() {
+        val data = dev.kinbridge.ui.payload("""{"personId":"p","items":[
+            {"text":"喜欢茶","pendingSuggestion":{"reason":"owner-edited-conflict","text":"喜欢咖啡"}},
+            {"text":"常散步","pendingSuggestion":{"reason":"inferred-conflict","text":"常跑步"}},
+            {"text":"在学琴","pendingSuggestion":{"reason":"owner-edited-retire-suggested","action":"retire"}}
+        ],"updatedOwnerEdited":2,"retiredOwnerEdited":1,"rejectedUpserts":[{}]}""")
+        val card = KinUiState().withSection("impressions", data, 0).people.impressions.getValue("p")
+        assertTrue(card.items[0].change!!.because!!.contains("你改过"))
+        assertTrue(card.items[1].change!!.because!!.contains("猜测"))
+        assertTrue(card.items[2].change!!.because!!.contains("收起来"))
+        assertEquals("你改过的印象里，更新了 2 条，收起了 1 条你改过的印象，有 1 条没记下", card.summary)
+    }
+
     private val people = listOf("people", "contact", "impressions").fold(KinUiState()) { state, route ->
         val reading = Fixtures.asked.first { it.route == route }
         state.withSection(reading.route, reading.data(), Fixtures.now, reading.query, Fixtures.zone)

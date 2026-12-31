@@ -76,7 +76,7 @@ private fun rememberStandings(state: KinUiState, isSetUp: Boolean, now: Long, is
     val s = state.settings
     val house = state.house
     val link = state.connectivity.linkState
-    val traits = state.shelf.traits.size
+    val traits = state.shelf.traits.count { !it.retired }
     val colors = glassColors
     return remember(s, house, link, traits, isSetUp, now, isCompanionOn, colors) {
         val given = s.permissions

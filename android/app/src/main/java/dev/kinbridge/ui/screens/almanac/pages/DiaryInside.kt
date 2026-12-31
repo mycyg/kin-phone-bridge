@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,7 @@ internal fun Modifier.marginOfTheDiary(): Modifier {
 @Composable
 internal fun DiaryPageInside(leaf: Leaf.FromDiary, takesReplies: Boolean, now: Long, vm: KinViewModel, openSettings: () -> Unit) {
     val page = leaf.page
+    val state by vm.state.collectAsState()
     var sending by remember(page.ref) { mutableStateOf<String?>(null) }
     val mine = sending?.takeIf { said -> page.replies.none { it.text == said } }
     LaunchedEffect(page.replies.size) { if (sending != null) { delay(1_000); sending = null } }
@@ -77,6 +79,8 @@ internal fun DiaryPageInside(leaf: Leaf.FromDiary, takesReplies: Boolean, now: L
                 LivingGlassButton("留下", ::leave, enabled = begun.isNotBlank() && mine == null)
             }
         } else LivingGlassButton("想在下面写一句，去设置里打开", openSettings, Modifier.padding(top = 8.dp), GlassButtonStyle.BARE)
+        if (state.shelf.diaryCursor != null && state.shelf.diary.lastOrNull()?.ref == page.ref)
+            LivingGlassButton("加载更早", vm::loadOlderDiary, style = GlassButtonStyle.BARE)
     }
 }
 

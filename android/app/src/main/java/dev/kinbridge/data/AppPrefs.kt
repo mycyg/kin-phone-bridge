@@ -44,7 +44,8 @@ private object KeystoreSecretStore {
     }
 
     @Synchronized
-    fun read(prefs: SharedPreferences, secret: Secret): String {
+    // Missing credentials are empty. Null means an existing encrypted value could not be opened.
+    fun read(prefs: SharedPreferences, secret: Secret): String? {
         val name = secret.legacy
         val encrypted = prefs.getString(secret.encrypted, null)
         if (encrypted != null) {
@@ -54,7 +55,7 @@ private object KeystoreSecretStore {
                 cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
                 cipher.updateAAD(name.toByteArray())
                 cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
-            }.getOrElse { prefs.getString(name, null).orEmpty() }
+            }.getOrNull()
         }
         val legacy = prefs.getString(name, null)?.trim() ?: return ""
         write(prefs, secret, legacy)
@@ -67,7 +68,7 @@ private object KeystoreSecretStore {
         val encryptedKey = secret.encrypted
         if (value.isEmpty()) {
             // Settings may be displaying an empty field while the keystore is unavailable.
-            if (prefs.contains(encryptedKey) && read(prefs, secret).isEmpty()) return
+            if (prefs.contains(encryptedKey) && read(prefs, secret).isNullOrEmpty()) return
             prefs.edit().remove(name).remove(encryptedKey).apply()
             return
         }
@@ -91,6 +92,27 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         context.applicationContext.getSharedPreferences("kin_bridge_prefs", Context.MODE_PRIVATE)
     )
 
+    init {
+        // Record the first decision even on a clean install, before ordinary settings are saved.
+        if (!prefs.contains("companion_feature_enabled")) {
+            val defaults = mapOf(
+                "saved_toy_mac" to "", "saved_toy_name" to "", "toy_type" to ToyType.SOSEXY.wireKey,
+                "viotec_default_mode" to 1, "viotec_drive_style" to "mode", "cap_suck" to 100, "cap_vibe" to 100, "cap_ems" to 40,
+                "base_url" to "", Secret.PHONE_TOKEN.encrypted to "", Secret.PHONE_TOKEN.legacy to "",
+                "telemetry_enabled" to true, "telemetry_interval_min" to 15L, "enable_watch_live_hr" to true,
+                "include_bt_audio_name" to true, "shareHeartRate" to false, "location_mode" to "off",
+                "reduced_motion" to false, "scene_id" to "summer-1", "surface_mode" to "clear",
+                "follow_location" to true, "follow_weather" to true, "meter_save_mode" to false,
+            )
+            val legacy = prefs.all.any { (key, value) -> key in defaults && value != null && value != defaults[key] }
+            prefs.edit().putBoolean("companion_feature_enabled", legacy).apply()
+        }
+    }
+
+    val keystoreError: String?
+        get() = if (Secret.entries.any { prefs.contains(it.encrypted) && KeystoreSecretStore.read(prefs, it) == null })
+            "本机凭据已失效，请重新配对或重新填写访问密钥" else null
+
     var companionFeatureEnabled: Boolean
         get() = prefs.getBoolean("companion_feature_enabled", DEFAULT_COMPANION_FEATURE_ENABLED)
         set(value) = prefs.edit().putBoolean("companion_feature_enabled", value).apply()
@@ -113,11 +135,11 @@ class AppPrefs internal constructor(private val prefs: SharedPreferences) {
         set(value) = prefs.edit().putString("base_url", value.trim().trimEnd('/')).apply()
 
     var phoneToken: String
-        get() = KeystoreSecretStore.read(prefs, Secret.PHONE_TOKEN)
+        get() = KeystoreSecretStore.read(prefs, Secret.PHONE_TOKEN).orEmpty()
         set(value) = KeystoreSecretStore.write(prefs, Secret.PHONE_TOKEN, value.trim())
 
     var tlsPinSha256: String
-        get() = KeystoreSecretStore.read(prefs, Secret.TLS_PIN)
+        get() = KeystoreSecretStore.read(prefs, Secret.TLS_PIN).orEmpty()
         set(value) = KeystoreSecretStore.write(prefs, Secret.TLS_PIN, value.trim())
 
     internal fun tlsPinForConnection(): String {

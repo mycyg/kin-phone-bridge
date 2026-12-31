@@ -112,6 +112,12 @@ enum class HousePage(val label: String) {
     val did: String? = null,
     val kind: String? = null, val blocksJson: String? = null, val attachmentsJson: String? = null,
 )
+internal fun DialogueState.atDetent(next: DialogueDetent) = copy(detent = next)
+internal fun DialogueState.leaveWhisper(clear: Boolean) = copy(
+    includeMood = if (clear) true else includeMood, shutterActive = false, shutterSending = false,
+    shutterMessages = if (clear) persistentListOf() else shutterMessages, shutterStreaming = "",
+)
+
 @Immutable data class ShutterTurnUi(val role: String, val text: String, val wire: String = text)
 @Immutable data class SpanUi(val start: Int, val end: Int, val sourceId: String)
 @Immutable data class ProvenanceUi(
@@ -145,7 +151,7 @@ enum class HousePage(val label: String) {
 )
 @Immutable data class ImpressionRefreshUi(
     val running: Boolean = false, val hasMore: Boolean = false, val batchesRun: Int = 0,
-    val failedReason: String? = null, val message: String? = null, val done: Boolean = false,
+    val failedReason: String? = null, val message: String? = null, val done: Boolean = false, val summary: String? = null,
 )
 @Immutable data class EntryUi(
     val id: String, val title: String, val text: String, val at: String?, val kind: String,
@@ -273,6 +279,7 @@ enum class FileKind { PATCH, DOCUMENT, SHEET, DATA, PICTURE, PAGE, SLIDES, CODE,
     val resting: Boolean = false,
     val bored: Boolean = false,
     val you: OwnerReading? = null,
+    val moodDetails: ImmutableList<String> = persistentListOf(),
     val sky: SkyNow? = null,
 ) {
     val moodSentence get() = Words.moodLine(moods)
@@ -449,6 +456,7 @@ enum class WishState { WANTED, WAITING, UNDER_WAY }
     val stickers: ImmutableList<Sticker> = persistentListOf(),
     val diary: ImmutableList<DiaryPage> = persistentListOf(),
     val diaryTakesReplies: Boolean = false,
+    val diaryCursor: String? = null,
     val letters: ImmutableList<Letter> = persistentListOf(),
     val dreams: ImmutableList<Dream> = persistentListOf(),
     val notes: ImmutableList<WindowNote> = persistentListOf(),
@@ -485,7 +493,7 @@ enum class Cadence { WAITING, READY }
 @Immutable data class Dream(val ref: Ref, val text: String, val at: Long?)
 @Immutable data class WindowNote(val ref: Ref, val text: String, val at: Long?)
 enum class TraitState { SETTLED, FORMING, UNSURE }
-@Immutable data class Trait(val ref: Ref, val text: String, val state: TraitState?, val at: Long?, val revision: Int? = null)
+@Immutable data class Trait(val ref: Ref, val text: String, val state: TraitState?, val at: Long?, val revision: Int? = null, val retired: Boolean = false)
 /** Something she expects to happen, and until when it will show. */
 @Immutable data class Hunch(val ref: Ref, val text: String, val until: Long?, val past: Boolean)
 
@@ -524,7 +532,7 @@ enum class WeChatState { ONGOING, WAITING, SETTLED, AWAY }
 )
 @Immutable data class ElsewhereTurn(val ref: Ref, val text: String, val at: Long?, val byKin: Boolean, val app: String?, val arrived: Boolean)
 enum class TidyReason { EXPIRED, SAME, ALIKE }
-@Immutable data class TidyItem(val ref: Ref, val text: String, val why: TidyReason?, val back: Ref? = null)
+@Immutable data class TidyItem(val ref: Ref, val text: String, val why: TidyReason?, val back: Ref? = null, val archivedAt: Long? = null)
 /** What tonight's tidying would do, before anything is done. Once it [ran], [letGo] is what was put away: each has a [TidyItem.back]. */
 @Immutable data class TidyUp(val looked: Int, val letGo: ImmutableList<TidyItem>, val merged: ImmutableList<String>, val ran: Boolean = false)
 
@@ -578,7 +586,7 @@ enum class ImpressionGroup { KNOWN, LIKES, DATES, LATELY }
     val ref: Ref, val group: ImpressionGroup, val text: String, val on: LocalDate?, val until: LocalDate?, val at: Long?,
     val change: ImpressionChange?,
 )
-@Immutable data class ImpressionCard(val items: ImmutableList<Impression>, val tidiedAt: Long?, val waiting: Boolean) {
+@Immutable data class ImpressionCard(val items: ImmutableList<Impression>, val tidiedAt: Long?, val waiting: Boolean, val summary: String? = null) {
     fun of(group: ImpressionGroup) = items.filter { it.group == group }
 }
 enum class ReachReason {
@@ -726,6 +734,7 @@ enum class QuotaLimit { TOO_OFTEN, USED_UP }
     val opened: ImmutableSet<Ref> = persistentSetOf(),
     val sealed: ImmutableSet<Ref> = persistentSetOf(),
     val hasOlder: Boolean = false,
+    val lastSeq: Int? = null,
     val checkpoints: ImmutableList<Checkpoint> = persistentListOf(),
     /** What going back would change, and to which point that belongs. */
     val change: Change? = null, val changeTo: Ref? = null,
