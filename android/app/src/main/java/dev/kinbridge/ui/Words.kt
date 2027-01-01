@@ -559,7 +559,7 @@ object Words {
 
     private val code = pattern("```[\\s\\S]*?(?:```|$)|`[^`\\n]*`")
     private val reference = trace("@", """@kin-ref:[\w-]*""")
-    private val bareCode = pattern("""^[\w.:@/-]*[_/@-][\w.:@/-]*$|^(?:null|undefined|NaN)$""")
+    private val bareCode = pattern("""^[\w.:@/-]*[_/@][\w.:@/-]*$|^(?:null|undefined|NaN)$""")
     private val pathInProse = trace("/", "(?:$absolutePath|(?<![\\w/.:])/(?:Users|home|private|var|tmp|etc|opt|usr|root|mnt|Volumes|Library|System)(?:/[\\w.@+$HAN-]+)+/?)")
     /**
      * What she, a helper or a person really wrote. It is kept as it was said; only a machine's time, an absolute path or a private
@@ -567,7 +567,7 @@ object Words {
      */
     fun prose(text: String?, zone: ZoneId = here): String? {
         val said = unwrap(text?.trim() ?: return null)
-        if (said.isEmpty() || parsed(said) != null || bareCode.matches(said)) return null
+        if (said.isEmpty() || parsed(said) != null || bareCode.matches(said) || ('-' in said && said in codes) || said.startsWith("/")) return null
         return (if ('`' !in said) listOf(said to "") else code.split(said).zip(code.findAll(said).map { it.value }.toList() + "")).joinToString("") { (words, asWritten) ->
             words.swap(reference, "〔私密内容〕").swap(dateTime) { sayMoment(it, null, zone) }
                 .swap(pathInProse) { it.value.trimEnd('/').substringAfterLast('/') } + asWritten

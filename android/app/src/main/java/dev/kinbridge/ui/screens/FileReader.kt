@@ -216,7 +216,15 @@ private fun Rows(table: Table) {
     }
 }
 
-/** Only Almanac creations have a relay-backed origin. Other previews stay inert. */
+internal const val OfflineOrigin = "https://kin.invalid/"
+
+internal fun standaloneHtml(content: String, base64: Boolean): String {
+    val policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; " +
+        "script-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
+    val html = if (base64) decode(content).decodeToString() else content
+    return """<meta http-equiv="Content-Security-Policy" content="$policy">""" + html
+}
+
 @Composable
 private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
     val drawing = file.path.endsWith(".svg", ignoreCase = true) || file.mime.startsWith("image/svg")
@@ -232,7 +240,8 @@ private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
                             "connect-src 'self'; base-uri 'none'; form-action 'none'"
                         val html = if (file.base64) decode(file.content).decodeToString() else file.content
                         """<meta http-equiv="Content-Security-Policy" content="$policy">""" + html
-                    } else if (file.base64) file.content.substringAfter("base64,")
+                    } else if (!drawing) standaloneHtml(file.content, file.base64)
+                    else if (file.base64) file.content.substringAfter("base64,")
                     else Base64.getEncoder().encodeToString(file.content.toByteArray())
                 } catch (_: IllegalArgumentException) { "" }
             }
@@ -244,19 +253,21 @@ private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
             factory = { context ->
                 WebView(context).apply {
                     settings.apply {
-                        javaScriptEnabled = creation
+                        javaScriptEnabled = !drawing
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                        builtInZoomControls = true
+                        displayZoomControls = false
                         allowFileAccess = false
                         allowContentAccess = false
                         blockNetworkLoads = true
                         domStorageEnabled = false
                         setSupportMultipleWindows(false)
                     }
-                    webViewClient = CreationClient(entry, loadAsset.takeIf { creation })
-                    if (creation) {
-                        val base = Origin + URI(null, null, "/$entry", null).rawPath.drop(1)
-                        loadDataWithBaseURL(base, content, "text/html", "UTF-8", null)
-                    } else loadData(content,
-                        if (drawing) "image/svg+xml" else "text/html", "base64")
+                    val base = if (creation) Origin + URI(null, null, "/$entry", null).rawPath.drop(1) else OfflineOrigin
+                    webViewClient = CreationClient(entry, base, loadAsset.takeIf { creation })
+                    if (drawing) loadData(content, "image/svg+xml", "base64")
+                    else loadDataWithBaseURL(base, content, "text/html", "UTF-8", null)
                 }
             },
             modifier = Modifier.fillMaxWidth().height(480.dp).clip(RoundedCornerShape(18.dp)), onRelease = { it.destroy() },
@@ -264,28 +275,38 @@ private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
     }
 }
 
-private class CreationClient(private val entry: String, private val load: AssetLoader?) : WebViewClient() {
+private class CreationClient(private val entry: String, private val base: String, private val load: AssetLoader?) : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-        if (request.url.scheme == "data" && !request.isForMainFrame) return null
-        fun blocked() = WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
-        if (request.isForMainFrame || request.method != "GET" || load == null) return blocked()
-        val path = resolveCreationAssetPath(entry, request.url.toString()) ?: return blocked()
-        val (type, data) = try {
-            runBlocking { withTimeoutOrNull(5000) { load.invoke(path) } }
-        } catch (e: Exception) {
-            android.util.Log.w("KinCreation", "作品里的文件没读到", e)
-            null
-        } ?: return blocked()
-        if (data.size > CreationAssetLimit) return blocked()
-        val mime = when (path.substringAfterLast('.').lowercase()) {
-            "css" -> "text/css"
-            "js", "mjs" -> "application/javascript"
-            else -> type.substringBefore(';')
-        }
-        return WebResourceResponse(mime, null, 200, "OK", mapOf("Cache-Control" to "no-store"), data.inputStream())
+        val response = interceptPreview(entry, base, request.url.toString(), request.isForMainFrame, request.method, load)
+            ?: return null
+        return if (response.status == 403)
+            WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), response.stream)
+        else WebResourceResponse(response.mime, null, 200, "OK", mapOf("Cache-Control" to "no-store"), response.stream)
     }
+}
+
+internal data class PreviewResponse(val status: Int, val mime: String, val stream: java.io.ByteArrayInputStream)
+
+internal fun interceptPreview(entry: String, base: String, url: String, main: Boolean, method: String, load: AssetLoader?): PreviewResponse? {
+    if (url.startsWith("data:") || url == "about:blank" || (main && url == base)) return null
+    fun blocked() = PreviewResponse(403, "text/plain", ByteArray(0).inputStream())
+    if (main || method != "GET" || load == null) return blocked()
+    val path = resolveCreationAssetPath(entry, url) ?: return blocked()
+    val (type, data) = try {
+        runBlocking { withTimeoutOrNull(5000) { load.invoke(path) } }
+    } catch (e: Exception) {
+        android.util.Log.w("KinCreation", "作品里的文件没读到", e)
+        null
+    } ?: return blocked()
+    if (data.size > CreationAssetLimit) return blocked()
+    val mime = when (path.substringAfterLast('.').lowercase()) {
+        "css" -> "text/css"
+        "js", "mjs" -> "application/javascript"
+        else -> type.substringBefore(';')
+    }
+    return PreviewResponse(200, mime, data.inputStream())
 }
 
 private fun decode(value: String) = Base64.getMimeDecoder().decode(value.substringAfter("base64,"))

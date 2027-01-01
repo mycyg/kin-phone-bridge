@@ -1,3 +1,8 @@
+## 0.4.3
+
+- Open offline HTML reports with interactive charts and zoom, and restore SVG previews. Keep creation assets within their own folder.
+- Keep hyphenated names and versions visible in prose.
+
 ## 0.4.2
 
 - Keep the server’s recent memory order and hide attachment and local path titles.
