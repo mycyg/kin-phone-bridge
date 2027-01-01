@@ -51,6 +51,7 @@ import dev.kinbridge.ui.glass.glassClickable
 import dev.kinbridge.ui.glass.glassKey
 import dev.kinbridge.ui.screens.Field
 import dev.kinbridge.ui.screens.FileContent
+import dev.kinbridge.ui.screens.isPage
 import dev.kinbridge.ui.screens.Hint
 import dev.kinbridge.ui.screens.Notices
 import dev.kinbridge.ui.screens.Sheet
@@ -306,7 +307,7 @@ internal fun OpenFile(file: WorkFile, preview: FilePreviewUi?, onRead: () -> Job
         delay(200)
         isFailed = true
     }
-    Sheet(file.kind.word, close) {
+    Sheet(file.kind.word, close, scroll = preview?.isPage() != true) {
         Words(file.name, style = type.label, color = glassColors.ink3, lines = 2)
         if (preview != null) FileContent(preview) else if (isFailed) Again({ tries++ }) else Waiting(lines = 6)
     }

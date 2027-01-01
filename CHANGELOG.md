@@ -1,6 +1,7 @@
 ## 0.4.3
 
 - Open offline HTML reports with interactive charts and zoom, and restore SVG previews. Keep creation assets within their own folder.
+- Preserve HTML standards mode and explicit text encoding. Let the page use the available sheet height for scrolling.
 - Keep hyphenated names and versions visible in prose.
 
 ## 0.4.2

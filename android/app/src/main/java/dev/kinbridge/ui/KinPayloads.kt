@@ -248,9 +248,10 @@ internal fun JsonObject.parseImpressionRefresh(personId: String? = null): Impres
 
 internal fun JsonObject.parsePreview(path: String): FilePreviewUi {
     val f = section("file", "preview", "audio")
+    val encoded = f.field("base64", "audioBase64") as? JsonPrimitive
     return FilePreviewUi(f.str("path", "name") ?: path, f.str("mime", "mimeType", "contentType") ?: "text/plain",
         (f.field("content", "text", "base64", "audioBase64", "audio", "url") as? JsonPrimitive)?.contentOrNull.orEmpty(),
-        f.field("base64", "audioBase64") != null || f.str("encoding") == "base64")
+        encoded?.isString == true || encoded?.booleanOrNull == true || f.str("encoding") == "base64")
 }
 
 internal fun JsonObject.parseProvenance(seq: Long): ProvenanceUi {

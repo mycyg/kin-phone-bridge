@@ -1,6 +1,7 @@
 package dev.kinbridge.ui.screens
 
 import android.graphics.BitmapFactory
+import android.view.MotionEvent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -13,8 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.padding
@@ -82,10 +83,12 @@ internal fun resolveCreationAssetPath(entryPath: String, requestUrl: String): St
     return path.takeIf { cleanPath(it) && it.startsWith(entry.substringBeforeLast('/') + "/") }
 }
 
+internal fun FilePreviewUi.isPage() = viewOf(path.substringAfterLast('/'), mime) == FileView.PAGE
+
 /** A file on a pane of its own. */
 @Composable
 internal fun FileReaderSheet(file: FilePreviewUi, close: () -> Unit, loadAsset: AssetLoader? = null) =
-    Sheet(file.path.substringAfterLast('/'), close) { FileContent(file, loadAsset) }
+    Sheet(file.path.substringAfterLast('/'), close, scroll = !file.isPage()) { FileContent(file, loadAsset) }
 
 /** What is in a file, shown as what it is: a patch as changes, a table as a table, a text as something to read. */
 @Composable
@@ -218,11 +221,22 @@ private fun Rows(table: Table) {
 
 internal const val OfflineOrigin = "https://kin.invalid/"
 
-internal fun standaloneHtml(content: String, base64: Boolean): String {
-    val policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; " +
-        "script-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
-    val html = if (base64) decode(content).decodeToString() else content
-    return """<meta http-equiv="Content-Security-Policy" content="$policy">""" + html
+private val htmlDoctype = Regex("""^\s*(?:<!--[^>]*-->\s*)*<!doctype\s+html\s*>""", RegexOption.IGNORE_CASE)
+
+internal fun previewHtml(content: String, base64: Boolean, creation: Boolean): String {
+    val policy = if (creation) {
+        "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+            "script-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self'; " +
+            "connect-src 'self'; base-uri 'none'; form-action 'none'"
+    } else {
+        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; " +
+            "script-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
+    }
+    val html = (if (base64) decode(content).decodeToString() else content).removePrefix("\uFEFF")
+    // Only a leading doctype and plain comments may precede the policy. A later head can follow a script.
+    val meta = """<meta http-equiv="Content-Security-Policy" content="$policy">"""
+    val offset = htmlDoctype.find(html)?.value?.length ?: 0
+    return html.replaceRange(offset, offset, meta)
 }
 
 @Composable
@@ -230,17 +244,11 @@ private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
     val drawing = file.path.endsWith(".svg", ignoreCase = true) || file.mime.startsWith("image/svg")
     val entry = file.path.removePrefix("/")
     val creation = !drawing && loadAsset != null && cleanPath(entry)
-    androidx.compose.runtime.key(file) {
+    androidx.compose.runtime.key(file, creation) {
         val page by produceState<String?>(null, file, creation) {
             value = withContext(Dispatchers.Default) {
                 try {
-                    if (creation) {
-                        val policy = "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
-                            "script-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self'; " +
-                            "connect-src 'self'; base-uri 'none'; form-action 'none'"
-                        val html = if (file.base64) decode(file.content).decodeToString() else file.content
-                        """<meta http-equiv="Content-Security-Policy" content="$policy">""" + html
-                    } else if (!drawing) standaloneHtml(file.content, file.base64)
+                    if (!drawing) previewHtml(file.content, file.base64, creation)
                     else if (file.base64) file.content.substringAfter("base64,")
                     else Base64.getEncoder().encodeToString(file.content.toByteArray())
                 } catch (_: IllegalArgumentException) { "" }
@@ -252,27 +260,35 @@ private fun PageInside(file: FilePreviewUi, loadAsset: AssetLoader?) {
         else AndroidView(
             factory = { context ->
                 WebView(context).apply {
-                    settings.apply {
-                        javaScriptEnabled = !drawing
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        builtInZoomControls = true
-                        displayZoomControls = false
-                        allowFileAccess = false
-                        allowContentAccess = false
-                        blockNetworkLoads = true
-                        domStorageEnabled = false
-                        setSupportMultipleWindows(false)
+                    loadPreview(entry, content, drawing, loadAsset.takeIf { creation })
+                    setOnTouchListener { view, event ->
+                        if (event.actionMasked == MotionEvent.ACTION_DOWN) view.parent?.requestDisallowInterceptTouchEvent(true)
+                        false
                     }
-                    val base = if (creation) Origin + URI(null, null, "/$entry", null).rawPath.drop(1) else OfflineOrigin
-                    webViewClient = CreationClient(entry, base, loadAsset.takeIf { creation })
-                    if (drawing) loadData(content, "image/svg+xml", "base64")
-                    else loadDataWithBaseURL(base, content, "text/html", "UTF-8", null)
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(480.dp).clip(RoundedCornerShape(18.dp)), onRelease = { it.destroy() },
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)), onRelease = { it.destroy() },
         )
     }
+}
+
+internal fun WebView.loadPreview(entry: String, content: String, drawing: Boolean, loadAsset: AssetLoader?) {
+    settings.apply {
+        javaScriptEnabled = !drawing
+        useWideViewPort = true
+        loadWithOverviewMode = true
+        builtInZoomControls = true
+        displayZoomControls = false
+        allowFileAccess = false
+        allowContentAccess = false
+        blockNetworkLoads = true
+        domStorageEnabled = false
+        setSupportMultipleWindows(false)
+    }
+    val base = if (loadAsset != null) Origin + URI(null, null, "/$entry", null).rawPath.drop(1) else OfflineOrigin
+    webViewClient = CreationClient(entry, base, loadAsset)
+    if (drawing) loadData(content, "image/svg+xml", "base64")
+    else loadDataWithBaseURL(base, content, "text/html", "UTF-8", null)
 }
 
 private class CreationClient(private val entry: String, private val base: String, private val load: AssetLoader?) : WebViewClient() {
@@ -290,9 +306,10 @@ private class CreationClient(private val entry: String, private val base: String
 internal data class PreviewResponse(val status: Int, val mime: String, val stream: java.io.ByteArrayInputStream)
 
 internal fun interceptPreview(entry: String, base: String, url: String, main: Boolean, method: String, load: AssetLoader?): PreviewResponse? {
-    if (url.startsWith("data:") || url == "about:blank" || (main && url == base)) return null
     fun blocked() = PreviewResponse(403, "text/plain", ByteArray(0).inputStream())
-    if (main || method != "GET" || load == null) return blocked()
+    if (method != "GET") return blocked()
+    if (url.startsWith("data:") || url == "about:blank" || (main && url == base)) return null
+    if (main || load == null) return blocked()
     val path = resolveCreationAssetPath(entry, url) ?: return blocked()
     val (type, data) = try {
         runBlocking { withTimeoutOrNull(5000) { load.invoke(path) } }
